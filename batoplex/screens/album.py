@@ -20,7 +20,6 @@ def album_of(t):
 
 
 class AlbumScreen(Screen):
-    ambient = True                # the idle ribbon may show here
     name = "ALBUM"
     error_text = "Can't load this album"
 
@@ -230,7 +229,7 @@ class AlbumScreen(Screen):
 
     # ------------------------------------------------------------ draw
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         g = self.geo()
         a = self.album
         label = " • ".join(p for p in (self.library, a.artist or "") if p)

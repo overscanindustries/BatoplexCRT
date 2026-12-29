@@ -13,3 +13,4 @@
 - `batoplex-cover.png`, `batoplex-icon.png` and `batoplex-logo.png` are original project artwork generated with Google Nano Banana 3 through OpenRouter.
 - The Classic aquarium uses the `saver/classic_*.png` sprites under the project MIT license.
 - The four menu sounds in `sounds/hearth/` use short synthesized tones made for Batoplex.
+- OpenAI generated `theme-preview.png` for the fictional movie *The Last Orbit*.

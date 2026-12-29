@@ -8,7 +8,6 @@ WIDTH = 360                  # the list is 360 px wide, left-aligned
 
 
 class RadioScreen(Screen):
-    ambient = True                # the idle ribbon may show here
     name = "RADIO"
 
     def __init__(self, app):
@@ -83,7 +82,7 @@ class RadioScreen(Screen):
         self._reload()
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Radio")
         skip = 0
         if not self.stations:                        # state text

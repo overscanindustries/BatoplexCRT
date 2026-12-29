@@ -12,7 +12,6 @@ L = log.get("screen")
 
 
 class SignInScreen(Screen):
-    ambient = True                # The idle ribbon may show here
     no_saver = True
     name = "SIGN IN"
 
@@ -63,7 +62,7 @@ class SignInScreen(Screen):
 
     def draw(self, s):
         sf = self.safe
-        draw.background(s, self)
+        draw.background(s)
         x = sf["left"]
         w = 640 - sf["right"] - x
         self.topbar(s, "Batoplex")
@@ -289,7 +288,6 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
 class _SettingsList(Screen):
     """A Settings list with the help line of the focused row under it. The
     focus follows the row's key, so rows that come and go leave it on its row."""
-    ambient = True                # The idle ribbon may show here
     title = "Settings"
 
     def __init__(self, app):
@@ -342,7 +340,7 @@ class _SettingsList(Screen):
         return 640 - sf["left"] - sf["right"]
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, self.title)
         rows = self.rows()
         r = self._resolve(listlayout.items(rows))

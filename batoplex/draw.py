@@ -247,19 +247,8 @@ def cached(key, build):
     return hit[1]
 
 
-def background(surf, scr):
-    """A screen's solid background: the `bg` fill, then the idle Ribbon ambient when it shows
-    on this screen."""
+def background(surf):
     surf.fill(C["bg"])
-    app = getattr(scr, "app", None)
-    amb = getattr(app, "ambient", None)
-    if amb is not None and amb.on and app.stack and app.stack[-1] is scr:
-        amb.draw(surf)
-
-
-def _cut():
-    from . import theme
-    return theme.cur.focus == "cut"
 
 
 def _hc():
@@ -268,18 +257,9 @@ def _hc():
 
 
 def focus_fill(surf, r):
-    """Control focus: a solid focus fill (Console: an 8 px cut on the top-left corner)."""
     x, y, w, h = (int(v) for v in r)
     y, h = even(y), max(2, even(h))
-    if _cut():
-        pygame.draw.polygon(surf, C["focus"], _cut_pts(x, y, w, h))
-    else:
-        surf.fill(C["focus"], (x, y, w, h))
-
-
-def _cut_pts(x, y, w, h):
-    k = tokens.CUT
-    return [(x + k, y), (x + w - 1, y), (x + w - 1, y + h - 1), (x, y + h - 1), (x, y + k)]
+    surf.fill(C["focus"], (x, y, w, h))
 
 
 def focus_ring(surf, centre, radius):
@@ -300,13 +280,7 @@ def scrim(surf, r=None):
 
 def panel_fill(surf, r):
     """A floating panel (dialog, menu, toast): raised, no frame; High Contrast adds a 2 px
-    text2 frame inside the edge. Console: the 8 px cut on the top-left corner."""
-    if _cut():
-        x, y, w, h = (int(v) for v in r)
-        pygame.draw.polygon(surf, C["raised"], _cut_pts(x, y, w, h))
-        if _hc():
-            pygame.draw.polygon(surf, C["text2"], _cut_pts(x + 2, y + 2, w - 4, h - 4), 2)
-        return
+    text2 frame inside the edge."""
     rect(surf, C["raised"], r)
     if _hc():
         x, y, w, h = r
@@ -822,9 +796,6 @@ def toast_layer(msg, r, mode):
     for i, a in enumerate(_FEATHER.get(mode, _FEATHER["normal"])):
         m.fill((255, 255, 255, a), (0, i, w, 1))
         m.fill((255, 255, 255, a), (0, h + 1 - i, w, 1))
-    if _cut():                               # Console: the cut corner shows the frame below
-        k = tokens.CUT + 1                   # the toast starts at row 1 of the layer
-        pygame.draw.polygon(out, (0, 0, 0, 0), [(0, 0), (k, 0), (0, k)])
     out.blit(m, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     return out
 

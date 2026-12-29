@@ -209,7 +209,7 @@ class GuideScreen(Screen):
         self.run_bg(lambda: p.details(it), done, fail)
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Channels")
         g = geo(self.safe)
         rows = self.rows()

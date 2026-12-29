@@ -66,9 +66,9 @@ art/saver/tv.png
 art/saver/vehicles.png
 art/saver/wall_fresh.png
 art/saver/wall_reef.png
+art/theme-preview.png
 batoplex/__main__.py
 batoplex/account.py
-batoplex/ambient.py
 batoplex/anim.py
 batoplex/app.py
 batoplex/aspect.py

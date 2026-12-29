@@ -10,19 +10,10 @@ from batoplex import theme, tokens  # noqa: E402
 
 class TestPalettes(unittest.TestCase):
     def test_every_theme_passes_its_floors(self):
-        """The five themes, Ribbon in all 12 months, each with and without High Contrast."""
-        self.assertEqual([t.name for t in theme.THEMES.values()],
-                         ["Stock", "Ribbon", "Midnight", "Hearth", "Console"])
+        self.assertEqual(list(theme.THEMES), ["stock", "midnight", "hearth"])
         for key, th in theme.THEMES.items():
-            for month in range(1, 13) if callable(th.palette) else (1,):
-                for hc in (False, True):
-                    p = theme.resolve(th, hc, month)
-                    self.assertEqual(theme.failures(p, hc), [], (key, month, hc))
-
-    def test_ribbon_follows_the_month(self):
-        jan, jul = theme.ribbon_palette(1), theme.ribbon_palette(7)
-        self.assertNotEqual(jan["accent"], jul["accent"])
-        self.assertEqual(jan["ink"], jan["bg"])
+            for hc in (False, True):
+                self.assertEqual(theme.failures(theme.resolve(th, hc), hc), [], (key, hc))
 
     def test_set_test_fallbacks(self):
         """Open decision 1: the set test picks the accent and the focus fill. One fallback at
@@ -77,26 +68,6 @@ class TestApply(unittest.TestCase):
         theme.apply(object())                      # no item access: defaults
         self.assertIs(theme.cur, theme.STOCK)
 
-    def test_heading_rows_follow_the_theme(self):
-        theme.apply(None)
-        self.assertEqual(tokens.TYPE["heading"][0], "bold")
-        self.assertFalse(tokens.TYPE["title"][3])
-        theme.apply({"theme": "console"})
-        self.assertEqual(tokens.TYPE["heading"], ("cond_bold", 24, 28, True))
-        self.assertEqual(theme.cur.focus, "cut")
-        self.assertEqual(tokens.TYPE["label"], tokens.TYPE_BASE["label"])
-
-    def test_ribbon_month_change(self):
-        import datetime
-        theme.apply({"theme": "ribbon"}, today=datetime.date(2026, 1, 31))
-        jan = dict(tokens.C)
-        self.assertFalse(theme.month_changed(datetime.date(2026, 1, 1)))
-        self.assertTrue(theme.month_changed(datetime.date(2026, 2, 1)))
-        theme.apply({"theme": "ribbon"}, today=datetime.date(2026, 2, 1))
-        self.assertNotEqual(jan["accent"], tokens.C["accent"])
-        theme.apply({"theme": "stock"})
-        self.assertFalse(theme.month_changed(datetime.date(2027, 5, 1)))
-
 
 class TestProfileApply(unittest.TestCase):
     """Per-profile theme and the pickers."""
@@ -116,6 +87,7 @@ class TestProfileApply(unittest.TestCase):
 
     def app(self, profile=None):
         import tempfile
+
         from batoplex import config
         from batoplex.app import App
         app = App.__new__(App)
@@ -123,7 +95,7 @@ class TestProfileApply(unittest.TestCase):
         app.settings = config.Settings(os.path.join(tempfile.mkdtemp(), "settings.json"))
         app.settings["theme"] = "hearth"                       # the owner
         app.settings.profile = "uuid-kid"
-        app.settings["theme"], app.settings["high_contrast"] = "console", True
+        app.settings["theme"], app.settings["high_contrast"] = "midnight", True
         app.settings.profile = "default"
         app.settings.on_profile = app.apply_theme
         prof = {"uuid": "uuid-kid", "token": "t"} if profile else {}
@@ -135,10 +107,50 @@ class TestProfileApply(unittest.TestCase):
         app._use_none = lambda: None
         return app
 
+    def test_retired_themes_use_stock_in_the_picker(self):
+        from batoplex import inputs
+        from batoplex.screens.themes import ThemeScreen
+        for key in ("ribbon", "console"):
+            app = self.app()
+            app.settings["theme"] = key
+            app.apply_theme()
+            picker = ThemeScreen(app)
+            self.assertIs(theme.cur, theme.STOCK)
+            self.assertEqual((picker.current, picker.keys[picker.focus]), ("stock", "stock"))
+            app.saved = lambda result: None
+            app.pop = lambda: None
+            picker.handle(inputs.DOWN)
+            self.assertIs(theme.cur, theme.MIDNIGHT)
+            picker.handle(inputs.BACK)
+            self.assertEqual(app.settings["theme"], key)
+            self.assertIs(theme.cur, theme.STOCK)
+            ThemeScreen(app).handle(inputs.OK)
+            self.assertEqual(app.settings["theme"], "stock")
+
+    def test_preview_fits_the_safe_area(self):
+        import pygame
+
+        from batoplex.screens import listlayout
+        from batoplex.screens.themes import GAP, LIST_W, ThemeScreen
+
+        pygame.font.init()
+        app = self.app()
+        picker = ThemeScreen(app)
+        surface = pygame.Surface((tokens.CANVAS_W, tokens.CANVAS_H), pygame.SRCALPHA)
+        for margin in (0, tokens.CAL_MAX):
+            app.settings["calibration"] = dict.fromkeys(tokens.SAFE, margin)
+            x, width, top, bottom = listlayout.area(picker)
+            left = x + LIST_W + GAP
+            area = pygame.Rect(left, top, x + width - left, bottom - top)
+            surface.fill((0, 0, 0, 0))
+            picker.preview(surface, left, top, area.right, bottom)
+            self.assertTrue(area.contains(surface.get_bounding_rect()))
+            self.assertGreater(surface.get_bounding_rect().height, picker.art.get_height())
+
     def test_two_profiles_keep_two_themes(self):
         app = self.app()
         app.settings.profile = "uuid-kid"
-        self.assertEqual((theme.cur.key, theme.high_contrast), ("console", True))
+        self.assertEqual((theme.cur.key, theme.high_contrast), ("midnight", True))
         app.settings.profile = "default"
         self.assertEqual((theme.cur.key, theme.high_contrast), ("hearth", False))
 
@@ -148,7 +160,7 @@ class TestProfileApply(unittest.TestCase):
         self.assertEqual(type(app.replaced[-1]).__name__, "ProfileScreen")
         self.assertEqual((theme.cur.key, theme.high_contrast), ("hearth", False))
         app.settings.profile = app.profile_key()               # the chosen profile enters
-        self.assertEqual(theme.cur.key, "console")
+        self.assertEqual(theme.cur.key, "midnight")
 
     def test_removed_user_requires_picker_even_if_only_owner_remains(self):
         app = self.app(profile=True)
@@ -168,7 +180,7 @@ class TestProfileApply(unittest.TestCase):
     def test_auth_lost_picker_uses_the_owner_theme(self):
         app = self.app(profile=True)
         app.settings.profile = "uuid-kid"
-        self.assertEqual(theme.cur.key, "console")
+        self.assertEqual(theme.cur.key, "midnight")
         app.auth_lost()
         self.assertEqual(type(app.replaced[-1]).__name__, "ProfileScreen")
         self.assertEqual(theme.cur.key, "hearth")

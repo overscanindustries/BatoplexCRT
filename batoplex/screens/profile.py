@@ -17,7 +17,6 @@ DIGITS = {"d%d" % n: str(n) for n in range(10)}
 
 
 class ProfileScreen(Screen):
-    ambient = True                # the idle ribbon may show here
     name = "PROFILES"
 
     def __init__(self, app, at_launch=False):
@@ -144,7 +143,7 @@ class ProfileScreen(Screen):
     def draw(self, s):
         sf = self.safe
         x0, x1, T = sf["left"], 640 - sf["right"], sf["top"]
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Plex Home")
         draw.text(s, "Who's Watching?", "title", C["text"], x0, T + 44)
         back_lbl = "Exit" if self.at_launch else "Back"
@@ -200,7 +199,6 @@ class ProfileScreen(Screen):
 
 class PinScreen(Screen):
     ok_on_press = True            # a key grid, OK at once
-    ambient = True                # the idle ribbon may show here
     name = "PIN"
     takes_backspace = True                # Backspace deletes a digit here
 
@@ -258,7 +256,7 @@ class PinScreen(Screen):
     def draw(self, s):
         sf = self.safe
         x0, x1, T = sf["left"], 640 - sf["right"], sf["top"]
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Plex Home")
         draw.text(s, self.user.get("title") or "User", "title", C["text"], x0, T + 44,
                   w=x1 - PAD_W - 24 - x0)

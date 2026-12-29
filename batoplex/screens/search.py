@@ -20,7 +20,6 @@ SEARCHING_AFTER_S = 0.5
 
 
 class SearchScreen(Screen):
-    ambient = True                # The idle ribbon may show here
     name = "SEARCH"
     takes_text = True
     takes_backspace = True
@@ -398,7 +397,7 @@ class SearchScreen(Screen):
     # ------------------------------------------------------------ draw
     def draw(self, s):
         g = self.geo()
-        draw.background(s, self)
+        draw.background(s)
         self._draw_field(s, g)
         self._draw_keys(s, g)
         if self.rows:

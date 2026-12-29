@@ -93,7 +93,6 @@ def box_rect(scr, list_w):
 
 
 class _SaverPage(Screen):
-    ambient = True
     LIST_W = 320
 
     def __init__(self, app):
@@ -161,7 +160,7 @@ class _SaverPage(Screen):
         return box_rect(self, self.LIST_W).inflate(2 * FRAME + 2, 2 * FRAME + 2)
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, self.title)
         rows = self.rows()
         listlayout.draw_list(self, s, rows, self.focus, width=self.LIST_W)
@@ -209,7 +208,6 @@ class SaverScreen(_SaverPage):
 
 class TypeScreen(Screen):
     """The types as rows, a live preview of the focused one. A keeps it, B goes back."""
-    ambient = True
     name = "SCREEN SAVER TYPE"
     LIST_W = 220
 
@@ -243,7 +241,7 @@ class TypeScreen(Screen):
         return box_rect(self, self.LIST_W).inflate(2 * FRAME + 2, 2 * FRAME + 2)
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Screen Saver Type")
         cur = self.app.settings["screensaver_type"]
         rows = [("type", k, saveropts.label(k), "") for k in self.keys]
@@ -384,7 +382,6 @@ class CustomizeScreen(_SaverPage):
 class SetScreen(Screen):
     """A list of items, each On or Off; A, Left or Right changes it. At least one stays On.
     rows: (key, label) or ("head", label) for a group heading; get() the keys On; put(keys)."""
-    ambient = True
 
     def __init__(self, app, title, rows, get, put, name="SET"):
         super().__init__(app)
@@ -419,7 +416,7 @@ class SetScreen(Screen):
         return False
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, self.title)
         on = self.get()
         rows = [("head", "", lb, "") if k == "head" else

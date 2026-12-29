@@ -35,7 +35,6 @@ def resolve(music, session, item, hint):
 
 
 class NowPlayingScreen(Screen):
-    ambient = True                # the idle ribbon may show here
     name = "NOW PLAYING"
     is_now_playing = True
 
@@ -291,7 +290,7 @@ class NowPlayingScreen(Screen):
 
     # ------------------------------------------------------------ draw
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         m = self.music
         t = m.track
         n = "%d of %d" % (m.index + 1, len(m.items)) if t is not None else ""

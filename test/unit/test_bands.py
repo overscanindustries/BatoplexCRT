@@ -108,7 +108,7 @@ def fake_app():
     app = types.SimpleNamespace(
         settings=config.Settings(os.path.join(tempfile.mkdtemp(), "s.json")),
         images=Images(), canvas=pygame.Surface((641, 480)), sources=Sources(), music=None,
-        ambient=None, stack=[], version="1", source_key="home", vqueue=[],
+        stack=[], version="1", source_key="home", vqueue=[],
         secrets=types.SimpleNamespace(get=lambda k: None), home_users_n=lambda: 1,
         post=lambda fn: None, toast=lambda m: None, open_panel=lambda **k: None,
         lib_tabs={}, src_gen=0)
@@ -358,7 +358,6 @@ class TestAppFrame(unittest.TestCase):
         for r in (r1, r2, r3):
             scr.set(r, ("start", r))
         a.stack, a.saver, a.trans, a.base, a.comp = [scr], None, None, None, None
-        a.ambient_ok, a.ambient = False, types.SimpleNamespace(update=lambda *k: False)
         a.playback = types.SimpleNamespace(session="idle")
         a.images = types.SimpleNamespace(version=0, pump=lambda: None)
         a.music, a._music_v = types.SimpleNamespace(mark_version=0), 0

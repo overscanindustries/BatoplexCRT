@@ -24,9 +24,8 @@ GAIN_BASE = {"art": 0.92, "unfocused": 0.72, "backdrop": 0.80, "backdrop_detail"
 GAIN_HC = dict(GAIN_BASE, unfocused=0.60, backdrop=0.50)
 GAIN = dict(GAIN_BASE)
 
-# (font file key, size, line box, uppercase). Sizes and line boxes are the
-# same in every theme; a theme changes only the face and case of display, title, heading.
-TYPE_BASE = {
+# (font file key, size, line box, uppercase).
+TYPE = {
     "display": ("bold", 44, 52, False),
     "title":   ("bold", 32, 40, False),
     "heading": ("bold", 24, 28, False),
@@ -37,7 +36,6 @@ TYPE_BASE = {
     "tag":     ("bold", 16, 20, True),
     "code":    ("cond_bold", 96, 100, True),
 }
-TYPE = dict(TYPE_BASE)
 
 FONT_FILES = {
     "cond_bold": "BarlowCondensed-Bold.ttf",
@@ -75,7 +73,7 @@ EPISODES = {"list_w": 320, "still": (224, 126)}
 # ------------------------------------------------------------ geometry
 # Vertical values are multiples of 4.
 SPACE = (4, 8, 12, 16, 20, 24, 32, 48)
-RADIUS, CUT = 0, 8
+RADIUS = 0
 INSET = 16                     # text inset in rows, buttons, chips, panels, toasts
 PANEL_PAD, DIALOG_PAD = 8, 24
 CTRL_H = 40                    # buttons, icon buttons, skip, toast, PIN keys

@@ -146,7 +146,7 @@ DEFAULTS = {
     "aspect": aspect.DEFAULT,  # Device default for shows and movies without an override.
     # Night Audio, per device: quiet sounds up, loud sounds down, dialogue up.
     "night_audio": False,
-    # Theme, per profile: stock | ribbon | midnight | hearth | console.
+    # Theme, per profile: stock | midnight | hearth.
     "theme": "stock",
     "high_contrast": False,
     "menu_sounds": False,             # Shown only on a theme with sounds

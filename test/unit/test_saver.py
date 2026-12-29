@@ -347,8 +347,8 @@ class TestSaverScreen(unittest.TestCase):
         sv = types.SimpleNamespace(preview=True, rare=lambda step: moments.append(step) or True)
         q = collections.deque()
         inp = types.SimpleNamespace(queue=q, take_activity=lambda: True, flush=q.clear)
-        app = types.SimpleNamespace(inputs=inp, saver=sv, ambient=types.SimpleNamespace(
-            stop=lambda: False), drop_saver=lambda: woke.append(1), _snapshot=lambda: None,
+        app = types.SimpleNamespace(inputs=inp, saver=sv,
+            drop_saver=lambda: woke.append(1), _snapshot=lambda: None,
             top=types.SimpleNamespace(anim=False), music=types.SimpleNamespace(active=False))
         q.extend([("rb", False), ("rb", False), ("lb", False)])
         App._idle_tick(app)

@@ -16,7 +16,6 @@ LOADING_AFTER_S = 0.5
 
 
 class StationsScreen(Screen):
-    ambient = True                # the idle ribbon may show here
     name = "STATIONS"
     takes_text = True
     takes_backspace = True
@@ -238,7 +237,7 @@ class StationsScreen(Screen):
     # ------------------------------------------------------------ draw
     def draw(self, s):
         g = self.geo()
-        draw.background(s, self)
+        draw.background(s)
         draw_field(s, g["x0"], g["x1"], g["T"], self.q, "Search stations", scr=self)
         if self.zone == "keys":
             draw_keys(s, g, self.keys, not self.keys.typing)

@@ -150,10 +150,6 @@ class App:
         self.saver = None             # the screensaver while it shows
         self.vqueue = []              # the local video queue
         self.idle_t = time.monotonic()
-        from .ambient import Ambient
-        self.ambient = Ambient()      # the idle Ribbon background
-        self.input_t = time.monotonic()                   # the last input of any kind
-        self.ambient_ok = not args.script or os.environ.get("BATOPLEX_AMBIENT") == "1"
         from .lineup import Lineup
         self.lineup = Lineup(self.post)   # Live TV: tapes in memory
         from .watchlist import Watchlist
@@ -375,9 +371,6 @@ class App:
         st = self.settings
         src = {k: st.owner(k) for k in ("theme", "high_contrast")} if owner else st
         ui_theme.apply(src)
-        from . import ambient, draw
-        if ambient.enabled():                # build the Ribbon strip now, on this press, not as a
-            draw.cached(("ribbon",), ambient.build_strip)   # stall in the idle fade
         for scr in getattr(self, "stack", ()):
             hook = getattr(scr, "theme_changed", None)
             if hook is not None:
@@ -1555,9 +1548,7 @@ class App:
         quits."""
         if not self.inputs.take_activity():
             return
-        self.idle_t = self.input_t = time.monotonic()
-        if self.ambient.stop():
-            self._glob = True         # the ribbon goes in the field of the press (a cut)
+        self.idle_t = time.monotonic()
         if self.saver is None:
             if getattr(self.top, "saver_mode", False):     # the visualizer as screensaver
                 keep = [(a, r) for a, r in self.inputs.queue
@@ -1896,15 +1887,7 @@ class App:
         top = self.top
         dirty = bool(top.update())             # always called: its animations move
         band = top.band() if dirty else None
-        from . import ambient, draw
-        allowed = (self.ambient_ok and ambient.enabled() and self.saver is None
-                   and self.trans is None and getattr(top, "ambient", False)
-                   and self.playback.session in ("idle", "error"))
-        if self.ambient.update(allowed, time.monotonic() - self.input_t, anim.now()):
-            # the ribbon rows join the band (a full pass when the screen gave none)
-            band = ambient.BAND if not dirty else (
-                None if band is None else pg.Rect(band).union(ambient.BAND))
-            dirty = True
+        from . import draw
         img = False
         sig = (id(top), len(self.stack), self.saver is not None)
         glob = self._glob or sig != self._sig
@@ -1926,9 +1909,6 @@ class App:
         minute = lineup.clock_hm()
         if minute != self.last_minute:
             self.last_minute, glob = minute, True
-            from . import theme as ui_theme
-            if ui_theme.month_changed():             # Ribbon: a new month, a new hue
-                self.apply_theme()
         if getattr(self, "_redraw_n", 0):
             self._redraw_n -= 1
             glob = True

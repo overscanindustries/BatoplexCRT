@@ -41,7 +41,6 @@ def grid_char(text, c):
 
 class NameScreen(Screen):
     ok_on_press = True            # a key grid, OK at once
-    ambient = True                # the idle ribbon may show here
     name = "NAME"
     takes_text = True
     takes_backspace = True
@@ -158,7 +157,7 @@ class NameScreen(Screen):
 
     def draw(self, s):
         g = self.geo()
-        draw.background(s, self)
+        draw.background(s)
         if self.title:
             self.topbar(s, self.title)
         self._draw_field(s, g)

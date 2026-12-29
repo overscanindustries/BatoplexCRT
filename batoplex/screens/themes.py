@@ -1,16 +1,18 @@
-"""Settings > Screen > Theme: the five themes as rows on the left, a preview
+"""Settings > Screen > Theme: the themes as rows on the left, a preview
 on the right. A move applies the theme to the whole screen at once; A keeps it, B puts the old
 one back."""
-from types import SimpleNamespace
+import os
 
-from .. import draw, inputs, theme, tokens
+import pygame
+
+from .. import config, draw, images, inputs, theme, tokens
+from ..overlay import icon
 from ..tokens import C
 from . import Screen, listlayout
 
-LIST_W = 240
-GAP = 24
-POSTER = (72, 108)
-SAMPLE = SimpleNamespace(title="Poster", type="movie")
+LIST_W = 176
+GAP = tokens.DIALOG_PAD
+ART_SIZE = (360, 150)
 
 
 class ThemeScreen(Screen):
@@ -20,7 +22,9 @@ class ThemeScreen(Screen):
         super().__init__(app)
         self.keys = list(theme.THEMES)
         self.old = app.settings["theme"]
-        self.focus = self.keys.index(self.old) if self.old in self.keys else 0
+        self.current = theme.THEMES.get(self.old, theme.STOCK).key
+        self.focus = self.keys.index(self.current)
+        self.art = None
         self.top = 0
         self.dirty = True
 
@@ -57,39 +61,37 @@ class ThemeScreen(Screen):
         self.topbar(s, "Theme")
         rows = [("theme", k, theme.THEMES[k].name, "") for k in self.keys]
         listlayout.draw_list(self, s, rows, self.focus, width=LIST_W,
-                             current=lambda r: r[1] == self.old)
+                             current=lambda r: r[1] == self.current)
         x, _full, y0, y1 = listlayout.area(self)
         self.preview(s, x + LIST_W + GAP, y0, 640 - sf["right"], y1)
         self.hintbar(s, [("A", "Select"), ("B", "Cancel")])
 
     def preview(self, s, x0, y0, x1, y1):
-        """A poster with artwork focus, the three text colours, a tab line, a progress bar, a
-        primary and a secondary button, two rows (one focused) and a toast."""
+        """Show the same movie in each theme so the colors are easy to compare."""
         w = x1 - x0
-        o = tokens.FOCUS_OUTLINE + tokens.FOCUS_KEYLINE
-        pw, ph = POSTER
-        pr = (x0 + o, y0 + o, pw, ph)
-        draw.art(s, SAMPLE, pr, None)
-        draw.focus_frame(s, pr)
-        cx = x0 + pw + 2 * o + 12
-        cw = x1 - cx
-        for i, (label, role) in enumerate((("Primary Text", "text"), ("Details", "text2"),
-                                           ("Muted", "dim"))):
-            draw.text(s, label, "label", C[role], cx, y0 + i * 24, w=cw)
-        draw.tabs(s, ["Movies", "Shows"], 0, False, cx, x1, y0 + 76)
-        draw.progress(s, x0 + o + 8, y0 + o + ph - 12, pw - 16, 0.4)
-        y = y0 + ph + 2 * o + 8
-        bw = draw.button_w("Play")
-        draw.button(s, (x0, y, bw, tokens.CTRL_H), "Play", kind="primary")
-        sw = draw.button_w("Shuffle")
-        if bw + tokens.BTN_GAP + sw <= w:
-            draw.button(s, (x0 + bw + tokens.BTN_GAP, y, sw, tokens.CTRL_H), "Shuffle")
-        y += tokens.CTRL_H + 8
-        draw.row(s, (x0, y, w), "Selected Row", focused=True)
-        y += tokens.ROW_PITCH
-        draw.row(s, (x0, y, w), "Row", "Value")
-        y += tokens.ROW_PITCH + 4
-        msg = "Added to Queue"
-        tw = min(w, draw.width(msg, "label") + 2 * tokens.INSET)
-        if y + tokens.CTRL_H <= y1:
-            draw.toast(s, msg, (x0, y, tw, tokens.CTRL_H))
+        bw, bh = tokens.DETAIL["btn"]
+        title_h = tokens.TYPE["title"][2]
+        meta_h = tokens.TYPE["small"][2]
+        room = y1 - y0 - title_h - meta_h - bh - tokens.PROGRESS_H
+        art_h = draw.even(w * ART_SIZE[1] / ART_SIZE[0])
+        gap = tokens.INSET if room >= art_h + 2 * tokens.INSET else tokens.BTN_GAP
+        h = min(art_h, room - 2 * gap)
+        if self.art is None or self.art.get_size() != (w, h):
+            path = os.path.join(config.APP_DIR, "art", "theme-preview.png")
+            art = images.fit(pygame.image.load(path), w, h)
+            self.art = images.apply_gain(art, tokens.GAIN["art"])
+        s.blit(self.art, (x0, y0))
+        draw.progress(s, x0, y0 + h, w, 42 / 105)
+
+        y = y0 + h + tokens.PROGRESS_H + gap
+        draw.text(s, "The Last Orbit", "title", C["text"], x0, y, w=w)
+        y += title_h
+        draw.text(s, "1986   •   Sci-Fi   •   1h 45m", "small", C["text2"], x0, y, w=w)
+        y += meta_h + gap
+        x = x0
+        for name in ("play", "restart", "more"):
+            draw.button(s, (x, y, bw, bh), kind="primary" if name == "play" else "secondary",
+                        icon=lambda surf, ix, iy, col, key=name: icon(surf, key, ix, iy, col))
+            x += bw + tokens.BTN_GAP
+        draw.text(s, "Resume 42:00", "small", C["dim"], x + tokens.BTN_GAP, y + 8,
+                  w=x1 - x - tokens.BTN_GAP)

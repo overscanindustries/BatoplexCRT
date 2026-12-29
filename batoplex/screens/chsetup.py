@@ -182,7 +182,7 @@ class SetupScreen(Screen):
         return self.late_due()
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Set Up Channels")
         x, full, y0, y1 = listlayout.area(self)
         w = min(full, WIDTH)
@@ -616,7 +616,7 @@ class AddScreen(Screen):
         return "New Channel" if self.step == "summary" else "Add a Channel"
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, self.title(), page=True)
         x, full, y0, y1 = listlayout.area(self)
         if self.step == "scan":
@@ -883,7 +883,7 @@ class ManageScreen(Screen):
         return d or self.late_due()
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Manage Channels", page=True)
         x, full, y0, y1 = listlayout.area(self)
         rows, fs, r = self.focused()
@@ -1017,7 +1017,7 @@ class ScheduleScreen(Screen):
         return self.late_due()
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "Schedule", page=True)
         x, full, y0, y1 = listlayout.area(self)
         if self.ch is None:
@@ -1181,7 +1181,7 @@ class BlockScreen(Screen):
         return self.late_due()
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "New Time Block" if self.index is None else "Time Block", page=True)
         x, full, y0, y1 = listlayout.area(self)
         b = self.b

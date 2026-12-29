@@ -10,7 +10,6 @@ from . import Screen, listlayout
 
 
 class MoreScreen(Screen):
-    ambient = True                # The idle ribbon may show here
     name = "MORE"
     menu_title = "MORE"
 
@@ -234,7 +233,7 @@ class MoreScreen(Screen):
         return self.late_due()        # input and worker results redraw in the app
 
     def draw(self, s):
-        draw.background(s, self)
+        draw.background(s)
         self.topbar(s, "More")
         r = self._focused_row()                      # resolves the focus by key
         rows = self.rows()
