@@ -19,7 +19,7 @@ class SignInScreen(Screen):
     def __init__(self, app, token=None):
         super().__init__(app)
         self.code = None
-        self.status = "Getting a code…"
+        self.status = "Finding your server…" if token else "Getting a code…"
         self.error = None
         self.stop = token is not None
         self.token = token           # set once plex.tv gives a token
@@ -33,7 +33,7 @@ class SignInScreen(Screen):
             try:
                 pin = plex.PinLogin(cid)
                 self.code = pin.start()
-                self.status = "Waiting for you to enter the code"
+                self.status = "Waiting for you to enter the code…"
                 self.error = None
                 start = time.monotonic()
                 while not self.stop and time.monotonic() - start < 600:
@@ -65,7 +65,16 @@ class SignInScreen(Screen):
         sf = self.safe
         draw.background(s, self)
         x = sf["left"]
+        w = 640 - sf["right"] - x
         self.topbar(s, "Batoplex")
+        if self.token:
+            draw.text(s, "Connecting to Plex", "title", C["text"], x, sf["top"] + 44)
+            if self.error:
+                draw.error_line(s, self.error, x, sf["top"] + 104, w, style="body")
+            else:
+                draw.text(s, self.status, "body", C["text2"], x, sf["top"] + 104, w=w)
+            self.hintbar(s, [("A", "Retry"), ("B", "Exit")])
+            return
         draw.text(s, "Sign in to Plex", "title", C["text"], x, sf["top"] + 44)
         draw.text(s, "On a phone or computer, go to", "body", C["text2"], x, sf["top"] + 100)
         draw.text(s, "plex.tv/link", "title", C["text"], x, sf["top"] + 128)
@@ -74,10 +83,10 @@ class SignInScreen(Screen):
         draw.rect(s, C["raised"], (x, sf["top"] + 212, 300, 112))
         draw.text(s, " ".join(code), "code", C["text"], x, sf["top"] + 218, w=300, align="center")
         if self.error:
-            draw.error_line(s, self.error, x, sf["top"] + 336, 560)
+            draw.error_line(s, self.error, x, sf["top"] + 336, w)
         else:
-            draw.text(s, self.status, "small", C["text2"], x, sf["top"] + 336, w=560)
-        self.hintbar(s, ([("A", "Retry")] if self.token else []) + [("B", "Exit")])
+            draw.text(s, self.status, "small", C["text2"], x, sf["top"] + 336, w=w)
+        self.hintbar(s, [("B", "Exit")])
 
 
 def fit_lines(text, style, w, n):

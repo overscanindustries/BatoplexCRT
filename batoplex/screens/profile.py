@@ -67,7 +67,7 @@ class ProfileScreen(Screen):
                 return
             self.users = users
             self.load_avatars()
-            self.app.secrets.set(home_users_n=len(users))
+            self.app.note_users(users)
             cur = (self.app.secrets.get("profile") or {}).get("uuid")
             self.focus = next((i for i, u in enumerate(users)
                                if (u.get("uuid") or str(u.get("id") or "")) == cur), 0)
@@ -88,7 +88,7 @@ class ProfileScreen(Screen):
                 and bool(self.app.secrets.get("server_token"))
             self.users = [dict(prof, stored=True)] if ok else []
             self.load_avatars()                       # the disk copy, when there is one
-            self.error = "Can't reach plex.tv. Press A to try again." if not self.users else None
+            self.error = "Can't reach plex.tv • Press A to try again" if not self.users else None
             self.dirty = True
         self.run_bg(lambda: account.home_users(cid, tok), done, fail)
 
@@ -147,13 +147,16 @@ class ProfileScreen(Screen):
         draw.background(s, self)
         self.topbar(s, "Plex Home")
         draw.text(s, "Who's Watching?", "title", C["text"], x0, T + 44)
+        back_lbl = "Exit" if self.at_launch else "Back"
         if self.users is None:
             if self.late(True):
                 draw.text(s, "Loading…", "body", C["text2"], x0, T + 132)
+            self.hintbar(s, [("B", back_lbl)])
             return
         self.late(False)
         if self.error and not self.users:
             draw.error_line(s, self.error, x0, T + 132, x1 - x0, style="body")
+            self.hintbar(s, [("A", "Retry"), ("B", back_lbl)])
             return
         n_view = max(1, (x1 - x0 + PITCH - TILE) // PITCH)
         if self.focus < self.first:
@@ -177,9 +180,7 @@ class ProfileScreen(Screen):
                           align="center")
             if foc:
                 draw.focus_ring(s, c, TILE // 2)
-            name = u.get("title") or "User"
-            if u.get("stored"):
-                name = "Continue as " + name if u.get("title") else "Continue"
+            name = u.get("title") or ("Continue" if u.get("stored") else "User")
             draw.text(s, name, "label", C["text"] if foc else C["text2"], x, y + TILE + 16,
                       w=TILE, align="center")
             if u.get("protected"):
@@ -191,6 +192,10 @@ class ProfileScreen(Screen):
             draw.text(s, "Switching…", "small", C["text2"], x0, T + 92)
         elif self.error:
             draw.error_line(s, self.error, x0, T + 92, x1 - x0)
+        elif any(u.get("stored") for u in self.users):
+            draw.text(s, "Can't reach plex.tv — continue offline", "small", C["text2"], x0,
+                      T + 92, w=x1 - x0)
+        self.hintbar(s, [("A", "Select"), ("B", back_lbl)])
 
 
 class PinScreen(Screen):
@@ -274,3 +279,5 @@ class PinScreen(Screen):
                 continue
             r = (kx + (i % 3) * 80, ky + (i // 3) * 44, 72, tokens.CTRL_H)
             draw.button(s, r, "Delete" if k == "del" else k, focused=i == self.key)
+        hints = [("A", "Select")] + ([("X", "Delete")] if self.is_pad else []) + [("B", "Cancel")]
+        self.hintbar(s, hints)

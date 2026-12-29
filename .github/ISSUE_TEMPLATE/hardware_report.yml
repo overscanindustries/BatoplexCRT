@@ -30,7 +30,7 @@ body:
     id: gpu
     attributes:
       label: GPU and driver
-      placeholder: Radeon R9 380X (amdgpu)
+      placeholder: Intel integrated graphics (i915)
     validations:
       required: true
   - type: input
@@ -38,14 +38,14 @@ body:
     attributes:
       label: Video output and mode
       description: Connector, mode, and any adapter or transcoder.
-      placeholder: DVI-I analog, 641x480 interlaced, VGA-to-component transcoder
+      placeholder: 640x480 interlaced, analog output, component adapter
     validations:
       required: true
   - type: input
     id: tv
     attributes:
       label: TV
-      placeholder: 14" 4:3 CRT, component input
+      placeholder: 4:3 CRT, component input
     validations:
       required: true
   - type: textarea

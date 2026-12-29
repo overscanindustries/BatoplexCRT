@@ -23,3 +23,21 @@ __pycache__/
 /native/.cache/
 /native/bpx-milkdrop-headless
 /native/bpx-milkdrop-headless.tmp
+
+# Local work and private runtime files
+/research/
+/spike/
+.claude/
+.env
+.env.*
+*.pem
+*.key
+*.log
+auth.json
+settings.json
+airplay.json
+airplay-timing.json
+radio.m3u
+channels.json
+.batoplex/
+batoplex/data/

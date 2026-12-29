@@ -13,8 +13,14 @@ def add_secret(s):
         _SECRETS.add(s)
 
 
+_URL = re.compile(r"https?://[^\s'\"]+", re.IGNORECASE)
+_PIN = re.compile(r"(?i)([?&]pin=)[^&\s]+")
+
+
 def redact(text):
-    text = _PAT.sub(r"\1<redacted>", str(text))
+    text = _URL.sub("<address>", str(text))
+    text = _PIN.sub(r"\1<redacted>", text)
+    text = _PAT.sub(r"\1<redacted>", text)
     for s in _SECRETS:
         text = text.replace(s, "<redacted>")
     return text

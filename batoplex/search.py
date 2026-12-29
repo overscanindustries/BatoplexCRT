@@ -137,7 +137,7 @@ class SearchSession:
             return
         if err is not None:
             from . import plex
-            L.info("search on server %s failed: %s", sid, type(err).__name__)
+            L.info("server search failed: %s", type(err).__name__)
             self.failed.add(sid)
             if isinstance(err, plex.AuthError) and self.order and sid == self.order[0] \
                     and self.on_auth:

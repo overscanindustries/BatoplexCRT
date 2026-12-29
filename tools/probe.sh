@@ -10,11 +10,16 @@ echo "== mpv";       command -v mpv && mpv --version | head -3
 echo "== mpv vo/hwdec"; mpv --vo=help 2>/dev/null | head -12; mpv --hwdec=help 2>/dev/null | grep -i -E "vaapi|auto" | head -6
 echo "== vaapi";     command -v vainfo >/dev/null && vainfo 2>&1 | head -12 || echo "vainfo not present"
 echo "== xrandr";    xrandr 2>/dev/null | head -8
-echo "== mode";      batocera-resolution --screen DVI-I-1 currentMode 2>&1 | head -2
-echo "== conf";      grep -E '^(global.videooutput|es.resolution|es.customsargs)=' /userdata/system/batocera.conf
-echo "== pads";      cat /proc/bus/input/devices 2>/dev/null | grep -E '^N: Name' | head -12
-echo "== ports";     ls /userdata/roms/ports | head -20
-echo "== evmapy";    ls /userdata/system/configs/evmapy 2>/dev/null; ls /usr/share/evmapy 2>/dev/null | grep -E 'ports|sh|any|hotkeys'
+OUT="$(sed -n 's/^global\.videooutput=//p' /userdata/system/batocera.conf 2>/dev/null | tail -n 1)"
+if [ -z "$OUT" ] && command -v xrandr >/dev/null 2>&1; then
+    OUT="$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')"
+fi
+echo "== mode"
+if [ -n "$OUT" ]; then
+    batocera-resolution --screen "$OUT" currentMode 2>&1 | head -2
+else
+    echo "Unknown display output"
+fi
 if [ -n "${1:-}" ]; then
     echo "== plex";  curl -s -m 4 -o /dev/null -w '%{http_code}\n' "${1%/}/identity"
 fi

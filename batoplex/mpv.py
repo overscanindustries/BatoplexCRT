@@ -229,12 +229,15 @@ class Mpv:
         for line in proc.stderr:
             line = line.decode("utf-8", "replace").rstrip()
             if line:
-                L.info("%s: %s", self.name, line)
+                L.debug("%s: %s", self.name, line)
 
     # ------------------------------------------------------------ IPC
     def cmd(self, *args, cb=None):
         """Send a command. cb(error, data) runs on the UI thread from events().
         Returns the request id, or None if mpv is gone."""
+        if len(args) > 1 and args[0] in ("loadfile", "sub-add"):
+            from .plex import player_url
+            args = (args[0], player_url(args[1])) + args[2:]
         with self.lock:
             if not self.sock:
                 return None

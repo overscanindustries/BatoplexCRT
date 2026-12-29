@@ -117,7 +117,8 @@ def data_dir():
 DEFAULTS = {
     "calibration": dict(aspect.CALIBRATION),
     "flicker_filter": "normal",       # off | light | normal
-    "server_url": "",                 # optional override, e.g. http://192.168.1.20:32400
+    "server_url": "",
+    "allow_insecure_local": False,
     "mpv": "mpv",
     "visualizer": "",                 # path override for the visualizer engine (tests)
     "mpv_extra": [],

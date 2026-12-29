@@ -14,7 +14,7 @@ body:
     attributes:
       label: Batoplex version
       description: In `/userdata/system/batoplex/VERSION`.
-      placeholder: 0.1.0
+      placeholder: 0.1.1
     validations:
       required: true
   - type: input
@@ -28,7 +28,7 @@ body:
     id: setup
     attributes:
       label: GPU, video output, and TV
-      placeholder: Radeon R9 380X, DVI-I analog at 641x480i, 14" CRT over component
+      placeholder: Graphics card, connector, video mode and television
   - type: input
     id: controller
     attributes:
@@ -39,11 +39,12 @@ body:
     attributes:
       label: Logs
       description: |
-        Attach `/userdata/system/batoplex/data/batoplex.log` and `launcher.log`.
-        Tokens are redacted, but read the files before you post them.
-        For install problems, attach the output of `probe.sh` (see docs/install.md).
+        Include only relevant lines from the app log or probe output.
+        Remove addresses, names, titles, codes and tokens.
+        Never attach complete logs or data files.
+        Use private reporting for security problems.
   - type: textarea
     id: photo
     attributes:
       label: Photo or screenshot
-      description: For display problems, a photo of the TV helps the most.
+      description: For display problems, remove personal details from the photo before upload.

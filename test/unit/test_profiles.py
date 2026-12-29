@@ -9,6 +9,7 @@ os.environ.setdefault("BATOPLEX_HOME", tempfile.mkdtemp())
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 from batoplex import account, config, inputs, plex  # noqa: E402
+from batoplex.app import App as RealApp  # noqa: E402
 from batoplex.screens import Screen  # noqa: E402
 from batoplex.screens import profile as prof_mod  # noqa: E402
 
@@ -85,6 +86,8 @@ class Secrets:
 
 
 class App:
+    note_users = RealApp.note_users
+
     def __init__(self, **secrets):
         self.settings = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
         self.secrets = Secrets(client_id="cid", user_token="acct", **secrets)
@@ -132,6 +135,23 @@ class TestPicker(unittest.TestCase):
         while self.held:
             sync_run_bg(p, *self.held.pop(0))
         return p
+
+    def test_picker_refreshes_pin_before_offline_launch(self):
+        for identity in ({"uuid": "7"}, {"id": 7}):
+            app = App(server_token="st", profile={"uuid": "7", "protected": False, "token": "t"})
+            offline = account.home_users
+            account.home_users = lambda cid, tok: [dict(identity, protected=True, title="Kid")]
+            self.picker(app)
+            account.home_users = offline
+            self.assertEqual(app.secrets.get("profile")["token"], "t")
+            self.assertEqual(self.picker(app).users, [])
+            app.note_users([dict(identity, protected=False)])
+            self.assertTrue(self.picker(app).users)
+
+    def test_removed_profile_has_no_offline_entry(self):
+        app = App(server_token="st", profile={"uuid": "old", "protected": False})
+        app.note_users([{"uuid": "other", "protected": False}])
+        self.assertEqual(self.picker(app).users, [])
 
     def test_offline_owner_with_no_profile_continues(self):
         app = App(server_token="st")
@@ -189,7 +209,6 @@ class TestPicker(unittest.TestCase):
 
 class TestSwitchProfile(unittest.TestCase):
     def run_switch(self, user, pin):
-        from batoplex.app import App as RealApp
         calls = []
         real = account.switch_user
 
@@ -211,6 +230,76 @@ class TestSwitchProfile(unittest.TestCase):
     def test_protected_owner_pin_is_checked(self):
         calls, failed = self.run_switch({"uuid": "o", "admin": True, "protected": True}, "9999")
         self.assertEqual((calls, failed), (["9999"], ["pin"]))
+
+
+class HomeServer(unittest.TestCase):
+    """Which server is saved as home when the saved one does not answer."""
+    OWN = {"id": "own", "name": "Mine", "token": "TO", "owned": True, "uris": ["https://own-relay"],
+           "cands": [(1, "https://own-lan"), (4, "https://own-relay")]}
+    SHARED = {"id": "sh", "name": "Theirs", "token": "TS", "owned": False, "uris": ["https://sh"],
+              "cands": [(3, "https://sh")]}
+
+    def setUp(self):
+        from unittest import mock
+        self.up = {"sh": "https://sh"}
+        self.listed = [self.SHARED, self.OWN]
+        for p in (mock.patch.object(plex, "discover_servers", lambda cid, tok: list(self.listed)),
+                  mock.patch.object(plex.PlexProvider, "load_sections", lambda p: [])):
+            p.start()
+            self.addCleanup(p.stop)
+        d = tempfile.mkdtemp()
+        app = self.app = RealApp.__new__(RealApp)
+        app.secrets = config.Secrets(os.path.join(d, "auth.json"))
+        app.settings = config.Settings(os.path.join(d, "s.json"))
+        app.secrets.v.update(account_token="acct", home_server="own",
+                             servers={"own": {"token": "TO", "url": "https://own-relay", "name": "Mine"}})
+        app.src_gen, app.stack, app.source_key, app.used = 1, [], "home", []
+        app._use = app.used.append
+        app.replace = app._connect_others = lambda *a: None
+        app.post = lambda fn: fn()
+
+        def pick(cid, srv, override=""):
+            if srv["id"] not in self.up:
+                raise plex.PlexError("down")
+            return self.up[srv["id"]]
+        app._pick_server = pick
+
+    def switch(self):
+        scr = types.SimpleNamespace(run_bg=lambda w, d, f: sync_run_bg(None, w, d, f),
+                                    switch_done=lambda: None)
+        from unittest import mock
+        with mock.patch("batoplex.screens.home.HomeScreen"):
+            self.app.switch_profile({"uuid": "o", "admin": True}, None, scr)
+
+    def reconnect(self):
+        home = types.SimpleNamespace(run_bg=lambda w, d, f: sync_run_bg(None, w, d, f),
+                                     reload=lambda: None, library=None)
+        self.app.stack.append(home)
+        self.app.reconnect(home)
+
+    def check(self, used, saved, url):
+        self.assertEqual(self.app.used[-1].server_id, used)
+        self.assertEqual(self.app.secrets.get("server_id"), saved)
+        self.assertEqual(self.app.secrets.get("server_url"), url)
+
+    def test_a_home_that_is_down_stays_the_saved_home(self):
+        for path in (self.switch, self.reconnect):
+            path()
+            self.check("sh", "own", "https://own-relay")
+            self.assertEqual(self.app.secrets.get("server_token"), "TO")
+            self.assertEqual(self.app.used[-1].server_name, "Theirs")
+            self.assertFalse(self.app.used[-1].migrate)
+        self.up["own"] = "https://own-lan"               # it is back
+        self.switch()
+        self.check("own", "own", "https://own-lan")
+
+    def test_a_home_the_account_lost_is_replaced(self):
+        self.listed = [self.SHARED]
+        for path in (self.switch, self.reconnect):
+            self.app.secrets.v.update(home_server="own", servers={"own": {"token": "TO", "url": "u"}})
+            path()
+            self.check("sh", "sh", "https://sh")
+            self.assertEqual(list(self.app.secrets.v["servers"]), ["sh"])
 
 
 if __name__ == "__main__":

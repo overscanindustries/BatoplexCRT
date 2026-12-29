@@ -9,7 +9,7 @@ os.environ.setdefault("BATOPLEX_HOME", tempfile.mkdtemp())
 
 from batoplex import account, plex  # noqa: E402
 
-RES = {"name": "Phalflix", "clientIdentifier": "srv1", "provides": "server", "accessToken": "TOK",
+RES = {"name": "Example Server", "clientIdentifier": "srv1", "provides": "server", "accessToken": "TOK",
        "owned": False, "publicAddressMatches": False,
        "connections": [
            {"protocol": "https", "address": "10.0.0.5", "port": 32400, "local": True,
@@ -30,8 +30,8 @@ class TestCandidates(unittest.TestCase):
     def test_same_lan_gets_local_first(self):
         r = dict(RES, publicAddressMatches=True)
         c = plex._candidates(r)
-        self.assertEqual(c[0], (1, "http://10.0.0.5:32400"))
-        self.assertEqual(c[1], (2, "https://10-0-0-5.x.plex.direct:32400"))
+        self.assertEqual(c[0], (1, "https://10-0-0-5.x.plex.direct:32400"))
+        self.assertEqual(c[1], (2, "http://10.0.0.5:32400"))
         self.assertNotIn("http://1.2.3.4:32400", [u for _r, u in c])   # remote plain http
 
 
@@ -62,11 +62,11 @@ class TestConnect(unittest.TestCase):
         self.assertTrue(all("X-Plex-Token" not in h for h in net.headers))
 
     def test_local_wins_at_once(self):
-        net = FakeNet({"http://lan": (0.05, "srv1"), "https://wan": (0, "srv1")})
+        net = FakeNet({"https://lan": (0.05, "srv1"), "https://wan": (0, "srv1")})
         t0 = time.monotonic()
-        uri = plex.connect_server("cid", self.srv([(1, "http://lan"), (3, "https://wan")]),
+        uri = plex.connect_server("cid", self.srv([(1, "https://lan"), (3, "https://wan")]),
                                   settle=1.0, request=net)
-        self.assertEqual(uri, "http://lan")
+        self.assertEqual(uri, "https://lan")
         self.assertLess(time.monotonic() - t0, 0.5)
 
     def test_better_rank_within_settle(self):
@@ -75,10 +75,64 @@ class TestConnect(unittest.TestCase):
                                   settle=0.4, request=net)
         self.assertEqual(uri, "https://wan")
 
+    def test_plain_local_requires_consent_and_loses_to_https(self):
+        local = "http://192.168.1.4:32400"
+        net = FakeNet({local: (0, "srv1"), "https://secure": (0.05, "srv1")})
+        srv = self.srv([(2, local)])
+        with self.assertRaises(plex.PlexError) as cm:
+            plex.connect_server("cid", srv, override=local, request=net)
+        self.assertTrue(cm.exception.screen)
+        self.assertNotIn("allow_insecure_local", cm.exception.screen)
+        self.assertNotIn("http://", cm.exception.screen)
+        self.assertEqual(net.headers, [])
+        self.assertEqual(plex.connect_server("cid", srv, request=net, allow_insecure_local=True), local)
+        srv["cands"].append((1, "https://secure"))
+        self.assertEqual(plex.connect_server("cid", srv, override=local, request=net,
+                                             allow_insecure_local=True), "https://secure")
+
+    def test_ipv6_and_mixed_case_addresses(self):
+        server = dict(RES, owned=True, connections=[{"local": True, "address": "fd00::2", "port": 32400}])
+        self.assertEqual(plex._candidates(server), [(2, "http://[fd00::2]:32400")])
+        self.assertTrue(plex.allowed_server("http://[fd00::2]:32400", True))
+        self.assertFalse(plex.allowed_server("HTTP://192.168.1.1"))
+
+    def test_transport_policy(self):
+        for uri in ("http://8.8.8.8", "http://example.org", "http://user@10.0.0.4",
+                    "https://server:bad", "http://192.168.1.1@outside.org", "file:///test"):
+            self.assertFalse(plex.allowed_server(uri, True))
+        self.assertFalse(plex.allowed_server("http://10.0.0.2", "false"))
+        self.assertTrue(plex.allowed_server("http://127.0.0.1:32400"))
+
     def test_down_after_deadline(self):
         net = FakeNet({})
         with self.assertRaises(plex.PlexError):
             plex.connect_server("cid", self.srv([(3, "https://x")]), deadline=0.3, request=net)
+
+
+class TestLanName(unittest.TestCase):
+    HASH = ".0123456789abcdef0123456789abcdef.plex.direct"
+
+    def test_only_private_plex_direct_names(self):
+        self.assertEqual(plex.lan_ip("192-168-1-5" + self.HASH), "192.168.1.5")
+        for host in ("8-8-8-8" + self.HASH, "127-0-0-1" + self.HASH, "169-254-1-1" + self.HASH,
+                     "192-168-1-5.example.org", "192-168-1-5.plex.direct.example.org",
+                     "192-168-1" + self.HASH, "192.168.1.5", "", None):
+            self.assertIsNone(plex.lan_ip(host), host)
+
+    def test_player_url(self):
+        self.assertEqual(plex.player_url("https://10-0-0-5%s:32400/a/b?c=d%%20e" % self.HASH),
+                         "https://10.0.0.5:32400/a/b?c=d%20e")
+        for url in ("https://1-2-3-4%s:32400/a" % self.HASH, "http://127.0.0.1:1/x", "/tmp/a b.mkv"):
+            self.assertEqual(plex.player_url(url), url)
+
+    def test_dials_the_address_and_checks_the_name(self):
+        from unittest import mock
+        sock, ctx = mock.Mock(), mock.Mock()
+        name = "192-168-1-5" + self.HASH
+        with mock.patch.object(plex.socket, "create_connection", return_value=sock) as dial:
+            plex._LanHTTPS(name, 32400, context=ctx, timeout=3).connect()
+        self.assertEqual(dial.call_args[0][0], ("192.168.1.5", 32400))
+        self.assertEqual(ctx.wrap_socket.call_args[1]["server_hostname"], name)
 
 
 class TestAccount(unittest.TestCase):
@@ -142,12 +196,12 @@ if __name__ == "__main__":
 class TestQaT2(unittest.TestCase):
     def test_owned_server_keeps_lan(self):
         r = dict(RES, owned=True, publicAddressMatches=False)
-        self.assertEqual(plex._candidates(r)[0], (1, "http://10.0.0.5:32400"))   # LAN kept
+        self.assertEqual(plex._candidates(r)[0], (1, "https://10-0-0-5.x.plex.direct:32400"))   # LAN kept
 
     def test_late_lan_answer_wins(self):
-        net = FakeNet({"http://lan": (0.4, "srv1"), "https://wan": (0, "srv1")})
-        srv = {"name": "S", "id": "srv1", "cands": [(1, "http://lan"), (3, "https://wan")]}
-        self.assertEqual(plex.connect_server("cid", srv, settle=0.1, request=net), "http://lan")
+        net = FakeNet({"https://lan": (0.4, "srv1"), "https://wan": (0, "srv1")})
+        srv = {"name": "S", "id": "srv1", "cands": [(1, "https://lan"), (3, "https://wan")]}
+        self.assertEqual(plex.connect_server("cid", srv, settle=0.1, request=net), "https://lan")
 
     def test_bad_port_redirect_hook(self):
         os.environ["BATOPLEX_PLEX_TV"] = "http://127.0.0.1:99999"

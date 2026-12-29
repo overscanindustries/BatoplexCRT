@@ -56,7 +56,7 @@ def load_sections(p, name, tries=3):
         except plex.AuthError:
             raise                                    # not a network problem: no retry
         except Exception as e:
-            L.info("libraries of %s failed (%d/%d): %s", name, n + 1, tries, e)
+            L.info("libraries failed (%d/%d): %s", n + 1, tries, type(e).__name__)
             if n + 1 < tries:
                 time.sleep(2.0)
     return False
@@ -336,8 +336,10 @@ class App:
         from .screens.system import SignInScreen
         if self.secrets.get("server_token") and self.secrets.get("server_url"):
             self.settings.profile = self.profile_key()
-            if self.home_users_n() > 1 and not self.settings["auto_sign_in"] \
-                    and self.secrets.get("user_token"):
+            profile = self.secrets.get("profile") or {}
+            choose = self.home_users_n() > 1 or profile.get("protected")
+            if self.secrets.get("user_token") and (profile.get("missing") or
+                                                   (choose and not self.settings["auto_sign_in"])):
                 from .screens.profile import ProfileScreen
                 self._use_none()
                 self.apply_theme(owner=True)         # the launch picker: the owner's theme
@@ -393,7 +395,19 @@ class App:
         from .plex import PlexProvider
         from .screens.home import HomeScreen
         self.settings.profile = self.profile_key()
-        url = self.settings["server_url"] or self.secrets.get("server_url")
+        from .plex import allowed_server
+        url = self.secrets.get("server_url")
+        override = self.settings["server_url"]
+        if not allowed_server(url, self.settings["allow_insecure_local"]) or (
+                override and override.rstrip("/") != url and self.resource_token()):
+            self._use_none()
+            home = HomeScreen(self)
+            self.replace(home)
+            if self.resource_token():
+                self.reconnect(home)
+            else:
+                self.start_signin()
+            return
         self._use(PlexProvider(url, self.secrets.get("server_token"), self.secrets.get("client_id"),
                                self.settings, server_id=self.secrets.get("server_id")))
         self.replace(HomeScreen(self, loader=self.home_loader))
@@ -418,21 +432,28 @@ class App:
     def note_users(self, users):
         """Keep the number of Home users. With no profile stored, the servers on this box are
         the owner's: keep the owner's record, so an offline launch knows about a PIN."""
-        self.secrets.set(home_users_n=len(users))
+        changes = {"home_users_n": len(users)}
         admin = next((u for u in users if u.get("admin")), None)
-        if admin is not None and admin.get("uuid") and \
-                self.secrets.get("account_uuid") != admin["uuid"]:
-            self.secrets.set(account_uuid=admin["uuid"])   # the Watchlist cache key
+        if admin and admin.get("uuid"):
+            changes["account_uuid"] = admin["uuid"]
         prof = self.secrets.get("profile")
-        me = next((u for u in users if prof and u.get("uuid") == prof.get("uuid")), None)
-        if me is not None and me.get("thumb") != prof.get("thumb"):
-            self.secrets.set(profile=dict(prof, thumb=me.get("thumb")))
-        if not self.secrets.get("profile"):
-            owner = next((u for u in users if u.get("admin")), None)
-            if owner:
-                self.secrets.set(profile={"uuid": owner.get("uuid"), "title": owner.get("title") or "",
-                                          "admin": True, "protected": bool(owner.get("protected")),
-                                          "thumb": owner.get("thumb")})
+        if prof:
+            uid = prof.get("uuid")
+            me = next((u for u in users if uid and
+                       (u.get("uuid") or str(u.get("id") or "")) == uid), None)
+            # Never offer a missing profile offline. Keep its token for an online retry.
+            if me is None:
+                changes["profile"] = dict(prof, protected=True, missing=True)
+            else:
+                changes["profile"] = dict(prof, protected=me.get("protected") is not False,
+                                          thumb=me.get("thumb"))
+                changes["profile"].pop("missing", None)
+        elif admin:
+            changes["profile"] = {"uuid": admin.get("uuid") or str(admin.get("id") or ""),
+                                  "title": admin.get("title") or "", "admin": True,
+                                  "protected": admin.get("protected") is not False,
+                                  "thumb": admin.get("thumb")}
+        self.secrets.set(**changes)
 
     def open_profiles(self):
         from .screens.profile import ProfileScreen
@@ -455,10 +476,11 @@ class App:
                 tok = account.switch_user(cid, acct, user, pin)
             servers = plex.discover_servers(cid, tok)
             servers.sort(key=lambda r: (r["id"] != want, not r.get("owned")))
-            last = plex.PlexError("No Plex Media Server for this user")
+            last = plex.PlexError("No Plex Media Server for this user",
+                                  screen="No server available for this user")
             for srv in servers:
                 try:
-                    return tok, srv, plex.pick_connection(cid, srv), servers
+                    return tok, srv, self._pick_server(cid, srv), servers
                 except plex.AuthError:
                     raise
                 except plex.PlexError as e:
@@ -475,17 +497,28 @@ class App:
                     "thumb": user.get("thumb")}
             if not user.get("admin"):
                 prof["token"] = tok
+            # A saved home server that is listed but did not answer stays the home server: this
+            # session only uses another one.
+            away = self._away_home(srv, servers)
+            home, home_url = srv, url
+            if away:
+                home, home_url = away, self.secrets.get("server_url") or (away["uris"] or [""])[0]
             # The previous user's server tokens go: each user has their own.
             self.secrets.v["servers"] = {}
             self.secrets.v.pop("home_server", None)
-            self.secrets.set(profile=prof, server_token=srv["token"], server_url=url,
-                             server_name=srv["name"], server_id=srv["id"])
+            self.secrets.set(profile=prof, server_token=home["token"], server_url=home_url,
+                             server_name=home["name"], server_id=home["id"])
+            if away:
+                self.secrets.v["servers"][away["id"]]["owned"] = bool(away.get("owned"))
             screen.switch_done()
             self.settings.profile = self.profile_key()
             self.source_key = "home"
             from .plex import PlexProvider
             from .screens.home import HomeScreen
-            self._use(PlexProvider(url, srv["token"], cid, self.settings, server_id=srv["id"]))
+            p = PlexProvider(url, srv["token"], cid, self.settings, server_id=srv["id"])
+            p.server_name = srv.get("name") or ""
+            p.migrate = not away                     # version 1 pins: home server only
+            self._use(p)
             self.replace(HomeScreen(self, loader=self.home_loader))
             self._connect_others(servers)
             L.info("profile switched")
@@ -502,8 +535,17 @@ class App:
             if kind != "pin":
                 L.info("profile switch failed: %s", e)      # the log only
             screen.switch_failed(kind or "other",
-                                 "Incorrect PIN" if kind == "pin" else "Can't switch user")
+                                 "Incorrect PIN" if kind == "pin" else
+                                 (getattr(e, "screen", None) or "Can't switch user"))
         screen.run_bg(work, done, fail)
+
+    def _away_home(self, srv, servers):
+        """The resource entry of the saved home server when srv only stands in for it: the
+        account still lists it, but it did not answer. None when srv is the home server."""
+        want = self.secrets.get("server_id")
+        if not want or srv["id"] == want:
+            return None
+        return next((r for r in servers if r["id"] == want), None)
 
     def _use_none(self):
         from .model import NoProvider
@@ -537,12 +579,13 @@ class App:
                 users = []
             servers = plex.discover_servers(cid, user_token)
             if not servers:
-                raise plex.PlexError("No Plex Media Server on this account")
+                raise plex.PlexError("No Plex Media Server on this account",
+                                     screen="No Plex server found on this account")
             servers.sort(key=lambda s: not s.get("owned"))
             last = None
             for srv in servers:
                 try:
-                    url = plex.pick_connection(cid, srv, self.settings["server_url"])
+                    url = self._pick_server(cid, srv, self.settings["server_url"])
                     return srv, url, servers, users
                 except plex.PlexError as e:
                     last = e
@@ -563,7 +606,7 @@ class App:
             self.secrets.set(user_token=user_token, server_token=srv["token"], server_url=url,
                              server_name=srv["name"], server_id=srv["id"])
             self.settings.profile = "default"
-            if self.home_users_n() > 1:
+            if self.home_users_n() > 1 or (self.secrets.get("profile") or {}).get("protected"):
                 from .screens.profile import ProfileScreen
                 self.replace(ProfileScreen(self, at_launch=True))
                 return
@@ -576,8 +619,13 @@ class App:
             if isinstance(e, plex.AuthError):
                 self.sign_out()
                 return
-            screen.error = "Signed in, but can't reach a server: %s. Press A to retry." % e
+            L.info("server connect failed after sign-in: %s", e)
+            screen.error = getattr(e, "screen", None) or "Signed in, but can't reach your server"
         screen.run_bg(work, done, fail)
+
+    def _pick_server(self, cid, server, override=""):
+        from . import plex
+        return plex.pick_connection(cid, server, override, self.settings["allow_insecure_local"])
 
     def _connect_others(self, servers=None):
         """Connect every other server of the account in the background:
@@ -591,16 +639,16 @@ class App:
 
         def one(srv):
             try:
-                url = plex.pick_connection(cid, srv)
+                url = self._pick_server(cid, srv)
             except plex.PlexError as e:
-                L.info("server %s unavailable: %s", srv.get("name"), e)
+                L.info("server unavailable: %s", type(e).__name__)
                 return
             p = plex.PlexProvider(url, srv["token"], cid, self.settings, server_id=srv["id"])
             p.migrate = False            # version 1 pins belong to the home server only
             try:
                 load_sections(p, srv.get("name"))
             except plex.AuthError as e:
-                L.info("server %s refused the token: %s", srv.get("name"), e)
+                L.info("server refused the token: %s", type(e).__name__)
                 return
             self.post(lambda: self._add_server(gen, srv, url, p))
 
@@ -610,8 +658,9 @@ class App:
             except plex.PlexError as e:
                 L.info("server list failed: %s", e)
                 return
-            # Read the home id here, after the server list: /identity may have answered.
-            home = self.secrets.get("server_id") or getattr(home_p, "server_id", None)
+            # Read the home id here, after the server list: /identity may have answered. The
+            # server in use comes first: it can stand in for the saved one.
+            home = getattr(home_p, "server_id", None) or self.secrets.get("server_id")
             if not home:
                 # An old auth.json without the home id, and /identity has not answered:
                 # the home server is the one with the stored name.
@@ -633,7 +682,7 @@ class App:
         servers[srv["id"]] = {"name": srv.get("name"), "token": srv["token"], "url": url,
                               "owned": bool(srv.get("owned"))}
         self.secrets.save()                          # a background save: a failure only logs
-        L.info("server %s connected", srv.get("name"))
+        L.info("additional server connected")
         self.lineup.server_added()
         self.watchlist.server_added(srv["id"])
         if self.saver is not None:
@@ -663,18 +712,19 @@ class App:
             servers.sort(key=lambda s: (s["id"] != want, not s.get("owned")))
             for srv in servers:
                 try:
-                    url = plex.pick_connection(cid, srv, self.settings["server_url"])
+                    url = self._pick_server(cid, srv, self.settings["server_url"])
                 except plex.PlexError:
                     continue
                 p = plex.PlexProvider(url, srv["token"], cid, self.settings, server_id=srv["id"])
                 p.migrate = srv["id"] == want or not want   # version 1 pins: home server only
+                p.server_name = srv.get("name") or ""
                 # Pins need the sections; one try, as Home loads them again if this fails.
                 try:
                     load_sections(p, srv.get("name"), tries=1)
                 except plex.AuthError as e:
-                    L.info("server %s refused the token: %s", srv.get("name"), e)
+                    L.info("server refused the token: %s", type(e).__name__)
                     continue                         # a revoked share: try the next server
-                return srv, url, p
+                return srv, url, p, servers
             raise plex.PlexError("no server is reachable")
 
         gen = self.src_gen
@@ -683,9 +733,10 @@ class App:
             from .screens.home import HomeScreen
             if gen != self.src_gen or home not in self.stack:
                 return                               # signed out or left meanwhile
-            srv, url, p = res
-            self.secrets.set(server_token=srv["token"], server_url=url, server_name=srv["name"],
-                             server_id=srv["id"])
+            srv, url, p, servers = res
+            if not self._away_home(srv, servers):    # a stand-in is for this session only
+                self.secrets.set(server_token=srv["token"], server_url=url,
+                                 server_name=srv["name"], server_id=srv["id"])
             key = self.source_key
             self._use(p)
             lib = getattr(home, "library", None)
@@ -958,7 +1009,7 @@ class App:
                 self._theme_played = None
         if ref and ref != self._theme_played and now - self._theme_since >= 1.0:
             self._theme_played = ref
-            L.info("theme %s", ref)
+            L.info("theme playback")
             try:
                 url, headers = self.sources.theme_url(ref)
             except Exception as e:

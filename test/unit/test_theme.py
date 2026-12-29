@@ -150,6 +150,21 @@ class TestProfileApply(unittest.TestCase):
         app.settings.profile = app.profile_key()               # the chosen profile enters
         self.assertEqual(theme.cur.key, "console")
 
+    def test_removed_user_requires_picker_even_if_only_owner_remains(self):
+        app = self.app(profile=True)
+        app.settings["auto_sign_in"] = True
+        app.note_users([{"uuid": "owner", "admin": True, "protected": False}])
+        app.start()
+        self.assertTrue(app.replaced[-1].at_launch)
+        app.note_users([{"uuid": "uuid-kid", "protected": False}])
+        self.assertNotIn("missing", app.secrets.get("profile"))
+
+    def test_single_protected_user_requires_picker(self):
+        app = self.app(profile=True)
+        app.note_users([{"uuid": "uuid-kid", "protected": True}])
+        app.start()
+        self.assertTrue(app.replaced[-1].at_launch)
+
     def test_auth_lost_picker_uses_the_owner_theme(self):
         app = self.app(profile=True)
         app.settings.profile = "uuid-kid"

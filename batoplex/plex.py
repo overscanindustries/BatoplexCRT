@@ -62,11 +62,13 @@ def letter_offset(chars, letter, desc=False):
 
 
 class PlexError(Exception):
-    """code: the HTTP status when the server answered with an error, else None."""
+    """code: the HTTP status when the server answered with an error, else None.
+    screen: optional short plain-language text safe to show on the TV."""
 
-    def __init__(self, msg="", code=None):
+    def __init__(self, msg="", code=None, screen=None):
         super().__init__(msg)
         self.code = code
+        self.screen = screen
 
 
 class AuthError(PlexError):
@@ -90,7 +92,7 @@ def _headers(client_id, token=None):
         "X-Plex-Platform": "Linux",
         "X-Plex-Platform-Version": platform.release(),
         "X-Plex-Device": "Batocera",
-        "X-Plex-Device-Name": socket.gethostname() or "Batoplex",
+        "X-Plex-Device-Name": "Batoplex",
         "X-Plex-Provides": "player",
     }
     if token:
@@ -115,7 +117,52 @@ class _SameOrigin(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_opener = urllib.request.build_opener(_SameOrigin)
+def lan_ip(host):
+    """The private IPv4 address that a plex.direct name spells (192-168-1-5.<hash>.plex.direct),
+    else None. Many routers remove private addresses from DNS answers, so these names often do
+    not resolve on the network they are for."""
+    host = (host or "").lower()
+    if not host.endswith(".plex.direct"):
+        return None
+    try:
+        ip = ipaddress.IPv4Address(host.split(".")[0].replace("-", "."))
+    except ValueError:
+        return None
+    return str(ip) if any(ip in n for n in PRIVATE_NETWORKS if n.version == 4) else None
+
+
+def player_url(url):
+    """url for mpv, which resolves names itself: a LAN plex.direct name becomes its address."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        ip, port = lan_ip(u.hostname), u.port
+    except (ValueError, TypeError, AttributeError):
+        return url
+    if ip is None or u.scheme != "https":
+        return url
+    return urllib.parse.urlunsplit(u._replace(netloc="%s:%d" % (ip, port) if port else ip))
+
+
+class _LanHTTPS(http.client.HTTPSConnection):
+    """HTTPS that reaches a LAN plex.direct name without DNS. Only the TCP address changes: TLS
+    still checks the certificate against the name."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = self._dial
+
+    @staticmethod
+    def _dial(address, *args, **kwargs):
+        host, port = address
+        return socket.create_connection((lan_ip(host) or host, port), *args, **kwargs)
+
+
+class _LanHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_LanHTTPS, req, context=self._context)
+
+
+_opener = urllib.request.build_opener(_SameOrigin, _LanHTTPSHandler)
 
 
 def _request(url, headers, method="GET", timeout=8, raw=False):
@@ -169,7 +216,7 @@ class PinLogin:
 
 def _candidates(r):
     """Connection candidates of one resource as [(rank, uri)]:
-    1 local http, 2 local https (both only when publicAddressMatches: a shared server lists
+    1 local HTTPS, 2 optional local HTTP (both only when publicAddressMatches: a shared server lists
     its private addresses, and on this LAN they can be another device), 3 remote https,
     4 relay. Remote plain http is skipped (the token would cross the internet in clear)."""
     # The owner's own server keeps its LAN addresses even when the public addresses differ
@@ -185,9 +232,12 @@ def _candidates(r):
             if not same_lan:
                 continue
             if c.get("address") and c.get("port"):
-                out.append((1, "http://%s:%s" % (c["address"], c["port"])))
+                host = c["address"]
+                if ":" in host and not host.startswith("["):
+                    host = "[" + host + "]"
+                out.append((2, "http://%s:%s" % (host, c["port"])))
             if uri.startswith("https://"):
-                out.append((2, uri))
+                out.append((1, uri))
         elif uri.startswith("https://"):
             out.append((3, uri))
     seen, uniq = set(), []
@@ -413,41 +463,60 @@ def conn_kind(uri):
     return _host_kind(uri or "")
 
 
+def allowed_server(uri, allow_insecure_local=False):
+    """Only permit clear text on loopback or explicitly enabled private addresses."""
+    try:
+        u = urllib.parse.urlsplit(uri)
+        if not u.hostname or u.username is not None or u.port == 0 or u.query or u.fragment:
+            return False
+        if u.scheme == "https":
+            return True
+        if u.scheme != "http":
+            return False
+        if _is_loopback(uri):
+            return True
+        ip = ipaddress.ip_address(u.hostname)
+        return allow_insecure_local is True and any(ip in network for network in PRIVATE_NETWORKS)
+    except (ValueError, TypeError):
+        return False
+
+
+PRIVATE_NETWORKS = tuple(ipaddress.ip_network(n) for n in
+                         ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+
+
 def connect_server(client_id, server, override="", probe_timeout=4.0, settle=1.5, deadline=5.0,
-                   request=None):
-    """Probe every candidate at once, without the token, and keep one whose /identity names
-    this server. A rank 0-1 (override, local http) answer wins at once; else the best answer
-    1.5 s after the first one; nothing within 5 s: the server is down (PlexError)."""
+                   request=None, allow_insecure_local=False):
+    """Probe without a token. Prefer secure local connections. Try HTTP last."""
     import threading
     import time as _time
     request = request or _request
     cands = list(server.get("cands") or [(3, u) for u in server.get("uris") or []])
     if override:
         cands.insert(0, (0, override.rstrip("/")))
+    # The same policy applies to manual addresses and discovered servers.
+    cands = [(5 if urllib.parse.urlsplit(uri).scheme == "http" and not _is_loopback(uri) else rank, uri)
+             for rank, uri in cands if allowed_server(uri, allow_insecure_local)]
+    if not cands:
+        raise PlexError("No permitted server address. Check HTTPS or allow_insecure_local.",
+                        screen="Can't connect securely to your server")
     want = server.get("id")
     lock, hits, done = threading.Lock(), [], threading.Event()
-    pending_local = [sum(1 for r, _u in cands if r <= 1)]
+    pending = collections.Counter(r for r, _ in cands)
 
     def probe(rank, uri):
         try:
             d = request(uri + "/identity", _headers(client_id), timeout=probe_timeout)
         except Exception as e:
-            L.info("probe failed %s: %s", uri, e)
-            if rank <= 1:
-                with lock:
-                    pending_local[0] -= 1
-            return
+            L.info("server probe failed: %s", type(e).__name__)
+            d = None
         mid = (d.get("MediaContainer") or {}).get("machineIdentifier") if isinstance(d, dict) else None
-        if want and mid != want and not (rank == 0 and _is_loopback(uri)):
-            L.info("probe %s answered as another server; skipped", uri)
-            if rank <= 1:
-                with lock:
-                    pending_local[0] -= 1
-            return
         with lock:
-            hits.append((rank, uri, _time.monotonic()))
-        if rank <= 1:
-            done.set()
+            pending[rank] -= 1
+            if d is not None and (not want or mid == want or (rank == 0 and _is_loopback(uri))):
+                hits.append((rank, uri, _time.monotonic()))
+            if not any(pending.values()) or (hits and min(hits)[0] <= 1 and not pending[0]):
+                done.set()
 
     for rank, uri in cands:
         threading.Thread(target=probe, args=(rank, uri), daemon=True).start()
@@ -456,20 +525,21 @@ def connect_server(client_id, server, override="", probe_timeout=4.0, settle=1.5
         if done.wait(0.05):
             break
         with lock:
-            # A LAN probe still out can beat a remote answer: wait for it (to the deadline).
-            if hits and pending_local[0] <= 0 and _time.monotonic() - min(h[2] for h in hits) >= settle:
+            if hits and min(hits)[0] < 5 and not (pending[0] or pending[1]) and \
+                    _time.monotonic() - min(h[2] for h in hits) >= settle:
                 break
     with lock:
         best = sorted(hits)[:1]
     if not best:
-        raise PlexError("no reachable connection for %s" % server.get("name"))
-    CONN_RANK[best[0][1]] = best[0][0]
-    L.info("server %s reachable (rank %d)", server.get("name"), best[0][0])
+        raise PlexError("No reachable server. Check your connection settings.",
+                        screen="Can't reach your Plex server")
+    CONN_RANK[best[0][1]] = 2 if best[0][0] == 5 else best[0][0]
+    L.info("server reachable (rank %d)", best[0][0])
     return best[0][1]
 
 
-def pick_connection(client_id, server, override=""):
-    return connect_server(client_id, server, override)
+def pick_connection(client_id, server, override="", allow_insecure_local=False):
+    return connect_server(client_id, server, override, allow_insecure_local=allow_insecure_local)
 
 
 def _ep_code(it):

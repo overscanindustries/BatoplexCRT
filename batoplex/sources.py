@@ -84,7 +84,7 @@ class Sources:
                 pins = set(p.settings.pins(p.server_id))
                 items = [i for i in p.continue_watching() if i.section_id in pins]
             except Exception as e:
-                L.info("continue watching on %s failed: %s", getattr(p, "server_name", "?"), e)
+                L.info("continue watching failed: %s", type(e).__name__)
                 return
             with lock:
                 got.append(items)
@@ -165,7 +165,7 @@ class Sources:
         try:
             return p.libraries(cached=True)
         except Exception as ex:                       # settings or data trouble: not fatal
-            L.info("libraries of %s failed: %s", getattr(p, "server_id", "?"), ex)
+            L.info("libraries failed: %s", type(ex).__name__)
             return None
 
     # ---------------------------------------------------------------- search
@@ -190,7 +190,7 @@ class Sources:
                 try:
                     items, _total = self.library_page(lib, sort, {}, 0, per)
                 except Exception as e:
-                    L.info("screensaver items from %s (%s) failed: %s", lib.title, sort, e)
+                    L.info("screensaver items failed: %s", type(e).__name__)
                     continue
                 out += [i for i in items if i.poster or i.art]
                 break
@@ -283,7 +283,7 @@ class Sources:
             try:
                 items = p.playlists(kind)
             except Exception as e:
-                L.info("playlists on %s failed: %s", getattr(p, "server_name", "?"), e)
+                L.info("playlists failed: %s", type(e).__name__)
                 with lock:
                     errs.append((k, e))
                 return
