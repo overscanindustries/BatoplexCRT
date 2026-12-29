@@ -4,6 +4,7 @@
 set -u
 OUT=/out/install; rm -rf $OUT; mkdir -p $OUT
 mkdir -p /userdata/system /userdata/roms/ports
+echo '<gameList><game><path>./Other.sh</path><name>Other</name></game></gameList>' > /userdata/roms/ports/gamelist.xml
 echo "global.videooutput=screen" > /userdata/system/batocera.conf
 echo "641x480.60.00" > /tmp/mode
 cat > /usr/local/bin/batocera-resolution <<'S'
@@ -15,8 +16,16 @@ chmod +x /usr/local/bin/batocera-resolution
 Xvfb :99 -screen 0 641x480x24 -nolisten tcp >/dev/null 2>&1 & sleep 1
 export DISPLAY=:99 SDL_AUDIODRIVER=dummy
 python3 /app/test/mock_plex.py 32400 >/dev/null 2>&1 & sleep 1
-TGZ=$(ls /app/dist/batoplex-*.tar.gz | tail -1); B=$(basename "$TGZ" .tar.gz)
+V=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' /app/batoplex/config.py)
+B=batoplex-$V
+TGZ=/app/dist/$B.tar.gz
 cd /tmp && tar xzf "$TGZ" && bash "$B/install.sh" | tee $OUT/install.txt
+PORTS=/userdata/roms/ports
+if grep -q 'BatoplexCRT-icon.png' "$PORTS/gamelist.xml" && grep -q 'BatoplexCRT-logo.png' "$PORTS/gamelist.xml" &&
+    cmp "$PORTS/images/BatoplexCRT-icon.png" "$B/art/batoplex-cover.png" &&
+    cmp "$PORTS/images/BatoplexCRT-logo.png" "$B/art/batoplex-logo.png"; then
+    echo "ports artwork installed" >> "$OUT/result.txt"
+fi
 echo '{"mpv_extra":["--vo=x11","--hwdec=no","--ao=null"]}' > /userdata/system/batoplex/data/settings.json
 echo '{"server_token":"mock-token-123456","server_url":"http://127.0.0.1:32400","server_name":"Mock"}' \
     > /userdata/system/batoplex/data/auth.json
@@ -53,8 +62,26 @@ cat /tmp/res.log >> $OUT/result.txt 2>/dev/null
 cp /userdata/system/batoplex/data/launcher.log $OUT/ 2>/dev/null
 stat -c '%a %n' /userdata/system/batoplex/data /userdata/system/batoplex/data/auth.json >> $OUT/result.txt
 
-# Refuse to overwrite a foreign file, then uninstall
+# Invalid arguments must stop removal before it changes the installation.
+UNINSTALL=/userdata/system/batoplex/uninstall.sh
+if ! bash "$UNINSTALL" --keep_data && ! bash "$UNINSTALL" --keep-data extra &&
+    [ -f /userdata/system/batoplex/data/auth.json ] && [ -f /userdata/roms/ports/Batoplex.sh ]; then
+    echo "invalid uninstall options refused" >> "$OUT/result.txt"
+fi
+if bash "$UNINSTALL" --keep-data && [ -f /userdata/system/batoplex/data/auth.json ] &&
+    [ ! -e "$PORTS/images/BatoplexCRT-icon.png" ] && ! grep -q Batoplex "$PORTS/gamelist.xml" &&
+    grep -q Other.sh "$PORTS/gamelist.xml" && bash "/tmp/$B/install.sh" &&
+    [ -f /userdata/system/batoplex/data/auth.json ]; then
+    echo "art removed and sign-in retained" >> "$OUT/result.txt"
+fi
+printf '%s\n' global.bootgame.path=/userdata/roms/ports/Batoplex.sh global.bootgame.cmd=batoplex \
+    global.bootgame.path=/userdata/roms/ports/Other.sh global.bootgame.cmd=other >> /userdata/system/batocera.conf
 bash /userdata/system/batoplex/uninstall.sh >> $OUT/result.txt
+if grep -Fxq 'global.bootgame.path=/userdata/roms/ports/Other.sh' /userdata/system/batocera.conf &&
+    grep -Fxq 'global.bootgame.cmd=other' /userdata/system/batocera.conf; then
+    echo "other startup game preserved" >> "$OUT/result.txt"
+fi
+# Refuse to overwrite a foreign file.
 echo "echo foreign" > /userdata/roms/ports/Batoplex.sh
 bash "/tmp/$B/install.sh" >> $OUT/result.txt 2>&1; echo "install over foreign file exit: $?" >> $OUT/result.txt
 rm /userdata/roms/ports/Batoplex.sh

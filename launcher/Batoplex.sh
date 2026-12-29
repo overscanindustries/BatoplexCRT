@@ -16,7 +16,7 @@ fi
 mkdir -p "$APP/data" && chmod 700 "$APP/data"
 
 # Output name: Batocera setting first (for example DVI-I-1), else the first connected output.
-OUT="$(grep -E '^global.videooutput=' /userdata/system/batocera.conf 2>/dev/null | cut -d= -f2)"
+OUT="$(grep -E '^global.videooutput=' /userdata/system/batocera.conf 2>/dev/null | cut -d= -f2- | tail -n 1)"
 if [ -z "$OUT" ] && command -v xrandr >/dev/null 2>&1; then
     OUT="$(xrandr 2>/dev/null | awk '/ connected/{print $1; exit}')"
 fi

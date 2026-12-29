@@ -6,7 +6,18 @@
 set -eu
 APP=/userdata/system/batoplex
 PORTS=/userdata/roms/ports
-KEEP=0; [ "${1:-}" = "--keep-data" ] && KEEP=1
+if [ "$#" -eq 0 ]; then
+    KEEP=0
+elif [ "$#" -eq 1 ] && [ "$1" = "--keep-data" ]; then
+    KEEP=1
+else
+    echo "Usage: bash uninstall.sh [--keep-data]" >&2
+    exit 2
+fi
+
+if [ -f "$APP/ports_art.py" ]; then
+    python3 "$APP/ports_art.py" --remove
+fi
 
 pkill -f 'input-ipc-server=/tmp/batoplex-mpv' 2>/dev/null || true
 pkill -f 'input-ipc-server=/tmp/batoplex-audio' 2>/dev/null || true
@@ -21,7 +32,8 @@ for f in "$PORTS/Batoplex.sh" "$PORTS/Batoplex.sh.keys"; do
 done
 # Start on Boot (Settings) writes the boot game keys of ES; remove them only if they are ours.
 CONF=/userdata/system/batocera.conf
-if [ -f "$CONF" ] && grep -qx "global.bootgame.path=$PORTS/Batoplex.sh" "$CONF"; then
+# The last path takes effect when the file contains duplicate settings.
+if [ -f "$CONF" ] && [ "$(sed -n 's/^global\.bootgame\.path=//p' "$CONF" | tail -n 1)" = "$PORTS/Batoplex.sh" ]; then
     sed -i -e '/^global\.bootgame\.path=/d' -e '/^global\.bootgame\.cmd=/d' "$CONF"
     echo "removed Start on Boot from $CONF"
 fi

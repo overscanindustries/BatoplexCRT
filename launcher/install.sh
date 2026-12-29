@@ -7,6 +7,7 @@
 #                                         data/ (settings, token, cache, visualizer/ presets)
 #   /userdata/roms/ports/Batoplex.sh      menu launcher
 #   /userdata/roms/ports/Batoplex.sh.keys Hotkey+Start exit
+#   /userdata/roms/ports/images/ and the Batoplex entry in gamelist.xml
 # Settings > Start on Boot (off by default) sets global.bootgame.* in batocera.conf.
 # Nothing in /boot, /usr, /etc, or the overlay changes. Remove with
 #   bash /userdata/system/batoplex/uninstall.sh
@@ -52,12 +53,14 @@ if [ -d "$SRC/native" ]; then
 fi
 mkdir -p "$APP/data/visualizer"
 command -v parec >/dev/null || echo "NOTE: parec was not found. The visualizer will not follow the music."
-cp "$SRC/uninstall.sh" "$SRC/VERSION" "$APP/"
+cp "$SRC/ports_art.py" "$SRC/uninstall.sh" "$SRC/VERSION" "$APP/"
 [ -f "$SRC/LICENSE" ] && cp "$SRC/LICENSE" "$APP/"
 cp "$SRC/launcher/Batoplex.sh" "$PORTS/Batoplex.sh"
 cp "$SRC/launcher/Batoplex.sh.keys" "$PORTS/Batoplex.sh.keys"
 chmod 755 "$PORTS/Batoplex.sh"
 printf '%s\n' "$APP" "$PORTS/Batoplex.sh" "$PORTS/Batoplex.sh.keys" > "$APP/INSTALLED"
+
+python3 "$APP/ports_art.py" || echo "WARNING: Check Ports artwork before retrying."
 
 echo "Refreshing the game list..."
 curl -s -m 5 http://localhost:1234/reloadgames >/dev/null 2>&1 || echo "Reload the game lists from the menu (or restart EmulationStation)."

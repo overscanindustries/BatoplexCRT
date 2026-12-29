@@ -17,5 +17,5 @@ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FO
 DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The fonts in fonts/ (Barlow, Barlow Condensed) are under the SIL Open Font License 1.1,
-see fonts/OFL.txt.
+The fonts in fonts/ (Barlow, Barlow Condensed, Noto Sans JP) are under the SIL Open Font License 1.1,
+see fonts/OFL.txt and fonts/OFL-NotoSansJP.txt.
