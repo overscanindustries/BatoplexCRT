@@ -53,9 +53,9 @@ cat > $H3/settings.json <<J
  "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":5},{"server":"mock2","section":6}],"seeded":true,"watch_seeded":true}}}
 J
 BATOPLEX_HOME=$H3 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,shot:$OUT/p09b-profiles.png,ok,wait:300,waitidle,wait:60,shot:$OUT/p10-home-account.png,hold,wait:20,shot:$OUT/p10b-hold-menu.png,back,wait:20,back,wait:30,shot:$OUT/p11-panel.png,down,down,menu,wait:20,shot:$OUT/p12-pin-menu.png,back,wait:10,down,down,down,down,ok,wait:120,shot:$OUT/p13-more.png,ok,wait:150,shot:$OUT/p14-library.png,rb,wait:150,shot:$OUT/p15-grid.png,down,down,rt,wait:90,shot:$OUT/p16-grid-letter.png,down,wait:30,shot:$OUT/p16b-grid-scrolled.png,exit"
+    --script "waitidle,wait:150,shot:$OUT/p09b-profiles.png,ok,wait:300,waitidle,wait:60,shot:$OUT/p10-home-account.png,hold,wait:20,shot:$OUT/p10b-hold-menu.png,back,wait:20,back,wait:30,shot:$OUT/p11-panel.png,down,down,menu,wait:20,shot:$OUT/p12-pin-menu.png,back,wait:10,down,down,down,ok,wait:120,shot:$OUT/p13-more.png,ok,wait:150,shot:$OUT/p14-library.png,rb,wait:150,shot:$OUT/p15-grid.png,down,down,rt,wait:90,shot:$OUT/p16-grid-letter.png,down,wait:30,shot:$OUT/p16b-grid-scrolled.png,exit"
 echo "run3 exit: $?"
-grep -q "server Shared Movies connected" $H3/batoplex.log && echo "run3 second server: yes" || echo "run3 second server: no"
+grep -q "additional server connected" $H3/batoplex.log && echo "run3 second server: yes" || echo "run3 second server: no"
 grep -q '"path": "/hubs/continueWatching/items"' /tmp/mock2.log && echo "run3 merged continue watching: yes" || echo "run3 merged continue watching: no"
 grep -q '"kind": "identity", "token": false' /tmp/mock2.log && echo "run3 probe without token: yes" || echo "run3 probe without token: no"
 grep -q '"path": "/hubs/sections/6"' /tmp/mock_plex.log && echo "run3 library recommended: yes" || echo "run3 library recommended: no"
@@ -168,7 +168,7 @@ cat > $H10/auth.json <<J
 J
 cat > $H10/settings.json <<J
 {"mpv_extra":["--vo=x11","--hwdec=no","--ao=null"],
- "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":9}],"seeded":true,"watch_seeded":true}}}
+ "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":9},{"server":"radio","section":0}],"seeded":true,"watch_seeded":true}}}
 J
 BATOPLEX_HOME=$H10 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
     --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,ok,wait:150,shot:$OUT/p49-music-recommended.png,rb,wait:150,shot:$OUT/p50-music-library.png,ok,wait:120,shot:$OUT/p51-artist.png,ok,wait:120,shot:$OUT/p52-album.png,ok,waitmusic:playing,wait:60,shot:$OUT/p53-now-playing.png,wait:480,back,wait:30,shot:$OUT/p54-album-mark.png,exit"
@@ -212,7 +212,7 @@ http://127.0.0.1:32400/radio/live.flac?b=2
 M
 : > /tmp/mock_plex.log
 BATOPLEX_HOME=$H10 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,down,wait:20,shot:$OUT/p57-panel-radio.png,ok,wait:60,shot:$OUT/p58-radio.png,ok,waitmusic:playing,wait:60,shot:$OUT/p59-radio-playing.png,exit"
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,wait:20,shot:$OUT/p57-panel-radio.png,ok,wait:60,shot:$OUT/p58-radio.png,ok,waitmusic:playing,wait:60,shot:$OUT/p59-radio-playing.png,exit"
 echo "run12 exit: $?"
 grep -q '"kind": "radio", "token": false, "client": false' /tmp/mock_plex.log && echo "run12 stream without plex headers: yes" || echo "run12 stream without plex headers: no"
 grep -q '"kind": "radio", "token": true' /tmp/mock_plex.log && echo "run12 token to radio: YES" || echo "run12 token to radio: no"
@@ -225,7 +225,7 @@ mkdir -p /tmp/fakebin; printf '#!/bin/sh\nexec cat /dev/zero\n' > /tmp/fakebin/p
 python3 -c "import json;p='$H10/settings.json';d=json.load(open(p));d['visualizer']='/app/test/fake_vis.py';json.dump(d,open(p,'w'))"
 rm -f /tmp/fake_vis.log
 PATH=/tmp/fakebin:$PATH BATOPLEX_HOME=$H10 BATOPLEX_SAVER_S=12 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,down,wait:20,ok,wait:60,ok,waitmusic:playing,wait:30,y,waitvis:running,wait:30,right,wait:10,rt,waitmusic:playing,wait:30,ok,wait:10,ok,wait:10,back,waitvis:idle,wait:20,shot:$OUT/p60-after-vis.png,waitvis:running,wait:30,up,waitvis:idle,wait:20,exit"
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,wait:20,ok,wait:60,ok,waitmusic:playing,wait:30,y,waitvis:running,wait:30,right,wait:10,rt,waitmusic:playing,wait:30,ok,wait:10,ok,wait:10,back,waitvis:idle,wait:20,shot:$OUT/p60-after-vis.png,waitvis:running,wait:30,up,waitvis:idle,wait:20,exit"
 echo "run13 exit: $?"
 grep -qx "next" /tmp/fake_vis.log && echo "run13 vis next: yes" || echo "run13 vis next: no"
 grep -q "^overlay /tmp/batoplex-vis-" /tmp/fake_vis.log && echo "run13 vis overlay: yes" || echo "run13 vis overlay: no"
@@ -235,20 +235,20 @@ pgrep -f fake_vis.py >/dev/null && echo "run13 vis left running: YES" || echo "r
 pgrep -f "cat /dev/zero" >/dev/null && echo "run13 parec left running: YES" || echo "run13 parec left running: no"
 # The engine fails at once: the mpv showcqt spectrum takes over.
 FAKE_VIS_FAIL=1 PATH=/tmp/fakebin:$PATH BATOPLEX_HOME=$H10 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,down,wait:20,ok,wait:60,ok,waitmusic:playing,wait:30,y,wait:120,exit"
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,wait:20,ok,wait:60,ok,waitmusic:playing,wait:30,y,wait:120,exit"
 echo "run13b exit: $?"
 grep -q "visualizer start (showcqt)" $H10/batoplex.log && echo "run13 fallback mpv: yes" || echo "run13 fallback mpv: no"
 pgrep -f "Batoplex Visualizer" >/dev/null && echo "run13 showcqt left running: YES" || echo "run13 showcqt left running: no"
 cp $H10/batoplex.log $OUT/app13.log
 rm -f $H10/radio.m3u
 
-# Run 14: Add Stations. No radio.m3u: panel -> More -> the Radio group's "Add
+# Run 14: Add Stations. No radio.m3u: panel -> More -> Manage > "Add Radio
 # Stations" -> Popular from the mock directory -> A adds the first station -> X previews it ->
 # a search by name -> back to the panel, which now has Radio. Directory requests carry only the
 # User-Agent and Accept headers; the stream is a continuous one with no length.
 : > /tmp/mock_plex.log
 BATOPLEX_HOME=$H10 BATOPLEX_RADIO_DIR=http://127.0.0.1:32400 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,down,wait:20,ok,wait:120,rt,rt,rt,rt,rt,rt,wait:20,shot:$OUT/p61-more-radio.png,ok,wait:120,shot:$OUT/p62-add-stations.png,down,down,down,wait:10,ok,wait:20,shot:$OUT/p63-added.png,x,waitmusic:playing,wait:30,char:r,char:o,char:c,char:k,wait:120,shot:$OUT/p64-station-search.png,back,wait:20,back,wait:30,shot:$OUT/p65-panel-radio.png,exit"
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,wait:20,ok,wait:120,rt,rt,rt,rt,rt,rt,wait:20,shot:$OUT/p61-more-radio.png,ok,wait:120,shot:$OUT/p62-add-stations.png,down,down,down,wait:10,ok,wait:20,shot:$OUT/p63-added.png,x,waitmusic:playing,wait:30,char:r,char:o,char:c,char:k,wait:120,shot:$OUT/p64-station-search.png,back,wait:20,back,wait:30,shot:$OUT/p65-panel-radio.png,exit"
 echo "run14 exit: $?"
 python3 - <<P
 import json
@@ -287,7 +287,7 @@ cat > $H15/auth.json <<J
 J
 cat > $H15/settings.json <<J
 {"mpv_extra":["--vo=x11","--hwdec=no","--ao=null"],
- "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":9},{"server":"mock2","section":6}],"seeded":true,"watch_seeded":true}}}
+ "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":9},{"server":"mock2","section":6},{"server":"playlists","section":0}],"seeded":true,"watch_seeded":true}}}
 J
 BATOPLEX_HOME=$H15 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
     --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,down,wait:20,shot:$OUT/p70-panel-playlists.png,ok,wait:150,rb,wait:150,shot:$OUT/p71-playlists-music.png,ok,wait:120,shot:$OUT/p72-playlist.png,ok,waitmusic:playing,wait:30,back,wait:20,back,wait:20,lb,wait:90,shot:$OUT/p73-playlists-video.png,ok,wait:120,shot:$OUT/p74-playlist-video.png,ok,waitstart,wait:60,right,waitstate:starting,waitstart,waitstate:starting,waitstart,wait:30,right,wait:60,back,waitplay,wait:60,shot:$OUT/p75-playlist-after.png,back,wait:30,back,wait:30,up,up,ok,wait:150,rb,rb,rb,wait:150,shot:$OUT/p76-music-playlists-tab.png,exit"
@@ -331,7 +331,7 @@ print("run16 create: %s" % ("yes" if [(r["type"], r["n"]) for r in c] == [("audi
 tl = [r["ratingKey"] for r in rows if r.get("kind") == "timeline" and r.get("state") == "playing"]
 print("run16 queue plays: %s" % ("yes" if tl else "no"))
 P
-grep -q "Added to Queue • 2 items" $H16/batoplex.log && echo "run16 queue of two: yes" || echo "run16 queue of two: no"
+grep -q "Added to Queue • 2 in queue" $H16/batoplex.log && echo "run16 queue of two: yes" || echo "run16 queue of two: no"
 grep -q "qzx" $H16/batoplex.log && echo "run16 name in log: YES" || echo "run16 name in log: no"
 cat /tmp/mock_plex.log /tmp/mock2.log | grep -q TOKEN_IN_URL && echo "run16 token in url: YES" || echo "run16 token in url: no"
 cp $H16/batoplex.log $OUT/app16.log
@@ -357,7 +357,7 @@ mv = k[0] if k else {}
 print("run17 right entries: %s" % ("yes" if len(k) == 4 and k[1]["item"] == mv.get("item") and all(r["id"] == "802" for r in k) else "no"))
 print("run17 shared refused: %s" % ("yes" if any(r.get("kind") == "playlist_refused" for r in rows2) else "no"))
 P
-grep -q "toast: Can't change this playlist" $H17/batoplex.log && echo "run17 failed write toast: yes" || echo "run17 failed write toast: no"
+grep -q "toast: Couldn't update playlist" $H17/batoplex.log && echo "run17 failed write toast: yes" || echo "run17 failed write toast: no"
 grep -qE "Drive Mix" $H17/batoplex.log && echo "run17 names in log: YES" || echo "run17 names in log: no"
 cat /tmp/mock_plex.log /tmp/mock2.log | grep -q TOKEN_IN_URL && echo "run17 token in url: YES" || echo "run17 token in url: no"
 cp $H17/batoplex.log $OUT/app17.log
@@ -407,14 +407,14 @@ cat > $H19/settings.json <<J
  "profiles":{"default":{"pins":[{"server":"mock","section":7}],"seeded":true,"watch_seeded":true}}}
 J
 BATOPLEX_HOME=$H19 python3 -m batoplex \
-    --script "waitidle,wait:150,back,wait:20,down,down,down,down,ok,wait:90,rt,rt,up,ok,wait:30,ok,wait:300,down,ok,menu,wait:600,shot:$OUT/l90-guide.png,ok,waitstart,wait:150,sh:$ROOTSHOT $OUT/l91-channel.png,up,wait:20,sh:$ROOTSHOT $OUT/l92-banner.png,wait:240,rb,wait:60,sh:$ROOTSHOT $OUT/l93-guide-over.png,up,wait:10,ok,wait:120,lb,waitstart,wait:120,back,wait:10,back,waitplay,wait:60,shot:$OUT/l94-guide-end.png,back,wait:30,exit"
+    --script "waitidle,wait:150,back,wait:20,down,down,down,ok,wait:90,rt,rt,up,ok,wait:30,ok,wait:300,down,ok,menu,wait:600,shot:$OUT/l90-guide.png,ok,waitstart,wait:150,sh:$ROOTSHOT $OUT/l91-channel.png,up,wait:20,sh:$ROOTSHOT $OUT/l92-banner.png,wait:240,rb,wait:60,sh:$ROOTSHOT $OUT/l93-guide-over.png,up,wait:10,ok,wait:120,lb,waitstart,wait:120,back,wait:10,back,waitplay,wait:60,shot:$OUT/l94-guide-end.png,back,wait:30,exit"
 echo "run19 exit: $?"
 python3 - <<'P'
 import json
 doc = json.load(open("/tmp/bphome19/channels.json"))
 print("run19 channels saved: %d" % len(doc["channels"]))
 log = open("/tmp/bphome19/batoplex.log").read()
-plays = [l for l in log.splitlines() if " play Pattern " in l]
+plays = [l for l in log.splitlines() if " play video start=" in l]
 print("run19 tunes: %s" % ("yes" if len(plays) >= 3 else len(plays)))   # tune, Up, guide or LB
 print("run19 guide over: %s" % ("yes" if "guide over the picture" in log else "no"))
 rows = [json.loads(l) for l in open("/tmp/mock3.log") if l.strip()]
@@ -445,7 +445,7 @@ cat > $H20/settings.json <<J
  "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":5},{"server":"mock2","section":6}],"seeded":true}}}
 J
 BATOPLEX_HOME=$H20 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:120,back,wait:20,down,down,down,down,down,wait:10,shot:$OUT/w00-panel.png,ok,wait:180,shot:$OUT/w01-grid.png,ok,wait:90,shot:$OUT/w02-detail.png,ok,waitstart,wait:90,back,waitplay,wait:60,back,wait:30,menu,wait:10,shot:$OUT/w03-menu.png,down,ok,wait:90,shot:$OUT/w04-removed.png,lb,wait:150,ok,wait:120,right,right,wait:10,shot:$OUT/w05-button.png,ok,wait:90,shot:$OUT/w06-added.png,back,wait:30,back,wait:30,down,ok,wait:150,shot:$OUT/w07-grid-added.png,back,wait:30,menu,wait:10,ok,wait:30,shot:$OUT/w08-unpinned.png,down,ok,wait:90,shot:$OUT/w09-more.png,rt,rt,up,up,ok,wait:120,shot:$OUT/w10-from-more.png,back,wait:30,x,wait:20,shot:$OUT/w11-more-pinned.png,exit"
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:120,back,wait:20,down,down,down,down,down,wait:10,shot:$OUT/w00-panel.png,ok,wait:180,shot:$OUT/w01-grid.png,ok,wait:90,shot:$OUT/w02-detail.png,ok,waitstart,wait:90,back,waitplay,wait:60,back,wait:30,menu,wait:10,shot:$OUT/w03-menu.png,down,ok,wait:90,shot:$OUT/w04-removed.png,lb,wait:150,ok,wait:120,right,right,wait:10,shot:$OUT/w05-button.png,ok,wait:90,shot:$OUT/w06-added.png,back,wait:30,back,wait:30,down,ok,wait:150,shot:$OUT/w07-grid-added.png,back,wait:30,menu,wait:10,ok,wait:30,shot:$OUT/w08-unpinned.png,ok,wait:90,shot:$OUT/w09-more.png,rt,rt,rt,up,up,up,ok,wait:120,shot:$OUT/w10-from-more.png,back,wait:30,x,wait:20,shot:$OUT/w11-more-pinned.png,exit"
 echo "run20 exit: $?"
 python3 - <<P
 import json

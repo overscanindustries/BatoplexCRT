@@ -17,21 +17,26 @@ for n in 1 2; do
     [ -f test/media/tone$n.flac ] || ffmpeg -loglevel error -y -f lavfi \
         -i "sine=frequency=$((330 * n)):duration=6" -ac 2 -ar 44100 test/media/tone$n.flac
 done
-rm -rf dist test/out && mkdir -p test/out
+rm -rf test/out && mkdir -p test/out
 sh tools/build.sh
-docker build -q -t batoplex-test test >/dev/null
-run() { docker run --rm -v "$PWD":/app -v "$PWD/test/out":/out batoplex-test "$@"; }
+docker build -q -t batoplex-test - < test/Dockerfile >/dev/null
+run() { docker run --rm --network none -v "$PWD":/app:ro -v "$PWD/test/out":/out batoplex-test "$@"; }
 
-run sh -c "cd /app && python3 -m unittest discover -s test/unit" > test/out/unit.txt 2>&1 || true
-run sh /app/test/e2e.sh > test/out/e2e.txt 2>&1 || true
-run bash /app/test/install_test.sh > test/out/install.txt 2>&1 || true
-
+run sh /app/test/platform_test.sh
+if [ "${BATOPLEX_NO_NATIVE:-0}" != 1 ] && [ "$(docker image inspect batoplex-test --format '{{.Architecture}}')" = amd64 ]; then
+    V=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' batoplex/config.py)
+    run bash /app/test/native_test.sh "/app/dist/batoplex-$V.tar.gz"
+fi
 fail=0
+run python3 -m unittest discover -s test/unit > test/out/unit.txt 2>&1 || fail=1
+run sh /app/test/e2e.sh > test/out/e2e.txt 2>&1 || fail=1
+run bash /app/test/install_test.sh > test/out/install.txt 2>&1 || fail=1
+
 expect() {  # file pattern
     if grep -qF -- "$2" "$1"; then echo "ok    $2"; else echo "FAIL  $2  (in $1)"; fail=1; fi
 }
 U=test/out/unit.txt
-if tail -3 $U | grep -qx "OK"; then echo "ok    unit tests: $(grep '^Ran' $U)"; else echo "FAIL  unit tests  (in $U)"; fail=1; fi
+if grep -qx "OK" "$U"; then echo "ok    unit tests: $(grep '^Ran' $U)"; else echo "FAIL  unit tests  (in $U)"; fail=1; fi
 E=test/out/e2e.txt
 expect $E "app exit: 0"
 expect $E "run2 exit: 0"
@@ -182,11 +187,14 @@ expect $I "run2 mpv after TERM: 0"
 expect $I "run2 app after TERM: exited"
 expect $I "run2 mode after: 641x480.60.00"
 expect $I "rain font and license: yes"
-# tools/build.sh is owned by another session: this check starts once it copies sounds/.
-if grep -q sounds tools/build.sh; then expect $I "hearth sounds: 4"; else echo "skip  hearth sounds (tools/build.sh does not copy sounds/ yet)"; fi
+expect $I "hearth sounds: 4"
+expect $I "ports artwork installed"
+expect $I "art removed and sign-in retained"
 expect $I "700 /userdata/system/batoplex/data"
 expect $I "600 /userdata/system/batoplex/data/auth.json"
 expect $I "install over foreign file exit: 1"
+expect $I "invalid uninstall options refused"
+expect $I "other startup game preserved"
 expect $I "Batoplex is removed."
 
 [ "$fail" = 0 ] && echo "All checks passed." || { echo "Some checks failed. Logs: test/out/"; exit 1; }
