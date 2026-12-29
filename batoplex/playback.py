@@ -1392,6 +1392,8 @@ class PlaybackController:
             rows += [("subs", "Subtitles"), ("audio", "Audio")]
         if s.pi is not None and hasattr(s.provider, "transcode_choice") and not _no_state(s):
             rows.append(("quality", "Quality: %s" % (s.pi.quality or "Original")))
+        if getattr(self, "airplay", None) and self.airplay.settings:
+            rows.append(("airplay", "AirPlay"))
         rows.append(("aspect", "Display Mode: %s" % aspect.LABEL[self.aspect]))
         if self.sleep is not None:
             rows.append(("sleep", "Sleep Timer: %s" % self.sleep.label(self._end_name(s))))
@@ -1498,6 +1500,17 @@ class PlaybackController:
                 self._aspect_list_action(s, a)
             return
         key = p["rows"][p["focus"]][0]
+        if p.get("title") == "AirPlay" and a in (inputs.OK, inputs.LEFT, inputs.RIGHT):
+            if key == "refresh":
+                if not rep:
+                    self.airplay.open_video(self)
+            elif not rep or a != inputs.OK:
+                self.airplay.change(key, a)
+                p["rows"] = self.airplay.rows(True)
+            return
+        if key == "airplay" and a == inputs.OK and not rep:
+            self.airplay.open_video(self)
+            return
         if key == "aspect":
             # Only A opens the list: a stray Left or Right must not change a saved mode.
             if a == inputs.OK and not rep:

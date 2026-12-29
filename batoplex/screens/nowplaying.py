@@ -99,6 +99,9 @@ class NowPlayingScreen(Screen):
             return self._queue_menu()
         t = self.music.track
         rows = []
+        output = getattr(self.app, "airplay", None)
+        if output and output.settings:
+            rows.append(("AirPlay", output.open_music))
         sleep = getattr(self.app, "sleep", None)
         if sleep is not None:
             end_lbl = "" if self.music.live else "End of Track"

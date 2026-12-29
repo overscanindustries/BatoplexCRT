@@ -106,6 +106,16 @@ class App:
         self.sleep = SleepTimer()
         self.sleep.owner_fn = self._play_key
         self.playback.sleep = self.sleep
+        self.airplay = None
+        if os.path.isfile(os.path.join(config.data_dir(), "airplay.json")):
+            try:
+                from .airplay import AirPlay
+            except ModuleNotFoundError as e:
+                if e.name != "batoplex.airplay":
+                    raise
+                L.info("Optional AirPlay module is absent")
+            else:
+                self.airplay = self.playback.airplay = AirPlay(self)
         self.music.sleep_end = lambda: self.sleep.at_end
         self.music.stamp = lambda: self.src_gen
         self.music.on_played = self.music_played
@@ -1826,6 +1836,8 @@ class App:
             self.toast(self.playback.notices.popleft())
         self._saver_tick()
         self.audio.tick()
+        if self.airplay:
+            self.airplay.tick()
         self.music.tick()
         self._sleep_tick()
         self._visualizer_tick()
@@ -2042,6 +2054,8 @@ class App:
 
     def close(self):
         """Stop the players. Also called after a fatal error, so no mpv is left playing."""
+        if self.airplay:
+            self.airplay.close()
         self.visualizer.shutdown()
         self.music.stop(wait_s=1.5)        # the last music report, then the audio mpv goes
         self.playback.shutdown()           # final 'stopped' report on SIGTERM; mpv closed
