@@ -49,14 +49,18 @@ def atomic_write(path, data, mode=None, fsync=True, prefix=None):
             pass
         raise
     if fsync:
+        _sync_directory(d)
+
+
+def _sync_directory(d):
+    try:
+        dfd = os.open(d, os.O_RDONLY)
         try:
-            dfd = os.open(d, os.O_RDONLY)
-            try:
-                os.fsync(dfd)
-            finally:
-                os.close(dfd)
-        except OSError:
-            pass                     # a file system that cannot sync a directory
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass                     # a file system that cannot sync a directory
 
 
 def load_dict(path, name=None):
@@ -173,7 +177,7 @@ OLD_PIN_KEYS = ("library_order", "hidden_libraries")
 # Playback and Appearance belong to the Plex Home user. Screen settings stay per device.
 PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
                 "passout_protection_h", "rewind_on_resume_s", "theme_music", "theme_volume", "theme",
-                "high_contrast", "menu_sounds")
+                "high_contrast", "menu_sounds", "auto_sign_in")
 
 
 RETIRED_SAVERS = ("polygons", "tunnel")
@@ -248,10 +252,35 @@ class Settings:
             self.v.update(d)
             self.saved = set(d)
         migrate_saver(self.v)
+        if not isinstance(self.v.get("profiles"), dict):
+            self.v["profiles"] = {}
         migrate_old_pins(self.v)
         self["calibration"] = self.v["calibration"]
         if self.removed:
             self.save()
+
+    def bind_login(self, login_id):
+        """Keep searches and automatic sign-in only for the same device link.
+
+        The two files can reach disk separately. A stale settings file must
+        never enable automatic sign-in after a new link or a failed save.
+        """
+        with self._lock:
+            if login_id and self.v.get("login_id") == login_id:
+                return True
+            if login_id:
+                self.v["login_id"] = login_id
+            elif "login_id" in self.v:
+                del self.v["login_id"]
+                self.removed.add("login_id")
+            self.v["auto_sign_in"] = False
+            for profile in self.v["profiles"].values():
+                if isinstance(profile, dict):
+                    profile.pop("recent_searches", None)
+                    prefs = profile.get("prefs")
+                    if isinstance(prefs, dict):
+                        prefs.pop("auto_sign_in", None)
+            return self.save()
 
     def set_default(self, k, val):
         """A default for this box only (a 240p screen: flicker filter Off). A value the user
@@ -521,6 +550,9 @@ class Secrets:
         if not self.v.get("client_id"):
             self.v["client_id"] = "batoplex-" + uuid.uuid4().hex
             changed = True
+        if not self.v.get("login_id") and (self.get("user_token") or self.get("server_token")):
+            self.v["login_id"] = uuid.uuid4().hex
+            changed = True
         if changed:
             self.save()
 
@@ -538,6 +570,7 @@ class Secrets:
         # Version 1 keys next to version 2 ones: an older build signed in again after a
         # rollback. Its keys are the newer ones, so they win.
         if "user_token" in v:
+            v.pop("login_id", None)
             v["account_token"] = v.pop("user_token")
         if any(k in v for k in ("server_token", "server_url", "server_name", "server_id")):
             sid = v.pop("server_id", None) or "legacy"
@@ -564,6 +597,8 @@ class Secrets:
     def set(self, **kw):
         for k, val in kw.items():
             if k == "user_token":
+                if val and val != self.v.get("account_token"):
+                    self.v["login_id"] = uuid.uuid4().hex
                 self.v["account_token"] = val
             elif k == "server_id":
                 servers = self.v.setdefault("servers", {})
@@ -580,14 +615,27 @@ class Secrets:
         self.save()
 
     def clear_login(self):
+        """Clear the session in memory. Return False if credentials can remain on disk."""
         for k in ("user_token", "server_token", "server_url", "server_name", "server_id",
                   "account_token", "profile", "servers", "home_server", "home_users_n",
-                  "account_uuid"):
+                  "account_uuid", "login_id"):
             self.v.pop(k, None)
-        self.save()
+        cleared = self.save()
+        if not cleared:
+            # A full disk can prevent a replacement file but still allow deletion.
+            try:
+                os.unlink(self.path)
+            except FileNotFoundError:
+                cleared = True
+            except OSError as e:
+                L.warning("auth.json not removed: %s", e)
+            else:
+                _sync_directory(os.path.dirname(self.path) or ".")
+                cleared = True
         import shutil
         for d in ("avatars", "watchlist"):           # The Watchlist cache goes
             shutil.rmtree(os.path.join(data_dir(), "cache", d), ignore_errors=True)
+        return cleared
 
     def save(self):
         """True when written. A full or read-only disk: False, the values stay in memory."""

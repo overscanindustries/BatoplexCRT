@@ -13,7 +13,7 @@ ART = {"image": "cover", "thumbnail": "cover", "marquee": "logo"}
 FILENAMES = {"cover": "BatoplexCRT-icon.png", "logo": "BatoplexCRT-logo.png"}
 
 
-def update(app, ports, remove=False):
+def update(app, ports, remove=False, *, source=None, write=atomic_write):
     listing = ports / "gamelist.xml"
     state = app / "ports-art.json"
     images = ports / "images"
@@ -34,9 +34,11 @@ def update(app, ports, remove=False):
     files = {kind: images / name for kind, name in FILENAMES.items()}
     if not remove:
         images.mkdir(exist_ok=True)
-        for dest in files.values():
+        for kind, dest in files.items():
             if dest.is_symlink() or (dest.exists() and not state.exists()):
                 raise ValueError("Ports image already exists: " + dest.name)
+            if dest.exists() and dest.read_bytes() != (app / "art" / ("batoplex-" + kind + ".png")).read_bytes():
+                raise ValueError("Ports image changed: " + dest.name)
         if game is None:
             game = ET.SubElement(root, "game")
             ET.SubElement(game, "path").text = "./Batoplex.sh"
@@ -63,11 +65,11 @@ def update(app, ports, remove=False):
                 and [n.tag for n in game] == ["path", "name"]:
             root.remove(game)
     if not remove:
-        atomic_write(str(state), json.dumps(old), mode=0o600)
+        write(str(state), json.dumps(old), mode=0o600)
         for kind, dest in files.items():
-            atomic_write(str(dest), (app / "art" / ("batoplex-" + kind + ".png")).read_bytes(), mode=0o644)
+            write(str(dest), ((source or app) / "art" / ("batoplex-" + kind + ".png")).read_bytes(), mode=0o644)
     if game is not None:
-        atomic_write(str(listing), ET.tostring(root, encoding="utf-8", xml_declaration=True))
+        write(str(listing), ET.tostring(root, encoding="utf-8", xml_declaration=True))
     if remove:
         for kind, dest in files.items():
             source = app / "art" / ("batoplex-" + kind + ".png")

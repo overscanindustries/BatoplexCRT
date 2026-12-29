@@ -160,6 +160,7 @@ fonts/OFL.txt
 launcher/Batoplex.sh
 launcher/Batoplex.sh.keys
 launcher/install.sh -> install.sh
+launcher/installer.py -> installer.py
 launcher/ports_art.py -> ports_art.py
 launcher/uninstall.sh -> uninstall.sh
 native/THIRD-PARTY.md

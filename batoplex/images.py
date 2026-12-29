@@ -110,7 +110,9 @@ class ImageCache:
                  fmt=None, prune_disk=True):
         self.provider = provider
         self.cache_dir = cache_dir
-        os.makedirs(cache_dir, exist_ok=True)
+        self.local = getattr(provider, "local_images", False)
+        if not self.local:  # The sign-out screen must work on a read-only disk.
+            os.makedirs(cache_dir, exist_ok=True)
         self.mem = collections.OrderedDict()
         self.max = max_items             # a ceiling; the byte budget is the usual limit
         self.max_bytes = max_bytes if max_bytes is not None else mem_budget()
@@ -126,7 +128,6 @@ class ImageCache:
         self.ready = collections.deque()
         self.done = False
         self.version = 0             # bumps when a new image lands (render can redraw)
-        self.local = getattr(provider, "local_images", False)
         for _ in range(workers):
             threading.Thread(target=self._work, daemon=True).start()
         if prune_disk and not self.local:

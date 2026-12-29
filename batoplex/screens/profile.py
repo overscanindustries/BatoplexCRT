@@ -1,7 +1,7 @@
 """Plex Home: the profile picker ("Who's Watching?") and the PIN pad.
 
-The picker opens at launch when the account has more than one Home user and Automatically
-Sign In is off, and from Settings > User. A user with a PIN gets the PIN pad; the fourth
+The picker verifies profiles at launch when Automatically Sign In is off. It also opens
+from Settings > User. A user with a PIN gets the PIN pad; the fourth
 digit sends it. The switch itself is App.switch_profile.
 """
 import pygame
@@ -65,9 +65,15 @@ class ProfileScreen(Screen):
             if gone():
                 return
             self.users = users
-            self.load_avatars()
             self.app.note_users(users)
-            cur = (self.app.secrets.get("profile") or {}).get("uuid")
+            prof = self.app.secrets.get("profile") or {}
+            if (self.at_launch and len(users) == 1 and users[0].get("admin")
+                    and prof.get("admin") and prof.get("protected") is False
+                    and not prof.get("missing") and self.app.secrets.get("server_token")):
+                self.app.enter_stored()
+                return
+            self.load_avatars()
+            cur = prof.get("uuid")
             self.focus = next((i for i, u in enumerate(users)
                                if (u.get("uuid") or str(u.get("id") or "")) == cur), 0)
             self.dirty = True
@@ -79,11 +85,9 @@ class ProfileScreen(Screen):
             if isinstance(e, plex.AuthError):
                 self.app.sign_out()           # the account token is no longer valid
                 return
-            # plex.tv is not reachable: offer the profile stored on this box.
-            # No profile stored means the owner's servers. A PIN can't be checked offline, so
-            # a profile with a PIN gets no offline entry.
-            prof = self.app.secrets.get("profile") or {"title": "", "admin": True}
-            ok = self.at_launch and not prof.get("protected") \
+            # Offline entry requires a previous check that explicitly found no PIN.
+            prof = self.app.secrets.get("profile") or {}
+            ok = self.at_launch and prof.get("protected") is False and not prof.get("missing") \
                 and bool(self.app.secrets.get("server_token"))
             self.users = [dict(prof, stored=True)] if ok else []
             self.load_avatars()                       # the disk copy, when there is one

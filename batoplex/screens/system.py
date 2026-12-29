@@ -11,6 +11,31 @@ from . import Overlay, Screen, listlayout
 L = log.get("screen")
 
 
+class SignOutErrorScreen(Screen):
+    """Keep the previous library closed until the device can remove its saved login."""
+    no_saver = True
+    name = "SIGN OUT"
+
+    def handle(self, a):
+        if a == inputs.OK:
+            self.app.sign_out()
+        elif a == inputs.BACK:
+            self.app.confirm_exit()
+
+    def draw(self, s):
+        sf = self.safe
+        x, y = sf["left"], sf["top"]
+        w = 640 - sf["right"] - x
+        draw.background(s)
+        self.topbar(s, "Batoplex")
+        draw.text(s, "Sign-out failed", "title", C["text"], x, y + 44, w=w)
+        draw.error_line(s, "Your sign-in may still be on this device.", x, y + 104, w, style="body")
+        draw.text(s, "Check device storage and try again.", "body", C["text2"], x, y + 148, w=w)
+        draw.text(s, "To revoke access, remove Batoplex at", "body", C["text2"], x, y + 208, w=w)
+        draw.text(s, "plex.tv/devices", "heading", C["text"], x, y + 240, w=w)
+        self.hintbar(s, [("A", "Retry"), ("B", "Exit")])
+
+
 class SignInScreen(Screen):
     no_saver = True
     name = "SIGN IN"

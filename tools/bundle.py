@@ -1,5 +1,6 @@
 """Package only the files listed in the release manifest."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -48,6 +49,11 @@ def build():
         archive = Path(work) / (folder + ".tar.gz")
         files["VERSION"] = Path(work) / "VERSION"
         files["VERSION"].write_text(version + "\n")
+        # Check every installed file again after extraction and staging on Batocera.
+        payload = {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                   for name, path in files.items() if name not in {"install.sh", "INSTALL.md", "probe.sh"}}
+        files["FILES"] = Path(work) / "FILES"
+        files["FILES"].write_text(json.dumps(payload))
         with tarfile.open(archive, "w:gz") as bundle:
             for name, path in sorted(files.items()):
                 info = tarfile.TarInfo(folder + "/" + name)

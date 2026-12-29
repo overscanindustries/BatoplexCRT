@@ -31,6 +31,23 @@ def _bool(v):
     return str(v).lower() in ("1", "true", "yes")
 
 
+def _profiles(users):
+    """A missing PIN flag does not establish that a profile is unprotected."""
+    if not isinstance(users, list) or not users:
+        raise plex.PlexError("home users: missing profile list")
+    out = []
+    for u in users:
+        if not isinstance(u, dict) or not (u.get("uuid") or u.get("id")):
+            raise plex.PlexError("home users: missing profile identity")
+        flag = str(u.get("protected")).lower()
+        if flag not in ("0", "false", "no", "1", "true", "yes"):
+            raise plex.PlexError("home users: unknown PIN status")
+        out.append({"uuid": u.get("uuid"), "id": u.get("id"), "title": u.get("title") or "",
+                    "protected": _bool(flag), "admin": _bool(u.get("admin")),
+                    "restricted": _bool(u.get("restricted")), "thumb": u.get("thumb") or None})
+    return out
+
+
 def home_users(client_id, token):
     """[{uuid, id, title, protected, admin, restricted, thumb}]. thumb: the avatar URL on
     plex.tv (public; fetched with no token), or None."""
@@ -38,30 +55,23 @@ def home_users(client_id, token):
     h = plex._headers(client_id, token)
     try:
         d = plex._request(base + "/api/v2/home/users", h)
-        users = d.get("users") if isinstance(d, dict) else None
-        if users is not None:
-            return [{"uuid": u.get("uuid"), "id": u.get("id"), "title": u.get("title") or "",
-                     "protected": _bool(u.get("protected")), "admin": _bool(u.get("admin")),
-                     "restricted": _bool(u.get("restricted")),
-                     "thumb": u.get("thumb") or None} for u in users]
+        return _profiles(d.get("users") if isinstance(d, dict) else None)
     except plex.AuthError:
         raise
     except plex.PlexError as e:
         L.info("home users (v2) failed: %s; trying the XML list", e)
-    hx = dict(h, Accept="application/xml")
-    raw = plex._request(base + "/api/home/users", hx, raw=True)
     try:
+        raw = plex._request(base + "/api/home/users", dict(h, Accept="application/xml"), raw=True)
         root = ET.fromstring(raw)
-    except ET.ParseError as e:
-        raise plex.PlexError("home users: unreadable reply (%s)" % e)
-    out = []
-    for u in root.iter("User"):
-        a = u.attrib
-        out.append({"uuid": a.get("uuid"), "id": a.get("id"), "title": a.get("title") or "",
-                    "protected": _bool(a.get("protected")), "admin": _bool(a.get("admin")),
-                    "restricted": _bool(a.get("restricted")),
-                    "thumb": a.get("thumb") or None})
-    return out
+        return _profiles([u.attrib for u in root.iter("User")])
+    except plex.AuthError:
+        raise
+    except (plex.PlexError, ET.ParseError):
+        # Accounts outside Plex Home can lack a Home list. Require explicit confirmation.
+        me = plex._request(base + "/api/v2/user", h)
+        if isinstance(me, dict) and me.get("home") is False and me.get("protected") is False:
+            return _profiles([dict(me, admin=True)])
+        raise plex.PlexError("home users: could not verify profiles")
 
 
 def switch_user(client_id, token, user, pin=None):

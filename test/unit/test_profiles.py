@@ -3,6 +3,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 os.environ.setdefault("BATOPLEX_HOME", tempfile.mkdtemp())
@@ -153,11 +154,30 @@ class TestPicker(unittest.TestCase):
         app.note_users([{"uuid": "other", "protected": False}])
         self.assertEqual(self.picker(app).users, [])
 
-    def test_offline_owner_with_no_profile_continues(self):
-        app = App(server_token="st")
+    def test_offline_owner_requires_verified_pin_status(self):
+        for profile in (None, {"admin": True}, {"admin": True, "protected": None}):
+            app = App(server_token="st", profile=profile)
+            p = self.picker(app)
+            self.assertEqual(p.users, [])
+            p.handle(inputs.OK)
+            self.assertEqual(app.entered, 0)
+
+    def test_offline_verified_owner_continues(self):
+        app = App(server_token="st", profile={"admin": True, "protected": False})
         p = self.picker(app)
         self.assertEqual(len(p.users), 1)
         p.handle(inputs.OK)
+        self.assertEqual(app.entered, 1)
+
+    def test_single_owner_rechecks_pin_before_entry(self):
+        app = App(server_token="st", profile={"uuid": "o", "admin": True, "protected": False})
+        account.home_users = lambda cid, tok: [{"uuid": "o", "admin": True, "protected": True}]
+        p = self.picker(app)
+        p.handle(inputs.OK)
+        self.assertIsInstance(app.top, prof_mod.PinScreen)
+        self.assertEqual(app.entered, 0)
+        account.home_users = lambda cid, tok: [{"uuid": "o", "admin": True, "protected": False}]
+        self.picker(app)
         self.assertEqual(app.entered, 1)
 
     def test_offline_protected_profile_has_no_entry(self):
@@ -207,6 +227,49 @@ class TestPicker(unittest.TestCase):
         self.assertEqual((p.busy, p.error), (False, "Incorrect PIN"))
 
 
+class TestProfileSignIn(unittest.TestCase):
+    def test_unknown_pin_status_never_means_unprotected(self):
+        for users in ([], [{"id": 1}], [{"id": 1, "protected": "unknown"}]):
+            replies = [{"users": users}, b'<MediaContainer><User id="1"/></MediaContainer>', {}]
+            with mock.patch.object(plex, "_request", side_effect=replies), self.assertRaises(plex.PlexError):
+                account.home_users("cid", "token")
+
+    def test_account_outside_plex_home(self):
+        with mock.patch.object(plex, "_request", side_effect=[
+                plex.PlexError("no list"), plex.PlexError("no list"),
+                {"uuid": "owner", "home": False, "protected": False}]):
+            users = account.home_users("cid", "token")
+        self.assertEqual(len(users), 1)
+        self.assertTrue(users[0]["admin"])
+        self.assertFalse(users[0]["protected"])
+
+    def test_failed_lookup_blocks_server_discovery_until_retry(self):
+        app = RealApp.__new__(RealApp)
+        with tempfile.TemporaryDirectory() as d:
+            app.settings = config.Settings(os.path.join(d, "settings.json"))
+            app.secrets = config.Secrets(os.path.join(d, "auth.json"))
+            app.src_gen = 1
+            app._use = mock.Mock()
+            app.replace = mock.Mock()
+            app._pick_server = mock.Mock(return_value="https://example.invalid")
+            screen = types.SimpleNamespace(run_bg=lambda w, d, f: sync_run_bg(None, w, d, f))
+            owner = {"uuid": "o", "admin": True, "protected": True}
+            server = {"id": "s", "name": "Test", "token": "test-token"}
+            with mock.patch.object(account, "home_users", side_effect=[plex.PlexError("timeout"), [owner]]), \
+                    mock.patch.object(plex, "discover_servers", return_value=[server]) as discover, \
+                    mock.patch.object(prof_mod, "ProfileScreen") as picker:
+                app.finish_signin("account", screen)
+                self.assertIn("retry", screen.error)
+                self.assertFalse(screen.finding)
+                self.assertIsNone(app.secrets.get("server_token"))
+                discover.assert_not_called()
+                app.replace.assert_not_called()
+                app.finish_signin(screen.token, screen)
+                picker.assert_called_once_with(app, at_launch=True)
+                app.replace.assert_called_once_with(picker.return_value)
+                app._use.assert_not_called()
+
+
 class TestSwitchProfile(unittest.TestCase):
     def run_switch(self, user, pin):
         calls = []
@@ -240,7 +303,6 @@ class HomeServer(unittest.TestCase):
               "cands": [(3, "https://sh")]}
 
     def setUp(self):
-        from unittest import mock
         self.up = {"sh": "https://sh"}
         self.listed = [self.SHARED, self.OWN]
         for p in (mock.patch.object(plex, "discover_servers", lambda cid, tok: list(self.listed)),
@@ -267,7 +329,6 @@ class HomeServer(unittest.TestCase):
     def switch(self):
         scr = types.SimpleNamespace(run_bg=lambda w, d, f: sync_run_bg(None, w, d, f),
                                     switch_done=lambda: None)
-        from unittest import mock
         with mock.patch("batoplex.screens.home.HomeScreen"):
             self.app.switch_profile({"uuid": "o", "admin": True}, None, scr)
 

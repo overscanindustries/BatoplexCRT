@@ -340,12 +340,15 @@ class App:
 
     def start(self):
         from .screens.system import SignInScreen
+        if self.secrets.get("login_id"):
+            self.settings.bind_login(self.secrets.get("login_id"))
         if self.secrets.get("server_token") and self.secrets.get("server_url"):
             self.settings.profile = self.profile_key()
             profile = self.secrets.get("profile") or {}
-            choose = self.home_users_n() > 1 or profile.get("protected")
-            if self.secrets.get("user_token") and (profile.get("missing") or
-                                                   (choose and not self.settings["auto_sign_in"])):
+            # Recheck PIN status before showing the library. The picker enters a single
+            # unprotected owner's library automatically after a successful check.
+            known = isinstance(profile.get("protected"), bool) and not profile.get("missing")
+            if self.secrets.get("user_token") and (not known or self.settings["auto_sign_in"] is not True):
                 from .screens.profile import ProfileScreen
                 self._use_none()
                 self.apply_theme(owner=True)         # the launch picker: the owner's theme
@@ -566,6 +569,7 @@ class App:
         screen.finding = True
         cid = self.secrets.get("client_id")
         self.secrets.set(user_token=user_token)   # keep it: a failed server search can retry
+        self.settings.bind_login(self.secrets.get("login_id"))
         screen.token = user_token
         screen.error = None
         screen.status = "Signed in. Finding your server\u2026"
@@ -576,10 +580,13 @@ class App:
             from . import account
             try:
                 users = account.home_users(cid, user_token)
+                if not users:
+                    raise plex.PlexError("empty profile list")
+            except plex.AuthError:
+                raise
             except plex.PlexError as e:
-                # An account with no Plex Home can refuse the list; a bad token fails below.
-                L.info("home users failed: %s", e)
-                users = []
+                raise plex.PlexError(f"home users failed: {e}",
+                                     screen="Cannot check Plex profiles. Press A to retry.") from e
             servers = plex.discover_servers(cid, user_token)
             if not servers:
                 raise plex.PlexError("No Plex Media Server on this account",
@@ -609,7 +616,7 @@ class App:
             self.secrets.set(user_token=user_token, server_token=srv["token"], server_url=url,
                              server_name=srv["name"], server_id=srv["id"])
             self.settings.profile = "default"
-            if self.home_users_n() > 1 or (self.secrets.get("profile") or {}).get("protected"):
+            if self.home_users_n() != 1 or (self.secrets.get("profile") or {}).get("protected") is not False:
                 from .screens.profile import ProfileScreen
                 self.replace(ProfileScreen(self, at_launch=True))
                 return
@@ -619,6 +626,8 @@ class App:
 
         def fail(e):
             screen.finding = False
+            if gen != self.src_gen:
+                return
             if isinstance(e, plex.AuthError):
                 self.sign_out()
                 return
@@ -785,10 +794,15 @@ class App:
         self.sign_out()
 
     def sign_out(self):
-        self.secrets.clear_login()
+        cleared = self.secrets.clear_login()
+        self.settings.bind_login(None)
         self.settings.profile = "default"
         self._use_none()          # the previous user's provider and images go; src_gen moves on
-        self.start_signin()
+        if cleared:
+            self.start_signin()
+        else:
+            from .screens.system import SignOutErrorScreen
+            self.replace(SignOutErrorScreen(self))
 
     # ------------------------------------------------------------ navigation
     def post(self, fn):

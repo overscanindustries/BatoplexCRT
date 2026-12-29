@@ -15,9 +15,8 @@ else
     exit 2
 fi
 
-if [ -f "$APP/ports_art.py" ]; then
-    python3 "$APP/ports_art.py" --remove
-fi
+[ ! -L "$APP" ] && [ ! -L "$APP/installer.py" ] || { echo "Refusing linked installation."; exit 1; }
+python3 -B "$APP/installer.py" check
 
 pkill -f 'input-ipc-server=/tmp/batoplex-mpv' 2>/dev/null || true
 pkill -f 'input-ipc-server=/tmp/batoplex-audio' 2>/dev/null || true
@@ -25,11 +24,6 @@ pkill -f 'python3 -m batoplex' 2>/dev/null || true
 pkill -f 'bpx-milkdrop.*--window' 2>/dev/null || true
 pkill -f 'title=Batoplex Visualizer' 2>/dev/null || true
 pkill -f 'client-name=batoplex-vis' 2>/dev/null || true
-for f in "$PORTS/Batoplex.sh" "$PORTS/Batoplex.sh.keys"; do
-    if [ -e "$f" ] && grep -q -e BATOPLEX-LAUNCHER -e "Close playback, then exit Batoplex" "$f"; then
-        rm -f "$f"; echo "removed $f"
-    fi
-done
 # Start on Boot (Settings) writes the boot game keys of ES; remove them only if they are ours.
 CONF=/userdata/system/batocera.conf
 # The last path takes effect when the file contains duplicate settings.
@@ -37,11 +31,6 @@ if [ -f "$CONF" ] && [ "$(sed -n 's/^global\.bootgame\.path=//p' "$CONF" | tail 
     sed -i -e '/^global\.bootgame\.path=/d' -e '/^global\.bootgame\.cmd=/d' "$CONF"
     echo "removed Start on Boot from $CONF"
 fi
-if [ "$KEEP" = 1 ]; then
-    find "$APP" -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} +
-    echo "removed the app; kept $APP/data"
-else
-    rm -rf "$APP"; echo "removed $APP (settings, token, cache)"
-fi
+python3 -B "$APP/installer.py" remove "$KEEP"
 curl -s -m 5 http://localhost:1234/reloadgames >/dev/null 2>&1 || true
 echo "Batoplex is removed."

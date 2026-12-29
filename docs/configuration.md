@@ -37,7 +37,10 @@ In **TV Setup > Test Patterns**, press **Left** or **Right** to switch patterns 
 
 ### Account & System
 
-- **Automatically Sign In** skips profile selection and PIN entry at startup. Use it only on a trusted TV; Batoplex asks you to pick a profile again if Plex removes the saved user.
+- **Automatically Sign In** skips profile selection and personal identification number (PIN) entry at startup for the last profile you used. Each profile has its own setting. Use this option only on a trusted television.
+- **Sign Out** clears recent searches and disables automatic sign-in for all profiles on this device. The first update from a version without these protections also resets these two settings.
+- If Batoplex cannot verify a new account, press **A** to retry. Offline access requires a stored profile that Plex previously identified as unprotected.
+- If sign-out fails, check device storage and retry. To revoke access, remove Batoplex from [Plex devices](https://plex.tv/devices).
 - **Start on Boot** (on supported Batocera installs) asks before replacing your current startup game. Turning it off later does not restore the previous startup game.
 
 ## Side panel and More

@@ -79,7 +79,16 @@ Look for the cream television with a turquoise play symbol under **Ports > Batop
 
 ## Update
 
-Install the new archive using the same steps above. Your sign-in, settings, channels, and saved radio stations are preserved.
+Exit Batoplex before you install an update. Install the new archive with the steps above.
+The installer keeps your sign-in, settings, channels, and saved radio stations.
+
+The installer checks each file before it replaces the previous version.
+If an update stops during file replacement, run the verified installer again.
+It uses the saved copies to restore the previous files before it retries the update.
+Keep the hidden `.batoplex-update` record and `.batoplex-*` directories until recovery finishes.
+
+The installer refuses to use an existing, nonempty application directory without a valid `INSTALLED` record.
+If this occurs, copy the directory to a safe location before you move it out of the installation path.
 
 ## Remove
 
@@ -90,6 +99,9 @@ bash /userdata/system/batoplex/uninstall.sh
 # Remove the app only (keep settings and sign-in)
 bash /userdata/system/batoplex/uninstall.sh --keep-data
 ```
+
+The uninstaller keeps unrelated files outside the application data directory.
+Full removal deletes the entire `data/` directory, including custom presets. Use `--keep-data` to keep that directory.
 
 After a full removal, also remove the **Batoplex** device at [plex.tv/devices](https://plex.tv/devices).
 
