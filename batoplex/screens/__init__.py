@@ -22,6 +22,11 @@ class Screen:
     def safe(self):
         return self.app.settings["safe"]
 
+    @property
+    def is_pad(self):
+        """True when the last input came from a game controller (adapts hintbars)."""
+        return bool(getattr(getattr(self.app, "inputs", None), "is_pad", False))
+
     def on_enter(self):
         pass
 
@@ -147,10 +152,9 @@ class Screen:
             pygame.draw.polygon(s, C["text2"], [(mx, T + 6), (mx, T + 18), (mx + 10, T + 12)])
         return tw + 14 + 16
 
-    # Hint rule: hints show only on tool screens and edit modes (Channels setup
-    # screens, Screen Calibration, Test Patterns, Move mode, the Guide, Sign In, the Theme and Screen
-    # Saver Type pickers, the playback start card). A hint names only a button that a TV remote
-    # has: arrows ("dpad", "updown"), "A", "B", "menu". No X, Y, LB, RB, LT, RT. Four at most.
+    # Hint rule: hints show on tool screens, edit modes, and screens where actions are not
+    # obvious. Base glyphs name TV-remote buttons ("dpad", "updown", "A", "B", "menu");
+    # controller shortcuts ("X", "Y") show only when self.is_pad is True. Four at most.
     def hintbar(self, s, items):
         if getattr(self, "hide_hints", False):    # under a dialog: the dialog has the focus
             return

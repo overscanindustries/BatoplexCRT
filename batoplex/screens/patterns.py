@@ -178,51 +178,25 @@ def fine(s, v):
             s.fill(WHITE, (0, y, W, 2))
 
 
-def theme_colors(s, v):
-    """The set test for the Stock colours. Variant 1: 128 x 64 blocks of the
-    accent, its fallback and the Plex reference on the Stock background, with ink text: use
-    the accent if the right edge of its block shows no smear and its text is sharp from the
-    couch, else the fallback. Variant 2: the focus fill and its fallback as two 560 x 40 rows
-    over a crosshatch: use the first if the lines beside it stay straight (no bloom, no change
-    of picture size), else the fallback."""
-    from .. import theme
-    bg, ink = theme.rgb(theme.STOCK.palette["bg"]), theme.rgb(theme.STOCK.palette["ink"])
-    if v % 2 == 0:
-        s.fill(bg)
-        cols = (theme.STOCK_ACCENT, theme.STOCK_ACCENT_FALLBACK, theme.PLEX_ACCENT)
-        x = (W - (3 * 128 + 2 * 64)) // 2
-        for h in cols:
-            s.fill(theme.rgb(h), (x, 208, 128, 64))
-            draw.text(s, h, "label", ink, x, 228, w=128, align="center")
-            x += 128 + 64
-    else:
-        s.fill(BLACK)
-        _grid(s, 40)
-        for y, h in ((160, theme.STOCK_FOCUS), (280, theme.STOCK_FOCUS_FALLBACK)):
-            s.fill(theme.rgb(h), (40, y, 560, 40))
-            draw.text(s, h, "label", ink, 56, y + 8)
-
-
 # (name, draw, [variant names])
 PATTERNS = [
     ("SMPTE Color Bars", smpte, [""]),
-    ("PLUGE", pluge, ["Black level", "Black level and white"]),
+    ("Black Level (PLUGE)", pluge, ["Black level", "Black & white levels"]),
     ("Gray Ramp", ramp, ["Gray", "Red, green and blue"]),
     ("Color Purity", purity, [n for n, _c in PURITY]),
-    ("Grid", grid240, ["240p Test Suite grid", "Gray fill"]),
+    ("Grid", grid240, ["On black", "On gray"]),
     ("Crosshatch", crosshatch, ["Large", "Medium", "Small"]),
-    ("Linearity", circles, ["Circles", "Circles, no edge lines"]),
+    ("Geometry & Linearity", circles, ["Circles", "Hide top & bottom edges"]),
     ("Convergence", convergence, ["Dots", "Lines", "Crosses"]),
     ("Sharpness", sharpness, ["On black", "On gray"]),
-    ("Interlace", fine, ["Horizontal lines", "Vertical lines", "Checkerboard", "Two-pixel lines"]),
-    ("Theme Colors", theme_colors, ["Accent", "Focus"]),
+    ("Interlace", fine, ["1-px horizontal", "1-px vertical", "Checkerboard", "2-px horizontal"]),
 ]
 
 
 class PatternsScreen(Screen):
     name = "TEST PATTERNS"
     no_saver = True
-    menu_title = "TEST PATTERNS"
+    menu_title = "Test Patterns"
     menu_app_rows = False          # a tool menu, no Settings row
 
     def __init__(self, app):
@@ -244,13 +218,25 @@ class PatternsScreen(Screen):
         self.name_until = time.monotonic() + NAME_S
 
     def toggle_filter(self):
+        if self.app.settings["flicker_filter"] == "off":
+            if hasattr(self.app, "toast"):
+                self.app.toast("Flicker Filter is Off in TV Setup")
+            self._show_name()
+            return
         self.filter_on = not self.filter_on
         self._show_name()
 
+    def effective_filter(self):
+        """Return the filter mode that the app applies to this pattern."""
+        return self.app.settings["flicker_filter"] if self.filter_on else "off"
+
     def menu_items(self):
-        """The Y and A actions for a remote. The label shows the state."""
-        return [("Flicker Filter: %s" % ("On" if self.filter_on else "Off"), self.toggle_filter),
-                ("Show Name", self._show_name)]
+        """The Y and A actions for a remote. The first label shows the active filter mode."""
+        if self.app.settings["flicker_filter"] == "off":
+            ff = "Flicker Filter: Off in Settings"
+        else:
+            ff = "Flicker Filter: %s" % self.effective_filter().capitalize()
+        return [(ff, self.toggle_filter), ("Show Pattern Info", self._show_name)]
 
     def handle(self, a):
         n = len(PATTERNS[self.i][2])
@@ -292,12 +278,12 @@ class PatternsScreen(Screen):
             sf = self.safe
             var = variants[self.v % len(variants)]
             line1 = "%s   %d/%d" % (name, self.i + 1, len(PATTERNS))
-            ff = self.app.settings["flicker_filter"] if self.filter_on else "off"
+            ff = self.effective_filter()
             line2 = " • ".join(t for t in (var, "Flicker Filter: %s" % ff.capitalize()) if t)
             x, y, w = sf["left"] + 16, 480 - sf["bottom"] - 16 - 96, 640 - sf["left"] - sf["right"] - 32
             draw.rect(s, C["raised"], (x, y, w, 96))
             draw.text(s, line1, "label", C["text"], x + 16, y + 10, w=w - 32)
             draw.text(s, line2, "small", C["text2"], x + 16, y + 40, w=w - 32)
             if not getattr(self, "hide_hints", False):   # not under its menu
-                draw.hints(s, [("dpad", "Pattern"), ("A", "Name"), ("menu", "Options"),
+                draw.hints(s, [("dpad", "Browse"), ("A", "Info"), ("menu", "Options"),
                                ("B", "Back")], x + 16, y + 64, w - 32)

@@ -73,8 +73,8 @@ class ThemeScreen(Screen):
         draw.focus_frame(s, pr)
         cx = x0 + pw + 2 * o + 12
         cw = x1 - cx
-        for i, (label, role) in enumerate((("Text", "text"), ("Secondary", "text2"),
-                                           ("Disabled", "dim"))):
+        for i, (label, role) in enumerate((("Primary Text", "text"), ("Details", "text2"),
+                                           ("Muted", "dim"))):
             draw.text(s, label, "label", C[role], cx, y0 + i * 24, w=cw)
         draw.tabs(s, ["Movies", "Shows"], 0, False, cx, x1, y0 + 76)
         draw.progress(s, x0 + o + 8, y0 + o + ph - 12, pw - 16, 0.4)
@@ -85,7 +85,7 @@ class ThemeScreen(Screen):
         if bw + tokens.BTN_GAP + sw <= w:
             draw.button(s, (x0 + bw + tokens.BTN_GAP, y, sw, tokens.CTRL_H), "Shuffle")
         y += tokens.CTRL_H + 8
-        draw.row(s, (x0, y, w), "Focused Row", focused=True)
+        draw.row(s, (x0, y, w), "Selected Row", focused=True)
         y += tokens.ROW_PITCH
         draw.row(s, (x0, y, w), "Row", "Value")
         y += tokens.ROW_PITCH + 4

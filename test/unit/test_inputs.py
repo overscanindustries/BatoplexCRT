@@ -47,6 +47,15 @@ class TestRepeat(unittest.TestCase):
     def setUpClass(cls):
         pygame.init()
 
+    def test_quit_buttons_must_come_from_one_controller(self):
+        inp = inputs.Input()
+        inp.joys = {1: object(), 2: object()}
+        inp.handle(FakeEvent(pygame.JOYBUTTONDOWN, instance_id=1, button=6))
+        inp.handle(FakeEvent(pygame.JOYBUTTONDOWN, instance_id=2, button=7))
+        self.assertNotIn((inputs.QUIT, False), inp.queue)
+        inp.handle(FakeEvent(pygame.JOYBUTTONDOWN, instance_id=1, button=7))
+        self.assertIn((inputs.QUIT, False), inp.queue)
+
     def test_same_count_at_30_and_60_fps(self):
         a, b = hold(30, 1.5), hold(60, 1.5)
         self.assertEqual(len(a), len(b))
@@ -266,6 +275,21 @@ class TestPadMaps(unittest.TestCase):
             "060000005e040000120b000009050000", "0300bad")
         lines = inputs.es_mappings([self.cfg("bad.cfg", bad), self.cfg("es.cfg", XBOX_CFG)])
         self.assertEqual([l.split(",")[0] for l in lines], ["060000005e040000120b000009050000"])
+
+
+class TestLastDevice(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        pygame.init()
+
+    def test_tracks_last_input_device(self):
+        inp = inputs.Input()
+        self.assertFalse(inp.is_pad)
+        inp._src = 1
+        inp._press(inputs.OK)
+        self.assertTrue(inp.is_pad)
+        inp.handle(FakeEvent(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode=""))
+        self.assertFalse(inp.is_pad)
 
 
 if __name__ == "__main__":

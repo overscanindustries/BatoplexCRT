@@ -46,10 +46,11 @@ class NameScreen(Screen):
     takes_text = True
     takes_backspace = True
 
-    def __init__(self, app, text, action, on_done, placeholder="Playlist name", max_len=MAX_LEN):
+    def __init__(self, app, text, action, on_done, placeholder="Playlist name", max_len=MAX_LEN,
+                 title=""):
         """action: "Create" or "Save". on_done(name) runs after the screen closes."""
         super().__init__(app)
-        self.placeholder, self.max_len = placeholder, max_len
+        self.placeholder, self.max_len, self.title = placeholder, max_len, title
         self.text = text[:max_len]
         self.action, self.on_done = action, on_done
         self.zone = "keys"                       # keys | buttons
@@ -118,8 +119,9 @@ class NameScreen(Screen):
         sf = self.safe
         x0, x1, T = sf["left"], 640 - sf["right"], sf["top"]
         pitch = 40 if x1 - x0 >= 548 else 36
-        g = dict(x0=x0, x1=x1, T=T, kh=32, kp=36, keys_top=keys_top(T), pitch=pitch,
-                 side_x=x0 + 12 * pitch)
+        field_y = T + 32 if self.title else T
+        g = dict(x0=x0, x1=x1, T=T, field_y=field_y, kh=32, kp=36, keys_top=keys_top(field_y),
+                 pitch=pitch, side_x=x0 + 12 * pitch)
         g["btn_y"] = g["keys_top"] + 2 * 36 + 32 + 24
         return g
 
@@ -134,12 +136,39 @@ class NameScreen(Screen):
             x += w + tokens.BTN_GAP
 
     # ------------------------------------------------------------ draw
+    def _draw_field(self, s, g):
+        x0, x1, y = g["x0"], g["x1"], g["field_y"]
+        if not self.title:
+            draw_field(s, x0, x1, y, self.text, self.placeholder, scr=self)
+            return
+        fw = x1 - x0
+        draw.rect(s, tokens.C["raised"], (x0, y, fw, tokens.CHIP_H))
+        room = fw - 24 - 4
+        if not self.text:
+            draw.rect(s, tokens.C["text"], (x0 + 12, y + 6, 2, 20))
+            draw.text(s, self.placeholder, "list", tokens.C["dim"], x0 + 18, y + 4, w=room - 6)
+            return
+        t = self.text
+        if draw.width(t, "list") > room:
+            while t and draw.width("…" + t, "list") > room:
+                t = t[1:]
+            t = "…" + t
+        tw = draw.text(s, t, "list", tokens.C["text"], x0 + 12, y + 4)
+        draw.rect(s, tokens.C["text"], (x0 + 12 + tw + 2, y + 6, 2, 20))
+
     def draw(self, s):
         g = self.geo()
         draw.background(s, self)
-        draw_field(s, g["x0"], g["x1"], g["T"], self.text, self.placeholder, scr=self)
+        if self.title:
+            self.topbar(s, self.title)
+        self._draw_field(s, g)
         draw_keys(s, g, self.keys, self.zone == "keys" and not self.keys.typing)
         ready = bool(self.value)
         for i, label in enumerate((self.action, "Cancel")):
             draw.button(s, self.btn_rect(i, g), label, focused=self.zone == "buttons" and
                         self.btn == i, enabled=ready or i == 1)
+        hints = [("A", "Select")]
+        if self.is_pad:
+            hints += [("X", "Delete"), ("Y", "Space")]
+        hints.append(("B", "Cancel"))
+        self.hintbar(s, hints)

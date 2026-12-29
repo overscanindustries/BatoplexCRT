@@ -1875,6 +1875,9 @@ class App:
             self._iv, img = iv, True                 # an image landed
         if self.music.mark_version != self._music_v:   # a track change or pause redraws
             self._music_v, glob = self.music.mark_version, True
+        pad = getattr(getattr(self, "inputs", None), "is_pad", False)
+        if pad != getattr(self, "_pad", None):        # controller <-> remote/kbd adapts hints
+            self._pad, glob = pad, True
         minute = lineup.clock_hm()
         if minute != self.last_minute:
             self.last_minute, glob = minute, True

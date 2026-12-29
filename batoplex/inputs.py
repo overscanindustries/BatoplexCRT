@@ -157,13 +157,13 @@ class Input:
         self.controllers = {}
         self.joys = {}
         self.axis_dir = {}        # (instance, axis) -> dir
-        self.select_down = False
-        self.start_down = False
+        self.combo_buttons = set()  # (controller, button)
         self._src = "kbd"         # the device of the event in handle(): OK_UP needs the same one
         self.ok_src = None
         self.flushes = 0          # counts flush(): a pending OK from before one is dropped
         self.text = False         # set by the app each frame: the top screen takes text
         self.activity = False     # any button or key went down (the screensaver reads it)
+        self.last_device = "kbd"  # "pad" | "kbd": adapts hintbars to controller vs remote/kbd
         # SDL reads the maps when the pads open. The launcher's maps go last, so they win.
         # The variable goes back after that: it is large, and mpv does not need it.
         given = os.environ.get(SDL_MAP_VAR)
@@ -184,6 +184,12 @@ class Input:
             else:
                 os.environ[SDL_MAP_VAR] = given
         self.scan()
+        if self.controllers or self.joys:
+            self.last_device = "pad"
+
+    @property
+    def is_pad(self):
+        return self.last_device == "pad"
 
     def scan(self):
         for i in range(pygame.joystick.get_count()):
@@ -194,12 +200,12 @@ class Input:
                 if sdlc and sdlc.is_controller(i):
                     c = sdlc.Controller(i)
                     self.controllers[jid] = c
-                    L.info("controller %d: %s (game controller)", i, c.name)
+                    L.info("controller %d (game controller)", i)
                 else:
                     j = pygame.joystick.Joystick(i)
                     j.init()
                     self.joys[j.get_instance_id()] = j
-                    L.info("joystick %d: %s (raw)", i, j.get_name())
+                    L.info("joystick %d (raw)", i)
             except Exception as e:
                 L.info("pad %d failed: %s", i, e)
 
@@ -227,6 +233,7 @@ class Input:
         return u or None
 
     def _press(self, a):
+        self.last_device = "kbd" if self._src == "kbd" else "pad"
         if a == OK:
             if OK in self.down:               # a second device, or a key repeat: one press
                 return
@@ -265,11 +272,12 @@ class Input:
         self.flushes += 1
 
     def _combo(self, which, down):
-        if which == "select":
-            self.select_down = down
-        else:
-            self.start_down = down
-        if self.select_down and self.start_down:
+        button = (self._src, which)
+        if not down:
+            self.combo_buttons.discard(button)
+            return False
+        self.combo_buttons.add(button)
+        if all((self._src, key) in self.combo_buttons for key in ("select", "start")):
             self.queue.append((QUIT, False))
             return True
         return False
@@ -285,6 +293,7 @@ class Input:
                 sdlc and t == pygame.CONTROLLERBUTTONDOWN):
             self.activity = True
         if t == pygame.KEYDOWN:
+            self.last_device = "kbd"
             c = self._text_char(e) if self.text else None
             if e.key == pygame.K_F4 and e.mod & pygame.KMOD_ALT:
                 self.queue.append((QUIT, False))
@@ -346,8 +355,9 @@ class Input:
             self.down.clear()
             self.trig.clear()
             self.axis_dir.clear()
-            self.select_down = self.start_down = False
             inst = getattr(e, "instance_id", None)
+            self.combo_buttons.discard((inst, "select"))
+            self.combo_buttons.discard((inst, "start"))
             self.controllers.pop(inst, None)
             self.joys.pop(inst, None)
 
