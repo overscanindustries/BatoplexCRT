@@ -180,6 +180,16 @@ class TestPinRows(unittest.TestCase):
         rows[0][1]()
         self.assertEqual(st.pin_list(), [("A", 1), ("A", 2)])
 
+    def test_target_labels_library_pin_rows(self):
+        st = settings()
+        st.set_pins([{"server": "A", "section": 1}, {"server": "A", "section": 2},
+                     {"server": "A", "section": 3}])
+        app = pin_app(st)
+        self.assertEqual([r[0] for r in actions.pin_rows(app, ("A", 2), "TV", target="Library")],
+                         ["Unpin Library", "Move Library Up", "Move Library Down"])
+        self.assertEqual([r[0] for r in actions.pin_rows(app, ("A", 9), "Docs", target="Library")],
+                         ["Pin Library"])
+
     def test_hidden_special_pin_keeps_its_place(self):
         st = settings()
         st.set_pins([{"server": "A", "section": 1}, dict(config.LIVE_ENTRY),

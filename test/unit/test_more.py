@@ -81,8 +81,8 @@ class TestMore(unittest.TestCase):
             ("head", "Home Server", ""), ("lib", "Movies", "Pinned"), ("lib", "TV", ""),
             ("head", "Friend • Shared", ""), ("lib", "Anime", ""),
             ("head", "Cabin", ""), ("info", "Unavailable", ""),
-            ("gap", "", ""), ("live", "Set Up Channels", ""),
-            ("gap", "", ""), ("add", "Add Radio Stations", "")])
+            ("gap", "", ""), ("head", "Channels & Radio", ""), ("live", "Set Up Channels", ""),
+            ("add", "Add Radio Stations", "")])
         self.assertEqual(m._focused().title, "Movies")   # opens on the first library
 
     def test_pin_unpin_and_order(self):
@@ -188,6 +188,32 @@ class TestRadioEntries(unittest.TestCase):
                                        "https://one.example/s\n")
         r.handle(inputs.DOWN)
         self.assertEqual(r.menu_items(), [])
+
+    def test_other_sources_status_and_panel_pin_order(self):
+        from batoplex.screens.more import MoreScreen
+        from batoplex.screens.panel import PanelScreen
+        app = App([Prov("A", "Home Server", True, [(6, "Movies")])])
+        app.sources.providers["A"].playlists = lambda kind: []
+        app.watch_visible = lambda: True
+        app.lineup = type("Lineup", (), {"count": lambda self: 2,
+                                         "visible": lambda self: True})()
+        self.radio.add("Test Jazz One", "https://one.example/s", "u-1")
+        m = MoreScreen(app)
+        sources = [(r[0], r[2], r[3]) for r in m.rows() if r[0] in
+                   ("watchpin", "livepin", "playlistpin", "radiopin")]
+        self.assertEqual(sources, [("watchpin", "Watchlist", ""),
+                                   ("livepin", "Channels", ""),
+                                   ("playlistpin", "Playlists", ""),
+                                   ("radiopin", "Radio", "")])
+        from batoplex.screens.actions import toggle_pin
+        for key, title in (("radio", "Radio"), ("playlists", "Playlists"),
+                           ("livetv", "Channels"), ("watchlist", "Watchlist")):
+            toggle_pin(app, (key, 0), title)
+        panel = PanelScreen.__new__(PanelScreen)
+        panel.app = app
+        rows = panel._rows()
+        self.assertEqual([r[0] for r in rows[:7]], ["home", "search", ("A", 6), "radio",
+                                                     "playlists", "livetv", "watchlist"])
 
 
 if __name__ == "__main__":

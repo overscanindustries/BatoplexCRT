@@ -143,6 +143,17 @@ class TestProfiles(unittest.TestCase):
         self.assertEqual(st.pin_list(), [("srvA", 1), ("srvB", 7)])
         self.assertEqual(st.pins("srvB"), [7])
 
+    def test_radio_seed_is_once_per_profile_and_user_unpin_stays(self):
+        st = self.settings()
+        self.assertTrue(st.seed_radio())
+        self.assertEqual(st.pin_list(), [(config.RADIO_PIN, 0)])
+        st.set_pins([])
+        self.assertFalse(st.seed_radio())
+        self.assertEqual(st.pin_list(), [])
+        st.profile = "uuid-kid"
+        self.assertTrue(st.seed_radio())
+        self.assertEqual(st.pin_list(), [(config.RADIO_PIN, 0)])
+
 
 class TestPlexTvHook(unittest.TestCase):
     def test_only_loopback(self):

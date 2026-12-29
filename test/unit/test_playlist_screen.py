@@ -35,6 +35,7 @@ def entries(n, kind="track", disc_mix=True):
 class Sources:
     def __init__(self, items, page_fail=None):
         self.items, self.page_fail, self.pages = items, page_fail, []
+        self.home_id = "S"
 
     def playlist_items(self, pl, start, size=200):
         self.pages.append(start)
@@ -155,6 +156,16 @@ class TestPlaylistScreen(Base):
         s.draw(pygame.Surface((641, 480)))
         app, s = self.make(entries(3), page_fail={0: plex.AuthError("HTTP 401")})
         self.assertEqual(app.lost, 1)
+
+    def test_secondary_server_auth_error_does_not_sign_out(self):
+        app = App(Sources(entries(3), page_fail={0: plex.AuthError("HTTP 401")}))
+        app.sources.home_id = "H"
+        pl = Item("77", "playlist", "Road Trip", server_id="S", extra={"kind": "audio"})
+        s = plm.PlaylistScreen(app, pl)
+        app.push(s)
+        self.drain(app)
+        self.assertEqual(app.lost, 0)
+        self.assertEqual(s.error, s.error_text)
 
     def test_focus_returns_to_the_occurrence_that_played(self):
         items = entries(4, "movie")
@@ -284,7 +295,7 @@ class TestEditing(Base):
         dict(s.menu_items())["Remove from Playlist"]()
         self.assertEqual(len(s.tracks), 3)             # the screen changed first
         self.drain(app)
-        self.assertIn("Can't change this playlist", app.toasts)
+        self.assertIn("Couldn't update playlist", app.toasts)
         self.assertEqual(len(s.tracks), 4)             # loaded again
         self.assertFalse(s.writing)
 

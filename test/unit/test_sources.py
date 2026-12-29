@@ -147,6 +147,16 @@ class TestPinned(unittest.TestCase):
         self.assertEqual(len(src.pinned(st)), 2)
         self.assertTrue(st.seeded())
 
+    def test_loaded_empty_library_list_does_not_pin_later_additions(self):
+        from batoplex.config import Settings
+        st = self.settings()
+        server = self.Lib("A")
+        src = Sources([server], home_id="A")
+        server.libraries = lambda cached: []
+        self.assertEqual(src.pinned(st), [])
+        del server.libraries
+        self.assertEqual(src.pinned(Settings(st.path)), [])
+
     def test_server_without_sections_is_down_not_fetched(self):
         st = self.settings()
         b = self.Lib("B")
@@ -173,6 +183,42 @@ class TestPinned(unittest.TestCase):
         libs = Sources([self.Lib("A")], home_id="A").pinned(st)
         self.assertEqual([(l.server_id, bool(l.extra.get("down"))) for l in libs],
                          [("A", False), ("A", False)])
+
+    def test_seed_limits_each_supported_type_on_primary_server(self):
+        from batoplex import config
+
+        class Typed(self.Lib):
+            kinds = {1: "movie", 2: "movie", 3: "show", 4: "show", 5: "artist"}
+
+            def libraries(self, cached=False):
+                names = {1: "Alpha", 2: "Movies", 3: "TV Shows", 4: "Drama", 5: "Music"}
+                return [Item(str(i), "library", name, section_id=i, server_id=self.server_id)
+                        for i, name in names.items()]
+
+            def section_type(self, lib):
+                return self.kinds[lib.section_id]
+
+        st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
+        primary, shared = Typed("A"), Typed("B")
+        src = Sources([primary, shared], home_id="A")
+        src.pinned(st)
+        self.assertEqual(st.pin_list(), [("A", 2), ("A", 3), ("A", 5)])
+
+    def test_seed_keeps_all_supported_libraries_when_three_or_fewer(self):
+        from batoplex import config
+
+        class Typed(self.Lib):
+            def section_type(self, lib):
+                return {6: "movie", 5: "artist"}[lib.section_id]
+
+            def libraries(self, cached=False):
+                return [Item("6", "library", "Movies", section_id=6, server_id=self.server_id),
+                        Item("5", "library", "Music", section_id=5, server_id=self.server_id)]
+
+        st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
+        src = Sources([Typed("A")], home_id="A")
+        src.pinned(st)
+        self.assertEqual(st.pin_list(), [("A", 6), ("A", 5)])
 
     def settings(self):
         from batoplex import config

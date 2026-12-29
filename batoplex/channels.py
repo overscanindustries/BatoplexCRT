@@ -388,20 +388,20 @@ def _read_doc(stamp):
             raise Refused("channels.json changed")
         return {"version": VERSION, "channels": []}
     except OSError:
-        raise Refused("Can't change channels.json")
+        raise Refused("Can't save channels")
     if stamp is not None and _stamp(st) != stamp:
-        raise Refused("channels.json changed")
+        raise Refused("Channel list changed — try again")
     if st.st_size > MAX_BYTES:
-        raise Refused("channels.json is too large")
+        raise Refused("Channel file is too large")
     try:
         with open(p, "rb") as f:
             doc = json.loads(f.read().decode("utf-8").lstrip("﻿"))
     except (OSError, ValueError):
-        raise Refused("channels.json has an error")
+        raise Refused("Channel file has an error")
     if not isinstance(doc, dict) or not isinstance(doc.get("channels", []), list):
-        raise Refused("channels.json has an error")
+        raise Refused("Channel file has an error")
     if doc.get("version", VERSION) != VERSION:
-        raise Refused("channels.json is from a newer version")
+        raise Refused("Channel file needs a newer version")
     doc.setdefault("channels", [])
     return doc
 
@@ -411,7 +411,7 @@ def _write(doc):
     mode stays and a symlink stays (its target changes)."""
     data = (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     if len(data) > MAX_BYTES:
-        raise Refused("channels.json is full")
+        raise Refused("Channel file is full")
     try:
         config.atomic_write(os.path.realpath(path()), data, prefix=".channels-")
     except OSError as e:
@@ -462,7 +462,7 @@ def edit(fn, stamp, token=None):
     out = fn(doc)
     _assign_ids(doc, token)
     if len(doc["channels"]) > max(before, MAX_CHANNELS):
-        raise Refused("Channels are full")
+        raise Refused("Channel limit reached")
     _write(doc)
     return out
 
@@ -641,7 +641,7 @@ def save_block(cid, index, block, stamp):
             bl.append(new)
             return len(bl) - 1
         if not 0 <= index < len(bl) or not isinstance(bl[index], dict):
-            raise Refused("channels.json changed")
+            raise Refused("Channel list changed — try again")
         old = bl[index]
         for k in ("days", "order", "once"):
             if k not in new:
@@ -660,7 +660,7 @@ def delete_block(cid, index, stamp):
         r = _find(doc, cid)
         bl = r.get("blocks") if r is not None else None
         if not isinstance(bl, list) or not 0 <= index < len(bl):
-            raise Refused("channels.json changed")
+            raise Refused("Channel list changed — try again")
         bl.pop(index)
         if len(bl) == 1 and isinstance(bl[0], dict) and not bl[0].get("days"):
             last = r.pop("blocks")[0]
@@ -1054,7 +1054,7 @@ KIND_ROWS = {"theme": "A Theme", "show": "A Show", "genre": "A Genre", "network"
              "collection": "A Collection", "playlist": "A Playlist", "library": "A Library"}
 KIND_NAMES = {"theme": "Theme", "show": "Show", "genre": "Genre", "network": "Network",
               "collection": "Collection", "playlist": "Playlist", "library": "Library"}
-ORDER_NAMES = {"order": "In Order", "shuffle": "Shuffle", "blocks": "Block Shuffle"}
+ORDER_NAMES = {"order": "In Order", "shuffle": "Shuffle", "blocks": "Show Runs"}
 
 
 def catalog(libraries, playlists=(), themes=()):

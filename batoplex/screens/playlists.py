@@ -53,10 +53,12 @@ class PlaylistsScreen(Screen):
                 self.lists[kind] = items
             items = self.lists[kind]
             return items[st:st + n], len(items)
+        empty_line = ("Use Add to Playlist in an album or track's menu" if kind == "audio"
+                      else "Use Add to Playlist in a movie or show's menu")
         v = GridView(self, fetch, self._content_top(), chips=(),
                      head=lambda n: "%d Playlist%s" % (n, "" if n == 1 else "s"),
                      empty="No playlists", music=True, error="Can't load playlists",
-                         empty_line="Use Add to Playlist in a title's menu")
+                     empty_line=empty_line)
         v.cell_sub = self._cell_sub
         self.views[kind] = v
         return v
@@ -106,7 +108,7 @@ class PlaylistsScreen(Screen):
     @property
     def menu_title(self):
         it = self.view.item() if not self.in_tabs else None
-        return it.title if it is not None else "PLAYLISTS"
+        return it.title if it is not None else "Playlists"
 
     def menu_items(self):
         return [] if self.in_tabs else list(self.view.menu_items())

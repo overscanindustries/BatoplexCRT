@@ -26,6 +26,29 @@ def loc(y, m, d, h, mi=0):
     return int(datetime(y, m, d, h, mi, tzinfo=S.zone(NY)).timestamp())
 
 
+class TestGuideFocus(unittest.TestCase):
+    def test_left_to_long_programme_then_down_stays_visible(self):
+        from unittest.mock import Mock, patch
+        from batoplex import inputs, tokens
+        from batoplex.screens.guide import GuideScreen
+
+        now = 1800000000
+
+        def channel(cid, length):
+            tape = S.Tape(S.Airing(now + i * length, length, 0, None) for i in range(8))
+            return types.SimpleNamespace(id=cid), tape
+
+        app = Mock()
+        with patch("time.time", return_value=now):
+            app.settings.live_recent.return_value = []
+            guide = GuideScreen(app, focus="A")
+            app.settings = {"safe": tokens.SAFE}
+            guide.rows = lambda: [channel("A", 10800), channel("B", 1800)]
+            for action in (inputs.RIGHT, inputs.LEFT, inputs.DOWN):
+                guide.handle(action)
+            self.assertEqual(guide.focused()[2].start, now)
+
+
 class FakeProv:
     server_id = "srv"
 

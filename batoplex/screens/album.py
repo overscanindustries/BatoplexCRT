@@ -267,7 +267,10 @@ class AlbumScreen(Screen):
         if self.loading and not self.tracks:
             return
         if self.error and not self.tracks:
-            draw.state(s, lx, top, lw, self.error_text, "Press A to try again.")
+            draw.state(s, lx, top, lw, self.error_text, "Press A to try again")
+            return
+        if not self.tracks:
+            draw.state(s, lx, top, lw, getattr(self, "empty_text", "No tracks"))
             return
         rows = self.rows
         n = g["n"]

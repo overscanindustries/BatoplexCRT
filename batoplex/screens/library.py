@@ -33,12 +33,12 @@ def music_rows(scr, it):
 
     def start(shuffle):
         scr.run_bg(tracks, lambda ts: app.play_music(ts, 0, shuffle=shuffle, origin=scr),
-                   lambda e: app.toast("Can't load this music"))
+                   lambda e: app.toast("Can't load tracks"))
 
     def queue(fn):
         sess = app.music.session_id                 # the session the menu saw
         scr.run_bg(tracks, lambda ts: fn(ts) if scr in app.stack and app.music_accepts(ts, sess)
-                   else None, lambda e: app.toast("Can't load this music"))
+                   else None, lambda e: app.toast("Can't load tracks"))
     rows = [("Play", lambda: start(False)), ("Shuffle", lambda: start(True))]
     if app.music.active and not app.music.live:     # no Plex tracks in a radio queue
         rows += [("Play Next", lambda: queue(app.music.play_next)),
@@ -158,7 +158,7 @@ class LibraryScreen(_LibraryBase):
             v = GridView(self, pls, self._content_top(), chips=(),
                          head=lambda n: "%d Playlist%s" % (n, "" if n == 1 else "s"),
                          empty="No playlists", music=True, error="Can't load playlists",
-                         empty_line="Use Add to Playlist in a title's menu")
+                         empty_line="Use Add to Playlist in an album or track's menu")
         else:
             v = None
             self._load_fields()
@@ -175,7 +175,7 @@ class LibraryScreen(_LibraryBase):
                     v.meta = None                     # each kind has its own sorts
                     v.sort = {"key": "titleSort", "title": "Title", "dir": "asc"}
                     v.query()
-        self.app.open_menu([(t, lambda k=k: use(k)) for k, t in KINDS], title="SHOW",
+        self.app.open_menu([(t, lambda k=k: use(k)) for k, t in KINDS], title="View",
                            settings=False)
 
     def _shuffle_library(self):
@@ -185,8 +185,8 @@ class LibraryScreen(_LibraryBase):
         f = dict(v.filters) if v is not None else {}
         self.run_bg(lambda: app.sources.shuffle_tracks(lib, f),
                     lambda ts: app.play_music(ts, 0, shuffle=True, origin=self) if ts
-                    else app.toast("No tracks"),
-                    lambda e: app.toast("Can't load this music"))
+                    else app.toast("No tracks to shuffle"),
+                    lambda e: app.toast("Can't load tracks"))
 
     def _load_fields(self):
         if self.fields is not None or self.fields_busy:
@@ -245,7 +245,7 @@ class LibraryScreen(_LibraryBase):
 
     @property
     def menu_title(self):
-        return self.lib.title.upper()
+        return self.lib.title
 
     def menu_items(self):
         v = self.view
@@ -254,7 +254,7 @@ class LibraryScreen(_LibraryBase):
             rows = list(v.menu_items())
         from .actions import pin_rows                # The one pin menu
         return rows + pin_rows(self.app, (self.lib.server_id, self.lib.section_id),
-                               self.lib.title)
+                               self.lib.title, target="Library" if rows else None)
 
     def theme_ref(self):
         return None
@@ -460,7 +460,7 @@ class LibraryScreen(_LibraryBase):
         top = self._content_top()
         w = x1 - x0
         if self.fields is None and self.fields_failed:
-            draw.state(s, x0, top, w, "Can't load categories", "Press A to try again.")
+            draw.state(s, x0, top, w, "Can't load categories", "Press A to try again")
             return
         if self.fields is None:
             if self.late(True, "fields"):
@@ -491,7 +491,7 @@ class LibraryScreen(_LibraryBase):
             return
         self.late(False, "values")
         if not vals:
-            draw.text(s, "Nothing here", "label", C["text2"], vx + tokens.INSET, top + 8)
+            draw.text(s, "No matches", "label", C["text2"], vx + tokens.INSET, top + 8)
             return
         self.val_top = _window(self.vi, self.val_top, rows)
         vw = x1 - vx - (12 if len(vals) > rows else 0)
@@ -523,14 +523,14 @@ class GridScreen(_LibraryBase):
                 self.run_bg(lambda: app.sources.artist_tracks(artist),
                             lambda ts: app.play_music(ts, 0, shuffle=shuffle, origin=self)
                             if ts else None,
-                            lambda e: app.toast("Can't load this music"))
+                            lambda e: app.toast("Can't load tracks"))
             self.grid = GridView(self, albums, top, chips=("play", "shuffle"), music=True,
                                  actions={"play": (lambda: "Play", lambda: play(False)),
                                           "shuffle": (lambda: "Shuffle", lambda: play(True))})
             self.grid.cell_sub = lambda it: str(it.year) if it.year else ""   # not the artist again
         elif collection is not None:
             self.grid = GridView(self, lambda so, f, st, n: app.sources.collection_items(collection, st, n),
-                                 top, chips=(), head=lambda n: "%d item%s" % (n, "" if n == 1 else "s"),
+                                 top, chips=(), head=lambda n: "%d Item%s" % (n, "" if n == 1 else "s"),
                                  music=music)
         else:
             base = dict(filters or {})
@@ -546,7 +546,7 @@ class GridScreen(_LibraryBase):
 
     @property
     def menu_title(self):
-        return self.title.upper()
+        return self.title
 
     def menu_items(self):
         return self.grid.menu_items()
@@ -633,7 +633,7 @@ class PersonScreen(_LibraryBase):
         self.grid = GridView(self, self._fetch, top, chips=("sort",),
                              meta=lambda: {"sorts": [dict(x) for x in PERSON_SORTS],
                                            "filters": []},
-                             sort=dict(PERSON_SORTS[0]), error="Can't load these titles")
+                             sort=dict(PERSON_SORTS[0]), error="Can't load titles")
 
     def _fetch(self, sort, filters, start, size):
         """On a worker: the merged list (once), sorted, one page of it."""
@@ -709,11 +709,13 @@ class PersonScreen(_LibraryBase):
             draw.text(s, ini, "heading", C["text2"], x, y + d // 2 - 14, w=d, align="center")
         tx = x + d + 12
         draw.text(s, self.person.title, "heading", C["text"], tx, y + 2, w=w - d - 12)
-        sub = KIND_LABELS.get(self.person.extra.get("kind"), "Actor")
+        sub = KIND_LABELS.get(self.person.extra.get("kind"), "")
         n = self.grid.total
         if n:
-            sub += " • %d title%s" % (n, "" if n == 1 else "s")
-        draw.text(s, sub, "small", C["text2"], tx, y + 32, w=w - d - 12)
+            count = "%d title%s" % (n, "" if n == 1 else "s")
+            sub = "%s • %s" % (sub, count) if sub else count
+        if sub:
+            draw.text(s, sub, "small", C["text2"], tx, y + 32, w=w - d - 12)
 
 
 def tab_line(s, tabs, sel_i, focused, x0, x1, y, off=0):

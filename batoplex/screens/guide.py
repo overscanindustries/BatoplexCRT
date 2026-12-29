@@ -43,7 +43,7 @@ def geo(safe):
 
 class GuideScreen(Screen):
     name = "GUIDE"
-    menu_title = "CHANNELS"
+    menu_title = "Channels"
 
     def __init__(self, app, focus=None):
         super().__init__(app)
@@ -123,6 +123,10 @@ class GuideScreen(Screen):
                         self.win += HALF
                 elif start < self.win:
                     self.win = max(floor_half(now), floor_half(start))
+                # A long programme can end beyond the window after a move left.
+                # A vertical move must select a time that the guide still shows.
+                if self.ft >= self.win + g["span"]:
+                    self.ft = start
         elif a == inputs.OK:
             c, tape, air = self.focused()
             if air is None:
@@ -130,7 +134,7 @@ class GuideScreen(Screen):
             if air.start <= now < air.end:
                 self.app.tune(c.id)
             else:
-                self.app.toast("On at %s" % lineup.hhmm(air.start, self.lu._tz()))
+                self.app.toast("Starts at %s" % lineup.hhmm(air.start, self.lu._tz()))
         self._clamp(len(rows), g["n"])
 
     def _geo(self):
@@ -213,14 +217,17 @@ class GuideScreen(Screen):
         L0, W = g["left"], g["w"]
         if not rows:
             if self.lu.loaded and lineup.OFFLINE in self.lu.status.values():
-                draw.state(s, L0, g["title_y"], W, "Can't reach the server", "Retrying…")
+                draw.state(s, L0, g["title_y"], W, "Server offline", "Will retry automatically")
             elif self.lu.loaded and self.lu.rules.channels and \
                     all(c.off for c in self.lu.rules.channels):
                 draw.state(s, L0, g["title_y"], W, "All channels are off",
-                           "Turn one on in Manage Channels.")
+                           "Turn one on in Manage Channels")
+            elif self.lu.loaded and not self.lu.rules.channels:
+                draw.state(s, L0, g["title_y"], W, "No channels yet",
+                           "Open Options to add channels")
             elif self.lu.loaded:
-                draw.state(s, L0, g["title_y"], W, "No channels to show",
-                           "Their libraries have no items for this profile.")
+                draw.state(s, L0, g["title_y"], W, "No channels available",
+                           "Check channels in Manage Channels")
             elif self.late(True, "lineup"):
                 draw.state(s, L0, g["title_y"], W, "Loading…")
             self.hintbar(s, [("menu", "Options"), ("B", "Back")])
@@ -265,7 +272,8 @@ class GuideScreen(Screen):
             draw.triangle(s, C["text2"], L0 + 100, g["ruler_y"] + 6, up=True, size=12)
         if self.top + g["n"] < len(rows):
             draw.triangle(s, C["text2"], L0 + 120, g["ruler_y"] + 6, up=False, size=12)
-        self.hintbar(s, [("A", "Watch"), ("menu", "Options"), ("B", "Back")])
+        live = air is not None and air.start <= now < air.end
+        self.hintbar(s, ([("A", "Watch")] if live else []) + [("menu", "Options"), ("B", "Back")])
         self._log()
 
     def _log(self):
@@ -355,7 +363,7 @@ class PictureGuide(GuideScreen):
                 return None
             if air.start <= now < air.end:
                 return ("tune", c.id)
-            return ("toast", "On at %s" % lineup.hhmm(air.start, self.lu._tz()))
+            return ("toast", "Starts at %s" % lineup.hhmm(air.start, self.lu._tz()))
         if a in (inputs.UP, inputs.DOWN, inputs.LT, inputs.RT, inputs.LEFT, inputs.RIGHT):
             GuideScreen.handle(self, a)
         return None
@@ -412,4 +420,5 @@ class PictureGuide(GuideScreen):
             draw.triangle(s, C["text2"], L0 + 100, g["ruler_y"] + 6, up=True, size=12)
         if self.top + g["n"] < len(rows):
             draw.triangle(s, C["text2"], L0 + 120, g["ruler_y"] + 6, up=False, size=12)
-        draw.hints(s, [("A", "Watch"), ("B", "Back")], L0, g["foot"], W)
+        live = air is not None and air.start <= now < air.end
+        draw.hints(s, ([("A", "Watch")] if live else []) + [("B", "Back")], L0, g["foot"], W)

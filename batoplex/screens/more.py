@@ -1,33 +1,12 @@
-"""More: every library of every server, to pin, unpin and order.
-
-Opens from the last row of the side panel, with the focus on the first library. One group
-per server first: the server name, with "Shared" for a server the account does
-not own. A row is a library, with "Pinned" on the right when it is in the side panel. A server
-that does not answer shows one "Unavailable" row. Then, each a group with no heading and a gap
-between: "Watchlist" (A opens it, X pins it) for a profile with a Watchlist;
-Channels: "Set Up Channels" before setup, then "Channels" (A opens the guide, X pins it) and
-"Manage Channels"; "Add Radio Stations": the way in while no station exists.
-Menu: the pin menu. Same geometry and draw code as Settings (listlayout).
+"""More groups libraries by server. Other Sources lists the available special pins.
+Manage contains setup actions. A opens the selection. X changes its pin.
 """
-from .. import draw, inputs
-from ..config import LIVE_ENTRY, LIVE_PIN, WATCH_ENTRY, WATCH_PIN
+from types import SimpleNamespace
+
+from .. import draw, inputs, radio
+from ..config import (LIVE_ENTRY, LIVE_PIN, WATCH_ENTRY, WATCH_PIN, RADIO_ENTRY, RADIO_PIN,
+                      PLAYLIST_ENTRY, PLAYLIST_PIN)
 from . import Screen, listlayout
-
-
-class _LivePin:
-    """The Live TV pin where More expects a library (server_id, section_id, title)."""
-    server_id, section_id, title = LIVE_PIN, LIVE_ENTRY["section"], "Channels"
-
-
-LIVE_ITEM = _LivePin()
-
-
-class _WatchPin:
-    """The Watchlist pin where More expects a library."""
-    server_id, section_id, title = WATCH_PIN, WATCH_ENTRY["section"], "Watchlist"
-
-
-WATCH_ITEM = _WatchPin()
 
 
 class MoreScreen(Screen):
@@ -60,7 +39,7 @@ class MoreScreen(Screen):
             if not name and sid == src.home_id:
                 name = self.app.secrets.get("server_name") or ""
             name = name or "Server"
-            owned = sid == src.home_id or bool(getattr(p, "owned", True))
+            owned = bool(getattr(p, "owned", True))
             out.append((sid, name, owned, p))
         known = set(src.order) | {getattr(p, "server_id", None) for p in src.providers.values()}
         for sid, srv in sorted((self.app.secrets.v.get("servers") or {}).items(),
@@ -103,9 +82,7 @@ class MoreScreen(Screen):
                 scr.sources_changed()
 
     def rows(self):
-        """(kind, key, label, value); kind: head | lib | info | gap | watchpin | livepin | live |
-        add. The servers and their libraries first, then Watchlist, Channels
-        and Radio, each a group with no heading, a gap between groups."""
+        """Server groups come first. Other Sources lists available pins. Manage holds setup actions."""
         pins = {(e["server"], e["section"]) for e in self._entries()}
         local = self.app.sources.local_images
         out = []
@@ -125,18 +102,27 @@ class MoreScreen(Screen):
         if local:                               # no server: no network request
             return out
         groups = []
+        sources = []
         if getattr(self.app, "watch_visible", bool)():
             on = (WATCH_PIN, WATCH_ENTRY["section"]) in pins
-            groups.append([("watchpin", "watchlist", "Watchlist", "Pinned" if on else "")])
+            sources.append(("watchpin", "watchlist", "Watchlist", "Pinned" if on else ""))
         lu = getattr(self.app, "lineup", None)
         n = lu.count() if lu is not None else 0     # Channels, opt-in
         if n:
             on = (LIVE_PIN, LIVE_ENTRY["section"]) in pins
-            groups.append([("livepin", "livetv", "Channels", "Pinned" if on else ""),
-                           ("live", "channels", "Manage Channels", str(n))])
-        else:
-            groups.append([("live", "livetv_setup", "Set Up Channels", "")])
-        groups.append([("add", "add_stations", "Add Radio Stations", "")])
+            sources.append(("livepin", "livetv", "Channels", "Pinned" if on else ""))
+        if self.app.sources.has_playlists():
+            on = (PLAYLIST_PIN, PLAYLIST_ENTRY["section"]) in pins
+            sources.append(("playlistpin", "playlists", "Playlists", "Pinned" if on else ""))
+        if radio.stations():
+            on = (RADIO_PIN, RADIO_ENTRY["section"]) in pins
+            sources.append(("radiopin", "radio", "Radio", "Pinned" if on else ""))
+        if sources:
+            groups.append([("head", "other_sources", "Other Sources", "")] + sources)
+        groups.append([("head", "manage", "Channels & Radio", ""),
+                       ("live", "channels" if n else "livetv_setup",
+                        "Manage Channels" if n else "Set Up Channels", ""),
+                       ("add", "add_stations", "Add Radio Stations", "")])
         for g in groups:
             out += ([("gap", ("gap", len(out)), "", "")] if out else []) + g
         return out
@@ -146,17 +132,13 @@ class MoreScreen(Screen):
         return r[1] if r is not None and r[0] == "lib" else None
 
     def _pin_target(self):
-        """The focused row's pin as an object with server_id, section_id and title (a library,
-        or the Live TV pin), or None."""
+        """Return the library or the equivalent pin fields for another source."""
         r = self._focused_row()
-        if r is None:
-            return None
-        if r[0] == "lib":
-            return r[1]
-        if r[0] == "livepin":
-            return LIVE_ITEM
-        if r[0] == "watchpin":
-            return WATCH_ITEM
+        if r is not None:
+            if r[0] == "lib":
+                return r[1]
+            if r[0] in ("livepin", "watchpin", "radiopin", "playlistpin"):
+                return SimpleNamespace(server_id=r[1], section_id=0, title=r[2])
         return None
 
     def _focused_row(self):
@@ -165,7 +147,8 @@ class MoreScreen(Screen):
             return None
         if not self.moved:              # Open on the first library, else an action
             first = next((r for r in its if r[0] == "lib"), None) or \
-                next((r for r in its if r[0] in ("watchpin", "livepin", "live", "add")), None)
+                next((r for r in its if r[0] in ("watchpin", "livepin", "radiopin",
+                                                 "playlistpin", "live", "add")), None)
             if first is not None:
                 self.focus_key = self._key(first)
         if self.focus_key is not None:               # rows above may have changed
@@ -224,6 +207,12 @@ class MoreScreen(Screen):
             elif r is not None and r[0] == "watchpin":
                 from .watchlist import WatchlistScreen
                 self.app.push(WatchlistScreen(self.app))    # not a root: B comes back here
+            elif r is not None and r[0] == "radiopin":
+                from .radio import RadioScreen
+                self.app.push(RadioScreen(self.app))
+            elif r is not None and r[0] == "playlistpin":
+                from .playlists import PlaylistsScreen
+                self.app.push(PlaylistsScreen(self.app))
             elif r is not None and r[0] == "live":
                 lu = getattr(self.app, "lineup", None)
                 if lu is not None and lu.count():
@@ -247,8 +236,22 @@ class MoreScreen(Screen):
     def draw(self, s):
         draw.background(s, self)
         self.topbar(s, "More")
-        self._focused()                              # resolves the focus by key (a side effect)
+        r = self._focused_row()                      # resolves the focus by key
         rows = self.rows()
         listlayout.draw_list(self, s, rows, self.focus,
                              enabled=lambda r: r[0] in ("lib", "add", "live", "livepin",
-                                                        "watchpin"))
+                                                        "watchpin", "radiopin", "playlistpin"))
+        lib = self._pin_target()
+        if lib is not None and not getattr(self.app.sources, "local_images", False):
+            pins = {(e["server"], e["section"]) for e in self._entries()}
+            pinned = (lib.server_id, lib.section_id) in pins
+            if self.is_pad:
+                hints = [("A", "Open"), ("X", "Unpin" if pinned else "Pin"),
+                         ("menu", "Options"), ("B", "Back")]
+            else:
+                hints = [("A", "Open"), ("menu", "Pin / Move"), ("B", "Back")]
+        elif r is not None and r[0] in ("live", "add", "lib"):
+            hints = [("A", "Open"), ("B", "Back")]
+        else:
+            hints = [("B", "Back")]
+        self.hintbar(s, hints)

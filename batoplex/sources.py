@@ -121,7 +121,7 @@ class Sources:
     def pinned(self, settings):
         """Pinned libraries as library Items, in panel order. It never makes a request: it runs
         on the UI thread and uses only sections already loaded. The first call for a profile,
-        once the home server's sections are loaded, pins its video libraries in today's order.
+        once the primary server has loaded its sections, selects up to three libraries.
         A pin whose server is not connected or not loaded yet stays, marked
         unavailable (extra["down"])."""
         from .model import Item
@@ -135,12 +135,25 @@ class Sources:
         entries = [e for e in every if e.get("server") not in SPECIAL_PINS]
         if not settings.seeded():
             libs = self._cached_libs(home)
-            if not libs:
+            if libs is None:
                 return []                             # seed later, when the sections are in
-            # the Live TV and Watchlist pins stay, after the libraries
+            # Existing special pins keep their order after the first library set.
             special = [e for e in every if e.get("server") in SPECIAL_PINS]
+            eligible = [l for l in libs if self.section_type(l) in ("movie", "show", "artist")]
+            order = {"movie": 0, "show": 1, "artist": 2}
+            eligible.sort(key=lambda l: (order[self.section_type(l)], l.title.casefold()))
+            if len(eligible) > 3:
+                chosen = []
+                for kind, exact in (("movie", "movies"), ("show", "tv shows"),
+                                    ("artist", "music")):
+                    options = [l for l in eligible if self.section_type(l) == kind]
+                    if options:
+                        chosen.append(next((l for l in options if l.title.strip().casefold()
+                                            == exact), options[0]))
+                eligible = chosen
             settings.set_pins([{"server": l.server_id, "section": l.section_id, "title": l.title}
-                               for l in libs] + special)
+                               for l in eligible] + special)
+            settings.mark_seeded()  # A loaded, empty library list is also a complete result.
             try:
                 settings.save()
             except OSError:

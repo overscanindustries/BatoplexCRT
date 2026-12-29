@@ -39,7 +39,7 @@ def play_entries(app, pl, items, index=0, shuffle=False, resume=True, origin=Non
     start = items[index] if 0 <= index < len(items) else None
     items = [x for x in items if app.sources.strict(x.server_id) is not None]
     if not items:
-        app.toast("Can't play %s" % pl.title)
+        app.toast("Server offline • Can't play %s" % pl.title)
         return
     index = next((k for k, x in enumerate(items) if x is start), 0)
     if pl.extra.get("kind") == "video":
@@ -52,16 +52,24 @@ def play_entries(app, pl, items, index=0, shuffle=False, resume=True, origin=Non
 def playlist_rows(scr, pl):
     """Start on a playlist in a grid: Play, Shuffle (a smart playlist has no more)."""
     app, src = scr.app, scr.app.sources
+    gen = app.src_gen
+
+    def current():
+        return gen == app.src_gen and src is app.sources and scr in app.stack
 
     def start(shuffle):
         def done(items):
+            if not current():
+                return
             if not items:
                 app.toast("This playlist is empty")
                 return
             play_entries(app, pl, items, 0, shuffle, origin=scr)
 
         def fail(e):
-            if isinstance(e, AuthError):
+            if not current():
+                return
+            if isinstance(e, AuthError) and pl.server_id == getattr(src, "home_id", None):
                 app.auth_lost()
             else:
                 app.toast("Can't load this playlist")
@@ -73,32 +81,37 @@ def playlist_rows(scr, pl):
     return rows
 
 
-def _write_bg(app, pl, fn, done=None, fail=None):
+def _write_bg(app, pl, fn, done, fail, fail_msg="Couldn't update playlist"):
     """A playlist write on a worker. A home server that refuses the token goes
-    to the sign-in path; any other failure: "Can't change this playlist"."""
-    gen = app.src_gen
+    to the sign-in path; any other failure shows fail_msg."""
+    src, gen = app.sources, app.src_gen
 
-    def ok(r):
-        if gen == app.src_gen:
-            (done or (lambda: None))()
+    def current():
+        return gen == app.src_gen and src is app.sources
+
+    def ok():
+        if current():
+            done()
 
     def bad(e):
-        if gen != app.src_gen:
+        if not current():
             return
         L.info("playlist write failed: %s", e)
         if isinstance(e, AuthError) and pl.server_id == getattr(app.sources, "home_id", None):
             app.auth_lost()
             return
-        app.toast("Can't change this playlist")
-        (fail or (lambda: None))()
+        app.toast(fail_msg)
+        fail()
 
     def work():
+        if not current():
+            return
         try:
-            fn()
+            fn(src)
         except Exception as e:
             app.post(lambda e=e: bad(e))
             return
-        app.post(lambda: ok(None))
+        app.post(ok)
     threading.Thread(target=work, daemon=True).start()
 
 
@@ -117,9 +130,9 @@ def rename_playlist(app, pl, on_name=None):
         def undo():
             pl.title = old
             app.playlist_changed(pl)
-        _write_bg(app, pl, lambda: app.sources.playlist_rename(pl, name),
-                  lambda: app.playlist_changed(pl), undo)
-    app.push(NameScreen(app, old, "Save", save))
+        _write_bg(app, pl, lambda src: src.playlist_rename(pl, name),
+                  lambda: app.playlist_changed(pl), undo, fail_msg="Couldn't rename playlist")
+    app.push(NameScreen(app, old, "Save", save, title="Rename Playlist"))
 
 
 def delete_playlist(app, pl, close=None):
@@ -130,14 +143,17 @@ def delete_playlist(app, pl, close=None):
     def yes():
         if close:
             close()
-        _write_bg(app, pl, lambda: app.sources.playlist_delete(pl),
-                  lambda: app.playlist_changed(pl), lambda: app.playlist_changed(pl))
-    app.overlay(ConfirmDialog(app, app.top, "Delete \u201c%s\u201d?" % pl.title, "Delete", yes))
+        _write_bg(app, pl, lambda src: src.playlist_delete(pl),
+                  lambda: app.playlist_changed(pl), lambda: app.playlist_changed(pl),
+                  fail_msg="Couldn't delete playlist")
+    app.overlay(ConfirmDialog(app, app.top, "Delete playlist \u201c%s\u201d from Plex?" % pl.title,
+                              "Delete", yes))
 
 
 class PlaylistScreen(AlbumScreen):
     name = "PLAYLIST"
     error_text = "Can't load this playlist"
+    empty_text = "This playlist is empty"
 
     def __init__(self, app, pl):
         self.pl = pl
@@ -169,13 +185,15 @@ class PlaylistScreen(AlbumScreen):
             return
         self.loading, self.error, self.dirty, self.complete = True, None, True, False
         self.lgen += 1
+        self.source_gen = self.app.src_gen
         self._page(self.lgen, 0, [])
 
     def _page(self, gen, start, have):
         src, app = self.app.sources, self.app
 
         def stale():
-            return self not in app.stack or gen != self.lgen
+            return (self not in app.stack or gen != self.lgen or
+                    src is not app.sources or self.source_gen != app.src_gen)
 
         def done(r):
             if stale():
@@ -199,10 +217,14 @@ class PlaylistScreen(AlbumScreen):
                 return
             self.loading = False
             if isinstance(e, AuthError):
-                app.auth_lost()
+                if self.pl.server_id == getattr(src, "home_id", None):
+                    app.auth_lost()
+                    return
+                self.error = self.error_text
+                self.dirty = True
                 return
             if self.tracks and start:
-                app.toast("Can't load all of this playlist")
+                app.toast("Only part of this playlist loaded")
                 self.tracks, self.complete = have, True
             else:
                 self.error = str(e)
@@ -279,7 +301,7 @@ class PlaylistScreen(AlbumScreen):
         if not self.buttons_ready():
             return
         if not self.available(self.tracks[i]) and not shuffle:
-            self.app.toast("Can't play %s" % self.tracks[i].title)
+            self.app.toast("Server offline • Can't play %s" % self.tracks[i].title)
             return
         play_entries(self.app, self.pl, self.tracks, i, shuffle, resume, origin=self)
 
@@ -332,7 +354,8 @@ class PlaylistScreen(AlbumScreen):
     def _write(self, fn, ok=None, undo=None):
         """Each write changes the screen first; writes run one at a time. A failure: the
         toast, the rest dropped, and the list loads again."""
-        self.writes.append((fn, ok, undo))
+        src, gen = self.app.sources, self.app.src_gen
+        self.writes.append((src, gen, fn, ok, undo))
         if not self.writing:
             self._next_write()
 
@@ -341,8 +364,12 @@ class PlaylistScreen(AlbumScreen):
             self.writing = False
             return
         self.writing = True
-        fn, ok, undo = self.writes.pop(0)
+        src, gen, fn, ok, undo = self.writes.pop(0)
         app = self.app
+
+        if gen != app.src_gen or src is not app.sources:
+            self.writes, self.writing = [], False
+            return
 
         def done():
             if ok:
@@ -367,7 +394,7 @@ class PlaylistScreen(AlbumScreen):
             self.zone = "buttons"
         self._clamp()
         self.dirty = True
-        self._write(lambda: self.app.sources.playlist_remove(self.pl, t),
+        self._write(lambda src: src.playlist_remove(self.pl, t),
                     "Removed from %s" % self.pl.title)
 
     def _renamed(self, name):
@@ -412,11 +439,12 @@ class PlaylistScreen(AlbumScreen):
             self.app.vqueue[:] = self.tracks
             return
         after = self.tracks[i - 1] if i > 0 else None
-        self._write(lambda: self.app.sources.playlist_move(self.pl, t, after))
+        self._write(lambda src: src.playlist_move(self.pl, t, after))
 
     def _queue_clear(self):
         self.app.vqueue.clear()
         self.app.queue_changed()
+        self.app.toast("Play Queue cleared")
         self.app.pop()
 
     # ------------------------------------------------------------ input
@@ -453,7 +481,8 @@ class PlaylistScreen(AlbumScreen):
         super().draw(s)
         if self.moving is not None:              # move has a hint bar
             g = self.geo()
-            draw.hints(s, [("A", "Place"), ("B", "Cancel")], g["lx"], g["y1"] - 24, g["lw"])
+            draw.hints(s, [("updown", "Move"), ("A", "Place"), ("B", "Cancel")],
+                       g["lx"], g["y1"] - 24, g["lw"])
 
     def _num_w(self):
         return max(20, draw.width(str(max(1, len(self.tracks))), "small"))

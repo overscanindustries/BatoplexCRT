@@ -92,9 +92,9 @@ def _read():
         return "", "\n"
     except OSError as e:
         L.info("radio.m3u not read: %s", e)
-        raise Refused("Can't change radio.m3u")
+        raise Refused("Can't save stations")
     if len(data) > MAX_BYTES:
-        raise Refused("Can't change radio.m3u")
+        raise Refused("Can't save stations")
     text = data.decode("utf-8", "surrogateescape")
     first = text.splitlines(True)[:1]
     return text, "\r\n" if first and first[0].endswith("\r\n") else "\n"
@@ -108,7 +108,7 @@ def _write(text):
                             prefix=".radio-")
     except OSError as e:
         L.info("radio.m3u not written: %s", e)
-        raise Refused("Can't save station")
+        raise Refused("Can't save stations")
 
 
 def _matches(entry, urls, uuid):
@@ -137,14 +137,14 @@ def add(name, url, uuid=""):
     if any(_matches(e, {url}, uuid) for e in found):
         return False
     if len(found) >= MAX_STATIONS:
-        raise Refused("Radio is full")
+        raise Refused("Station limit reached")
     uuid = re.sub(r"[^0-9A-Za-z-]", "", uuid or "")[:64]
     lines = (["#RADIOBROWSER:" + uuid] if uuid else []) + \
         ["#EXTINF:-1," + clean_name(name, url), url]
     head = text if not text or text.endswith(("\n", "\r")) else text + nl
     new = (head or "#EXTM3U" + nl) + nl.join(lines) + nl
     if len(new.encode("utf-8", "surrogateescape")) > MAX_BYTES:
-        raise Refused("Radio is full")
+        raise Refused("Station limit reached")
     _write(new)
     return True
 

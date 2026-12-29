@@ -91,7 +91,10 @@ class StationsScreen(Screen):
                 gone = radio.remove([x["url"], x.get("alt")], x.get("uuid", ""))
                 self.app.music.drop_stations(set(gone))
             else:
+                first = not radio.stations()
                 radio.add(it.title, x["url"], x.get("uuid", ""))
+                if first and self.app.settings.seed_radio():
+                    self.app.settings.save()
         except radio.Refused as e:
             self.app.toast(str(e))
         self._read_file()
@@ -223,7 +226,8 @@ class StationsScreen(Screen):
         return (g["x0"], g["list_y"] + (i - self.top) * PITCH, g["x1"] - g["x0"] - 12, ROW_H)
 
     def _scroll(self, g):
-        view = max(1, (g["y1"] - g["list_y"] + PITCH - ROW_H) // PITCH)
+        y1 = g["y1"] - (32 if self.zone == "list" else 0)
+        view = max(1, (y1 - g["list_y"] + PITCH - ROW_H) // PITCH)
         if self.focus < self.top:
             self.top = self.focus
         elif self.focus >= self.top + view:
@@ -245,13 +249,21 @@ class StationsScreen(Screen):
             self._draw_rows(s, g)
         else:
             self._draw_state(s, g)
+        if self.zone == "list" and self.rows:
+            it = self.item
+            hints = [("A", "Remove" if (it and self.added(it)) else "Add")]
+            if self.is_pad:
+                hints.append(("X", "Stop" if (it and self.playing(it)) else "Preview"))
+            hints += [("menu", "Options"), ("B", "Back")]
+            self.hintbar(s, hints)
 
     def _draw_rows(self, s, g):
         """Two-line rows (56 on a 60 pitch); line 2 in small text2, as given;
         "Added" / "Playing" right in small text2."""
         rows = self.rows
         view = self._scroll(g)
-        x0, full, y0, y1 = g["x0"], g["x1"] - g["x0"], g["list_y"], g["y1"]
+        x0, full, y0 = g["x0"], g["x1"] - g["x0"], g["list_y"]
+        y1 = g["y1"] - (32 if self.zone == "list" else 0)
         foc_i = self.focus if self.zone == "list" else -1
         clip = s.get_clip()
         s.set_clip((0, y0, 641, y1 - y0))
@@ -260,7 +272,9 @@ class StationsScreen(Screen):
             x, y, w, h = self.row_rect(i, g)
             if y + h > y1:                               # a cut row shows no cut text
                 continue
-            mark = "Added" if self.added(it) else ("Playing" if self.playing(it) else "")
+            added, playing = self.added(it), self.playing(it)
+            mark = "Playing • Added" if (added and playing) else (
+                "Added" if added else ("Playing" if playing else ""))
             draw.row_two(s, (x, y, w), it.title, it.extra.get("line2") or "",
                          right=mark or None, focused=i == foc_i)
         s.set_clip(clip)
@@ -271,14 +285,15 @@ class StationsScreen(Screen):
         st = self.session.state
         x0, y, w = g["x0"], g["list_y"], g["x1"] - g["x0"]
         if st == "error":
-            head, line = "Can't load stations", "Can't reach the station directory"
+            head, line = "Can't load stations", "Check your connection and try again"
         elif self.session.due is not None or st == "idle":
             return                         # typing: the old state would flash
         elif st == "searching":
             if self.session.elapsed() < LOADING_AFTER_S:
                 return
-            head, line = "Loading…", ""
+            head, line = "Searching…" if self._query() else "Loading…", ""
         else:
             q = self._query()
-            head, line = "No results", ('Nothing found for "%s"' % q) if q else ""
+            head = "No results" if q else "No stations available"
+            line = ('Nothing found for "%s"' % q) if q else ""
         draw.state(s, x0, y, w, head, line or None)

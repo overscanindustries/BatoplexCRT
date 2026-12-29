@@ -150,7 +150,7 @@ class TestManage(Base):
         with open(channels.path(), "w") as f:
             f.write(raw + " ")
         scr.set_name("aaaaaa", "NEWS")
-        self.assertEqual(self.app.toasts, ["channels.json changed"])
+        self.assertEqual(self.app.toasts, ["Channel list changed — try again"])
         self.assertEqual(doc()[0]["name"], "A")
         scr.set_name("aaaaaa", "NEWS")            # the screen read the file again
         self.assertEqual(doc()[0]["name"], "NEWS")
@@ -182,7 +182,7 @@ class TestManage(Base):
         scr.set_off("bbbbbb", False)
         self.assertNotIn("off", doc()[1])
         self.assertEqual(chsetup.status_text(channels.load().channels[1], {"bbbbbb": "missing"}),
-                         "Source not found")
+                         "No longer on server")
 
 
 class TestSchedule(Base):
@@ -339,6 +339,14 @@ class TestDiscard(Base):
         self.app.top.handle(inputs.LEFT)
         self.app.top.handle(inputs.OK)                # Discard
         self.assertEqual((scr.state, self.app.top), ("intro", scr))
+
+
+class TestCountText(unittest.TestCase):
+    def test_playlist_hours_not_duplicated(self):
+        self.assertEqual(chsetup.count_text({"count": 4, "what": "hours", "minutes": 240}), "4 hours")
+        self.assertEqual(chsetup.count_text({"count": 1, "what": "hours", "minutes": 60}), "1 hour")
+        self.assertEqual(chsetup.count_text({"count": 12, "what": "movies", "minutes": 1440}),
+                         "12 movies • 24h")
 
 
 if __name__ == "__main__":

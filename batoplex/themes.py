@@ -246,9 +246,9 @@ SLOT_PATTERNS = ("movie20", "cartoons", "horror", "anime", "actionanim", "late",
 FORMAT_THEMES = ("cartoons", "kidsfam", "kids", "actionanim", "anime", "classicanime",
                  "adultanim", "docs", "reality", "standup")
 MOVIE_NAMES = {"cartoons": "Cartoon Movies", "docs": "Documentaries", "standup": "Stand-Up",
-               "late": "Late Movies", "western": "Western Movies",
-               "actionanim": "Animated Action", "classicanime": "Classic Anime",
-               "adultanim": "Adult Animation"}   # 16 characters at most (NAME_MAX)
+               "late": "Late Night", "western": "Western Movies",
+               "actionanim": "Action Animation", "classicanime": "Classic Anime",
+               "adultanim": "Adult Animation", "reality": "Reality"}   # 16 characters at most (NAME_MAX)
 # cable-guide order: "@movies" holds the channels that play only movies
 ORDER = ("comedy", "sitcoms", "drama", "action", "scifi", "crime", "horror", "western",
          "@movies", "family", "classic", "mov80", "mov90", "tv70", "tv80", "tv90", "tv00",

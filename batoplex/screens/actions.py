@@ -81,12 +81,13 @@ def item_rows(scr, it, watch=True):
 # rows (Now Playing, Play Queue, Settings) come after these, from app.open_menu.
 ORDER = (
     ("play", ("Play", "Shuffle", "Play from Start", "Play Trailer")),
-    ("mark", ("Mark as Played", "Mark as Unplayed", "Mark Season as Played")),
+    ("mark", ("Mark as Played", "Mark as Unplayed", "Mark Season as Played",
+              "Mark Season as Unplayed")),
     ("watch", ("Add to Watchlist", "Remove from Watchlist")),
     ("queue", ("Play Next", "Add to Queue")),
     ("playlist", ("Add to Playlist",)),
-    ("goto", ("Go to Show", "Go to Album", "Go to Artist", "Show Details", "Guide")),
-    ("details", ("Details",)),
+    ("goto", ("Go to Show", "Go to Album", "Go to Artist", "Show Details", "Open Guide", "Guide")),
+    ("details", ("Episode Details", "Details")),
 )
 _RANK = {label: i for i, (_g, labels) in enumerate(ORDER) for label in labels}
 OWN = len(ORDER)
@@ -108,13 +109,16 @@ def _pin_state(app):
     """Returns (entries, hidden). A special pin whose row does not show now (no channel,
     no Watchlist for this profile) is taken out and keeps its index (it is hidden, not
     unpinned), so Move Up / Move Down step over the pins the user sees."""
-    from ..config import LIVE_PIN, WATCH_PIN
+    from .. import radio
+    from ..config import LIVE_PIN, WATCH_PIN, RADIO_PIN, PLAYLIST_PIN
     st = app.settings
     entries = list(st.pin_entries())
     lu = getattr(app, "lineup", None)
     vis = getattr(lu, "visible", None) or getattr(lu, "count", None)
     shown = {LIVE_PIN: vis is not None and bool(vis()),
-             WATCH_PIN: bool(getattr(app, "watch_visible", bool)())}
+             WATCH_PIN: bool(getattr(app, "watch_visible", bool)()),
+             RADIO_PIN: bool(radio.stations()),
+             PLAYLIST_PIN: bool(app.sources.has_playlists())}
     hidden = []
     for k in range(len(entries) - 1, -1, -1):
         pin = entries[k].get("server")
@@ -139,11 +143,12 @@ def _save_pins(app, entries, hidden, after=None):
 
 
 def _entry(key, title):
-    from ..config import LIVE_ENTRY, LIVE_PIN, WATCH_ENTRY, WATCH_PIN
-    if key[0] == LIVE_PIN:
-        return dict(LIVE_ENTRY)
-    if key[0] == WATCH_PIN:
-        return dict(WATCH_ENTRY)
+    from ..config import (LIVE_ENTRY, LIVE_PIN, WATCH_ENTRY, WATCH_PIN,
+                          RADIO_ENTRY, RADIO_PIN, PLAYLIST_ENTRY, PLAYLIST_PIN)
+    specials = {LIVE_PIN: LIVE_ENTRY, WATCH_PIN: WATCH_ENTRY,
+                RADIO_PIN: RADIO_ENTRY, PLAYLIST_PIN: PLAYLIST_ENTRY}
+    if key[0] in specials:
+        return dict(specials[key[0]])
     return {"server": key[0], "section": key[1], "title": title}
 
 
@@ -166,18 +171,20 @@ def toggle_pin(app, key, title, after=None):
     _save_pins(app, entries, hidden, after)
 
 
-def pin_rows(app, key, title, after=None):
+def pin_rows(app, key, title, after=None, target=None):
     """The one pin menu (side panel, More, a library): Pin or Unpin, Move Up, Move Down.
+    target: optional noun (e.g. "Library") appended when shown inside a media item's menu.
     [] with no server."""
     if getattr(app.sources, "local_images", False):
         return []
+    sfx = (" " + target) if target else ""
     entries, hidden = _pin_state(app)
     key = tuple(key)
     i = next((k for k, e in enumerate(entries) if (e["server"], e["section"]) == key), None)
     if i is None and any((e["server"], e["section"]) == key for _k, e in hidden):
-        return [("Unpin", lambda: toggle_pin(app, key, title, after))]   # no moves
+        return [("Unpin" + sfx, lambda: toggle_pin(app, key, title, after))]   # no moves
     if i is None:
-        return [("Pin", lambda: toggle_pin(app, key, title, after))]
+        return [("Pin" + sfx, lambda: toggle_pin(app, key, title, after))]
 
     def move(d):
         new, hid = _pin_state(app)
@@ -186,11 +193,11 @@ def pin_rows(app, key, title, after=None):
             return
         new[j], new[j + d] = new[j + d], new[j]
         _save_pins(app, new, hid, after)
-    rows = [("Unpin", lambda: toggle_pin(app, key, title, after))]
+    rows = [("Unpin" + sfx, lambda: toggle_pin(app, key, title, after))]
     if i > 0:
-        rows.append(("Move Up", lambda: move(-1)))
+        rows.append(("Move%s Up" % sfx, lambda: move(-1)))
     if i < len(entries) - 1:
-        rows.append(("Move Down", lambda: move(1)))
+        rows.append(("Move%s Down" % sfx, lambda: move(1)))
     return rows
 
 
@@ -212,7 +219,8 @@ def queue_video(app, items, first=False):
         return
     sid = q[0].server_id if q else items[0].server_id
     if any(i.server_id != sid for i in items):
-        app.toast("This queue plays from %s" % (app.sources.server_name(sid) or "another server"))
+        app.toast("Can't mix servers — queue uses %s" %
+                  (app.sources.server_name(sid) or "another server"))
         return
     new = [queue_entry(i) for i in items]
     if first:
@@ -220,7 +228,7 @@ def queue_video(app, items, first=False):
     else:
         q.extend(new)
     n = len(q)
-    app.toast("Added to Queue • %d item%s" % (n, "" if n == 1 else "s"))
+    app.toast(("Playing next" if first else "Added to Queue") + " • %d in queue" % n)
     app.queue_changed()
 
 
@@ -252,7 +260,7 @@ def add_to_playlist(scr, it):
         pls = sorted((p for p in pls if not p.extra.get("smart")), key=lambda p: p.title.lower())
         rows = [("New Playlist", lambda: new_playlist(app, it, kind, pls))]
         rows += [(p.title, lambda p=p: write(app, it, p)) for p in pls]
-        app.open_menu(rows, title="ADD TO PLAYLIST", settings=False)
+        app.open_menu(rows, title="Add to Playlist", settings=False)
 
     def fail(e):
         if gen != app.src_gen:
@@ -268,23 +276,33 @@ def new_playlist(app, it, kind, pls):
     from .name import NameScreen, suggest
 
     def create(name):
-        run(app, lambda: app.sources.playlist_create(name, kind, [it], it.server_id),
-            "Added to %s" % name, sid=it.server_id)
-    app.push(NameScreen(app, suggest(it, [p.title for p in pls]), "Create", create))
+        src = app.sources
+        run(app, lambda: src.playlist_create(name, kind, [it], it.server_id),
+            "Added to %s" % name, sid=it.server_id, fail_msg="Couldn't create playlist")
+    app.push(NameScreen(app, suggest(it, [p.title for p in pls]), "Create", create,
+                        title="New Playlist"))
 
 
 def write(app, it, pl):
-    run(app, lambda: app.sources.playlist_add(pl, [it]), "Added to %s" % pl.title, pl)
+    src = app.sources
+    run(app, lambda: src.playlist_add(pl, [it]), "Added to %s" % pl.title, pl,
+        fail_msg="Couldn't add to playlist")
 
 
-def run(app, fn, ok_msg, pl=None, sid=None):
+def run(app, fn, ok_msg, pl=None, sid=None, fail_msg="Couldn't update playlist"):
     """A playlist write on a worker: a private toast, and the playlist views load again. A
     home server that refuses the token goes to the sign-in path."""
     sid = pl.server_id if pl is not None else sid
     import threading
     gen = app.src_gen
+    src = app.sources
+
+    def current():
+        return gen == app.src_gen and src is app.sources
 
     def work():
+        if not current():
+            return
         try:
             r = fn()
         except Exception as e:
@@ -293,19 +311,19 @@ def run(app, fn, ok_msg, pl=None, sid=None):
         app.post(lambda: done(r))
 
     def done(r):
-        if gen != app.src_gen:
+        if not current():
             return
         app.toast(ok_msg, private=True)
         app.playlist_changed(pl if pl is not None else r)
 
     def fail(e):
-        if gen != app.src_gen:
+        if not current():
             return
         L.info("playlist write failed: %s", e)
         if isinstance(e, AuthError) and sid == getattr(app.sources, "home_id", None):
             app.auth_lost()
             return
-        app.toast("Can't change this playlist")
+        app.toast(fail_msg)
     threading.Thread(target=work, daemon=True).start()
 
 
@@ -321,6 +339,6 @@ def music_accepts(app, items, session=None):
     if any(i.server_id not in servers for i in items):
         sid = next(iter(servers), None)
         name = app.sources.server_name(sid) if app.sources is not None else ""
-        app.toast("This queue plays from %s" % (name or "another server"))
+        app.toast("Can't mix servers — queue uses %s" % (name or "another server"))
         return False
     return True

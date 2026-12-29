@@ -35,7 +35,7 @@ class RadioScreen(Screen):
 
     @property
     def menu_title(self):
-        return self.station.title if self.station else "RADIO"
+        return self.station.title if self.station else "Radio"
 
     def menu_items(self):
         st = self.station

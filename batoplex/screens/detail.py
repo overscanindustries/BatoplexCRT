@@ -429,7 +429,7 @@ class DetailScreen(Screen):
                 return ""
             return "%d episode%s" % (n, "" if n == 1 else "s") + (
                 " • %d unplayed" % left if 0 < left < n else "")
-        return "Direct Play" + (" • " + it.media_note if it.media_note else "")
+        return it.media_note or ""
 
 
 PROGRESS_SLOT = 16               # 12 px gap + the 4 px progress line under the buttons

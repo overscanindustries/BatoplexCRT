@@ -132,6 +132,9 @@ class TestStations(Base):
         self.assertFalse(self.s.added(it))
         self.press(inputs.OK)
         self.assertTrue(self.s.added(it))
+        saved = config.Settings(self.app.settings.path)
+        self.assertIn(("radio", 0), saved.pin_list())
+        self.assertNotIn(("radio", 0), saved.pin_list("other"))
         with open(radio.path()) as f:
             self.assertEqual(f.read(), "#EXTM3U\n#RADIOBROWSER:u-1\n#EXTINF:-1,Test Jazz One\n"
                                        "https://one.example/live\n")
@@ -155,7 +158,7 @@ class TestStations(Base):
             f.write("".join("https://h%d.example/\n" % i for i in range(radio.MAX_STATIONS)))
         self.frames()
         self.press(inputs.DOWN, inputs.DOWN, inputs.DOWN, inputs.OK)
-        self.assertEqual(self.app.toasts, ["Radio is full"])
+        self.assertEqual(self.app.toasts, ["Station limit reached"])
         self.assertFalse(self.s.added(self.s.item))
 
     def test_stale_reply_dropped_then_search(self):

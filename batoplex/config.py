@@ -161,13 +161,16 @@ LIVE_ENTRY = {"server": LIVE_PIN, "section": 0}
 # The Watchlist pin: the same kind of entry, never a library.
 WATCH_PIN = "watchlist"
 WATCH_ENTRY = {"server": WATCH_PIN, "section": 0}
-SPECIAL_PINS = (LIVE_PIN, WATCH_PIN)
+RADIO_PIN = "radio"
+RADIO_ENTRY = {"server": RADIO_PIN, "section": 0}
+PLAYLIST_PIN = "playlists"
+PLAYLIST_ENTRY = {"server": PLAYLIST_PIN, "section": 0}
+SPECIAL_PINS = (LIVE_PIN, WATCH_PIN, RADIO_PIN, PLAYLIST_PIN)
 
 # Version 1 keys, still accepted in settings.json (hand edits) and moved into "profiles".
 OLD_PIN_KEYS = ("library_order", "hidden_libraries")
 
-# Player Experience and theme settings belong to the Plex Home user (stock Plex saves device
-# settings per user). Screen, margins, flicker and mpv stay per device.
+# Playback and Appearance belong to the Plex Home user. Screen settings stay per device.
 PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
                 "passout_protection_h", "rewind_on_resume_s", "theme_music", "theme_volume", "theme",
                 "high_contrast", "menu_sounds")
@@ -337,12 +340,13 @@ class Settings:
         old = p.get("pins", [])
         p["pins"] = [dict(e) if isinstance(e, dict) else {"server": e[0], "section": e[1]}
                      for e in pins]
-        for pin, flag in ((LIVE_PIN, "live_seeded"), (WATCH_PIN, "watch_seeded")):
+        for pin, flag in ((LIVE_PIN, "live_seeded"), (WATCH_PIN, "watch_seeded"),
+                          (RADIO_PIN, "radio_seeded")):
             if any(e.get("server") == pin for e in old + p["pins"]):
                 p[flag] = True                       # a user edit of the pin: no seed undoes it
         # an edit of the Live TV or Watchlist pin alone does not count as the library seed
         p["seeded"] = bool(p.get("seeded")) or any(e.get("server") not in SPECIAL_PINS
-                                                   for e in p["pins"])
+                                                   for e in old + p["pins"])
 
     def live_recent(self, profile=None):
         """Live TV: the last two channel ids of the profile, newest first."""
@@ -358,7 +362,13 @@ class Settings:
 
     def seeded(self, profile=None):
         p = (self.v.get("profiles") or {}).get(profile or self.profile) or {}
-        return bool(p.get("seeded"))
+        # Older profile files can hold explicit library pins without the flag.
+        return bool(p.get("seeded")) or any(e.get("server") not in SPECIAL_PINS
+                                            for e in p.get("pins", []))
+
+    def mark_seeded(self, profile=None):
+        """Record that the first library pin set is complete for this profile."""
+        self._prof(profile or self.profile)["seeded"] = True
 
     # -- the Live TV pin: one entry {"server": "livetv", "section": 0} in the pin order
     def live_pinned(self, profile=None):
@@ -379,17 +389,19 @@ class Settings:
                 k += 1
         return None
 
-    def seed_live(self, profile=None):
-        """Once per profile: pin Live TV last. Does not touch the library seed. True when the
-        pin was added (the caller saves)."""
+    def _seed_special(self, profile, entry, flag):
+        """Add a special pin only once. Preserve explicit unpins and library order."""
         p = self._prof(profile or self.profile)
-        if p.get("live_seeded"):
+        if p.get(flag):
             return False
-        p["live_seeded"] = True
-        if any(e.get("server") == LIVE_PIN for e in p.setdefault("pins", [])):
+        p[flag] = True
+        if any(e.get("server") == entry["server"] for e in p.setdefault("pins", [])):
             return False
-        p["pins"].append(dict(LIVE_ENTRY))
+        p["pins"].append(dict(entry))
         return True
+
+    def seed_live(self, profile=None):
+        return self._seed_special(profile, LIVE_ENTRY, "live_seeded")
 
     # -- the Watchlist pin
     def watch_pinned(self, profile=None):
@@ -399,16 +411,10 @@ class Settings:
         return self.special_index(WATCH_PIN, profile)
 
     def seed_watch(self, profile=None):
-        """Once per profile: pin the Watchlist last. True when the pin was added (the caller
-        saves)."""
-        p = self._prof(profile or self.profile)
-        if p.get("watch_seeded"):
-            return False
-        p["watch_seeded"] = True
-        if any(e.get("server") == WATCH_PIN for e in p.setdefault("pins", [])):
-            return False
-        p["pins"].append(dict(WATCH_ENTRY))
-        return True
+        return self._seed_special(profile, WATCH_ENTRY, "watch_seeded")
+
+    def seed_radio(self, profile=None):
+        return self._seed_special(profile, RADIO_ENTRY, "radio_seeded")
 
     WATCH_SORTS = ("added", "title", "release")
     WATCH_FILTERS = ("all", "movie", "show")

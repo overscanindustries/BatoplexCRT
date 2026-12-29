@@ -225,9 +225,16 @@ class GridView:
         for s in sorts:
             label = s["title"]
             if s["key"] == self.sort["key"]:
-                label += "  (%s)" % ("Descending" if self.sort["dir"] == "desc" else "Ascending")
+                d = self.sort["dir"]
+                if s["key"] == "titleSort":
+                    tag = "Z–A" if d == "desc" else "A–Z"
+                elif s["key"] in ("addedAt", "originallyAvailableAt", "lastViewedAt"):
+                    tag = "Newest" if d == "desc" else "Oldest"
+                else:
+                    tag = "Desc" if d == "desc" else "Asc"
+                label += " (%s)" % tag
             rows.append((label, lambda s=s: pick(s)))
-        self.app.open_menu(rows, title="SORT BY", settings=False)
+        self.app.open_menu(rows, title="Sort By", settings=False)
 
     def open_filter_menu(self):
         unplayed = self.scr.unplayed_filter()
@@ -239,20 +246,20 @@ class GridView:
                 ("Unplayed", lambda: use(dict(unplayed), "Unplayed"))]
         for f in (self.meta or {}).get("filters") or []:
             rows.append((f["title"] + "…", lambda f=f: self._field_menu(f, use)))
-        self.app.open_menu(rows, title="FILTER", settings=False)
+        self.app.open_menu(rows, title="Filter", settings=False)
 
     def _field_menu(self, f, use):
         def done(values):
             if self.app.top is not self.scr:
                 return                               # the user moved on meanwhile
             if not values:
-                self.app.toast("No %s values" % f["title"].lower())
+                self.app.toast("No %s options" % f["title"].lower())
                 return
             rows = [(t, lambda k=k, t=t: use({f["filter"]: k}, "%s: %s" % (f["title"], t)))
                     for k, t in values]
-            self.app.open_menu(rows, title=f["title"].upper(), settings=False)
+            self.app.open_menu(rows, title=f["title"], settings=False)
         self.scr.run_bg(lambda: self.scr.filter_values(f["key"]), done,
-                        lambda e: self.app.toast("Can't load %s" % f["title"].lower()))
+                        lambda e: self.app.toast("Can't load %s options" % f["title"].lower()))
 
     def menu_items(self):
         it = self.item() if self.zone == "grid" else None
@@ -531,7 +538,7 @@ class GridView:
         top = g["top_a"] - self.scroll
         w = g["x1"] - x0
         if self.error and not self.pages:
-            draw.state(s, x0, top, w, self.error_text, "Press A to try again.")
+            draw.state(s, x0, top, w, self.error_text, "Press A to try again")
         elif self.total == 0:
             line = self.empty_line() if callable(self.empty_line) else self.empty_line
             draw.state(s, x0, top, w, self.empty, line)

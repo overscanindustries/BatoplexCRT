@@ -107,15 +107,15 @@ class TestEdit(unittest.TestCase):
     def test_full_and_size_limits(self):
         self.put("".join("https://h%d.example/s\n" % i
                          for i in range(radio.MAX_STATIONS)).encode())
-        with self.assertRaisesRegex(radio.Refused, "Radio is full"):
+        with self.assertRaisesRegex(radio.Refused, "Station limit reached"):
             radio.add("X", "https://new.example/")
         self.put(b"# " + b"x" * (radio.MAX_BYTES - 40) + b"\n")
-        with self.assertRaisesRegex(radio.Refused, "Radio is full"):
+        with self.assertRaisesRegex(radio.Refused, "Station limit reached"):
             radio.add("X", "https://new.example/long")
         self.put(b"#" * (radio.MAX_BYTES + 1))
-        with self.assertRaisesRegex(radio.Refused, "Can't change radio.m3u"):
+        with self.assertRaisesRegex(radio.Refused, "Can't save stations"):
             radio.add("X", "https://new.example/")
-        with self.assertRaisesRegex(radio.Refused, "Can't change radio.m3u"):
+        with self.assertRaisesRegex(radio.Refused, "Can't save stations"):
             radio.remove(["https://new.example/"])
 
     def test_write_error_changes_nothing(self):
@@ -126,7 +126,7 @@ class TestEdit(unittest.TestCase):
             raise PermissionError("read-only")
         os.replace = fail                      # the test image runs as root
         try:
-            with self.assertRaisesRegex(radio.Refused, "Can't save station"):
+            with self.assertRaisesRegex(radio.Refused, "Can't save stations"):
                 radio.add("X", "https://b.example/")
         finally:
             os.replace = real

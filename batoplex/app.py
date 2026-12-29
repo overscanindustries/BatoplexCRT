@@ -1102,11 +1102,9 @@ class App:
         from .screens.guide import GuideScreen
         self.push(GuideScreen(self, focus=focus), panel=panel)
 
-    def live_seed(self):
-        """Once per profile, the first time a channel shows: pin Live TV last. An unpin
-        stays (the profile's live_seeded flag)."""
-        src = self.sources
-        if src is None or src.local_images or not self.lineup.visible():
+    def live_setup_done(self):
+        """Pin Channels for the profile that completes first setup, before shared data loads."""
+        if self.sources is None or self.sources.local_images:
             return
         if self.settings.seed_live():
             try:
@@ -1829,9 +1827,6 @@ class App:
         self.lineup.tick()
         # The first Watchlist load once the root screen has its rows
         self.watchlist.tick(bool(self.stack) and not getattr(self.stack[0], "loading", False))
-        if self.lineup.version != getattr(self, "_lineup_v", None):
-            self._lineup_v = self.lineup.version
-            self.live_seed()
         while self.playback.notices:
             self.toast(self.playback.notices.popleft())
         self._saver_tick()

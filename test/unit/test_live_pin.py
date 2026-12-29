@@ -62,11 +62,11 @@ class TestOnNow(unittest.TestCase):
         self.assertEqual([r["offline"] for r in rows], [False, True, False])
         r = rows[0]
         self.assertEqual((r["entry"].title, r["frac"], r["left"]), ("E1", 0.0, 600))
-        self.assertEqual(LU.mins_left(r["left"]), "10 min left")
+        self.assertEqual(LU.mins_left(r["left"]), "10m left")
         r = lu.on_now(now + 599)[0]                       # the last second of E1
         self.assertEqual(r["entry"].title, "E1")
         self.assertAlmostEqual(r["frac"], 599 / 600)
-        self.assertEqual(LU.mins_left(r["left"]), "1 min left")
+        self.assertEqual(LU.mins_left(r["left"]), "1m left")
         self.assertEqual(lu.on_now(t0 + 1800), [])        # past the tape end
 
     def test_empty_lineup_gives_no_row(self):
@@ -125,26 +125,28 @@ class TestSeed(unittest.TestCase):
         path = os.path.join(tempfile.mkdtemp(), "s.json")
         st = config.Settings(path)
         app = self.app(st, visible=False)
-        App.live_seed(app)
+        app.sources.pinned(st)
         self.assertFalse(st.live_pinned())                # no channel yet
         app = self.app(st)
         app.sources.pinned(st)                            # the library seed
-        App.live_seed(app)
+        App.live_setup_done(app)
         self.assertEqual(st.pin_list(), [("A", 1), ("A", 2), ("livetv", 0)])   # last
         self.assertFalse(st.seeded("other"))
         st.set_pins([e for e in st.pin_entries() if e["server"] != "livetv"])  # unpin
         st.save()
         st = config.Settings(path)                        # a restart
-        App.live_seed(self.app(st))                       # a new channel shows
+        App.live_setup_done(self.app(st))                       # a new channel shows
         self.assertFalse(st.live_pinned())
-        st.profile = "other"                              # another profile: its own seed
-        App.live_seed(self.app(st))
-        self.assertTrue(st.live_pinned())
+        st.profile = "other"
+        other = self.app(st)
+        self.assertTrue(other.lineup.visible())
+        other.sources.pinned(st)
+        self.assertFalse(st.live_pinned())                # discovery does not pin shared channels
 
     def test_live_seed_before_library_seed_keeps_both(self):
         st = settings()
         app = self.app(st)
-        App.live_seed(app)                                # Live TV first: no library seed yet
+        App.live_setup_done(app)                                # Live TV first: no library seed yet
         self.assertFalse(st.seeded())
         libs = app.sources.pinned(st)
         self.assertEqual([l.title for l in libs], ["Movies", "TV"])
@@ -152,7 +154,7 @@ class TestSeed(unittest.TestCase):
 
     def test_live_edit_before_library_seed_keeps_the_seed(self):
         st = settings()
-        App.live_seed(self.app(st))                       # sections not loaded yet
+        App.live_setup_done(self.app(st))                       # sections not loaded yet
         st.set_pins([])                                   # the user unpins Live TV
         self.assertFalse(st.seeded())
         libs = self.app(st).sources.pinned(st)            # the library seed still runs
@@ -163,13 +165,13 @@ class TestSeed(unittest.TestCase):
         st = settings()
         st.set_pins([dict(config.LIVE_ENTRY)])            # More: X before any channel shows
         st.set_pins([])                                   # X again
-        App.live_seed(self.app(st))                       # the first channel shows
+        App.live_setup_done(self.app(st))                       # the first channel shows
         self.assertFalse(st.live_pinned())
 
     def test_no_server_no_pin(self):
         st = settings()
         app = self.app(st, local=True)
-        App.live_seed(app)
+        App.live_setup_done(app)
         self.assertFalse(st.live_pinned())
 
 
@@ -232,6 +234,18 @@ class TestPanel(unittest.TestCase):
         keys = [r[0] for r in self.panel(st, visible=True, local=True)._rows()]
         self.assertNotIn("livetv", keys)
 
+    def test_fixed_rows_surround_user_pin_order_and_queue(self):
+        st = settings()
+        st.set_pins([{"server": "A", "section": 2}, dict(config.WATCH_ENTRY),
+                     {"server": "A", "section": 1}])
+        p = self.panel(st, visible=True)
+        p.app.watch_visible = lambda: True
+        p.app.music = types.SimpleNamespace(active=True)
+        p.app.vqueue = [object()]
+        self.assertEqual([r[0] for r in p._rows()], [
+            "home", "search", "nowplaying", ("A", 2), "watchlist", ("A", 1),
+            "vqueue", "more", "settings"])
+
 
 class TestMoreLive(unittest.TestCase):
     def test_rows_pin_and_order(self):
@@ -245,13 +259,15 @@ class TestMoreLive(unittest.TestCase):
         guides = []
         app.open_guide = lambda focus=None, panel=None: guides.append(panel)
         m = MoreScreen(app)
-        self.assertEqual([(r[0], r[2], r[3]) for r in m.rows()[2:5]], [
-            ("gap", "", ""), ("livepin", "Channels", ""), ("live", "Manage Channels", "3")])
+        self.assertEqual([(r[0], r[2], r[3]) for r in m.rows()[2:8]], [
+            ("gap", "", ""), ("head", "Other Sources", ""),
+            ("livepin", "Channels", ""), ("gap", "", ""),
+            ("head", "Channels & Radio", ""), ("live", "Manage Channels", "")])
         m.handle(inputs.DOWN)                       # from Movies to Channels
         self.assertEqual([t for t, _f in m.menu_items()], ["Pin"])
         m.handle(inputs.X)
         self.assertEqual(app.settings.pin_list(), [("A", 6), ("livetv", 0)])
-        self.assertEqual(m.rows()[3][3], "Pinned")
+        self.assertEqual(m.rows()[4][3], "Pinned")
         self.assertEqual([t for t, _f in m.menu_items()], ["Unpin", "Move Up"])
         dict(m.menu_items())["Move Up"]()
         self.assertEqual(app.settings.pin_list(), [("livetv", 0), ("A", 6)])

@@ -1,14 +1,8 @@
-"""The side panel: the sources of the Plex TV app.
-
-Home, the pinned libraries (with the Channels and Watchlist pins at their places), Playlists,
-More and Settings, over the dimmed root screen. It opens with Left on
-the first item of a row or with B on a root screen. Right closes it; B in the panel
-asks to exit. Text only: no Plex artwork.
-"""
+"""Side panel with fixed navigation, playback shortcuts and the profile's ordered pins."""
 import pygame
 
 from .. import draw, inputs, tokens
-from ..config import LIVE_PIN, SPECIAL_PINS, WATCH_PIN
+from ..config import LIVE_PIN, SPECIAL_PINS, WATCH_PIN, RADIO_PIN, PLAYLIST_PIN
 from ..tokens import C
 from . import Overlay
 
@@ -78,47 +72,45 @@ class PanelScreen(Overlay):
         st = self.app.settings
         many = src.server_count() > 1 or any(
             e["server"] not in (src.home_id,) + SPECIAL_PINS for e in st.pin_entries())
-        libs = src.pinned(st)
-        # The Live TV and Watchlist pins, at their places in the pin order; hidden (not
-        # unpinned) with no channel, or with no Watchlist for this profile.
-        special = [(st.special_index(pin), pin, key, title)
-                   for pin, key, title in self._specials() if st.special_index(pin) is not None]
-        for k in range(len(libs) + 1):
-            for _i, _pin, key, title in [x for x in special if min(x[0], len(libs)) == k]:
-                rows.append((key, title, "", False))
-            if k == len(libs):
-                break
-            lib = libs[k]
-            down = bool(lib.extra.get("down"))
-            tag = ("Unavailable" if down else src.server_name(lib.server_id)) if many or down else ""
-            rows.append(((lib.server_id, lib.section_id), lib.title, tag, down))
-        if src.has_playlists():                      # not with no server signed in
-            rows.append(("playlists", "Playlists", "", False))
+        libs = {(l.server_id, l.section_id): l for l in src.pinned(st)}
+        if src.local_images:
+            for lib in libs.values():
+                rows.append(((lib.server_id, lib.section_id), lib.title, "", False))
+        else:
+            for e in st.pin_entries():
+                sid, section = e.get("server"), e.get("section")
+                if sid in SPECIAL_PINS:
+                    key, title = self._special_row(sid)
+                    if key is not None:
+                        rows.append((key, title, "", False))
+                    continue
+                lib = libs.get((sid, section))
+                if lib is None:
+                    continue
+                down = bool(lib.extra.get("down"))
+                tag = ("Unavailable" if down else src.server_name(lib.server_id)) if many or down else ""
+                rows.append(((lib.server_id, lib.section_id), lib.title, tag, down))
         n = len(getattr(self.app, "vqueue", None) or [])
         if n:                                        # the local video queue
             rows.append(("vqueue", "Play Queue (%d)" % n, "", False))
-        from .. import radio
-        if radio.stations():                         # only with a station
-            rows.append(("radio", "Radio", "", False))
         rows.append(("more", "More", "", False))
         rows.append(("settings", "Settings", "", False))
         return rows
 
-    def _specials(self):
-        """The special pins whose rows show now, in pin order: (pin, row key, title)."""
-        src = self.app.sources
-        if src.local_images:
-            return []
+    def _special_row(self, pin):
+        """Return a visible source row for an available special pin."""
+        if pin == WATCH_PIN and getattr(self.app, "watch_visible", lambda: False)():
+            return "watchlist", "Watchlist"
         lu = getattr(self.app, "lineup", None)
-        shown = {LIVE_PIN: lu is not None and bool(lu.visible()),
-                 WATCH_PIN: bool(getattr(self.app, "watch_visible", bool)())}
-        out = []
-        for e in self.app.settings.pin_entries():
-            pin = e.get("server")
-            if shown.get(pin):
-                out.append((pin, "livetv" if pin == LIVE_PIN else "watchlist",
-                            "Channels" if pin == LIVE_PIN else "Watchlist"))
-        return out
+        if pin == LIVE_PIN and lu is not None and lu.visible():
+            return "livetv", "Channels"
+        if pin == RADIO_PIN:
+            from .. import radio
+            if radio.stations():
+                return "radio", "Radio"
+        if pin == PLAYLIST_PIN and self.app.sources.has_playlists():
+            return "playlists", "Playlists"
+        return None, None
 
     def two_line(self):
         return any(r[2] for r in self.rows)
@@ -163,14 +155,14 @@ class PanelScreen(Overlay):
             elif key == "radio":
                 from .radio import RadioScreen
                 self.app.push(RadioScreen(self.app), panel=key)
-            elif key == "vqueue":
-                from .actions import open_queue
-                open_queue(self.app, panel=key)
             elif key == "playlists":
                 from .playlists import PlaylistsScreen
                 self.app.push(PlaylistsScreen(self.app), panel=key)
             elif key == "livetv":
-                self.app.open_guide(panel=key)       # always the guide, no tune
+                self.app.open_guide(panel=key)
+            elif key == "vqueue":
+                from .actions import open_queue
+                open_queue(self.app, panel=key)
             elif key == "more":
                 from .more import MoreScreen
                 self.app.push(MoreScreen(self.app), panel=key)
@@ -189,11 +181,12 @@ class PanelScreen(Overlay):
         """Menu on a pin: Pin / Unpin, Move Up, Move Down. False on other
         rows."""
         key = self.rows[self.focus][0]
-        if not (isinstance(key, tuple) or key in ("livetv", "watchlist")) \
-                or self.app.sources.local_images:
+        if self.app.sources.local_images:
             return False
-        if key in ("livetv", "watchlist"):
-            key = (LIVE_PIN if key == "livetv" else WATCH_PIN, 0)
+        if key in SPECIAL_PINS:
+            key = (key, 0)
+        elif not isinstance(key, tuple):
+            return False
         from .actions import pin_rows
         rows = pin_rows(self.app, key, self.rows[self.focus][1], after=self.refresh)
         if not rows or rows[0][0] != "Unpin":

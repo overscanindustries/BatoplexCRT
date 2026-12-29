@@ -43,8 +43,8 @@ FAILED_FILE = "failed.json"  # the query keys that failed in the last freeze: fe
 SNAP_S = 30                  # a tune this soon after a programme start shows it from its start
 
 ON, EMPTY, OFFLINE, MISSING, FILE, OFF = "on", "empty", "offline", "missing", "file", "off"
-STATUS_TEXT = {ON: "On", EMPTY: "No items for this profile", OFFLINE: "Server not available",
-               MISSING: "Source not found", FILE: "Error in channels.json", OFF: "Off"}
+STATUS_TEXT = {ON: "On", EMPTY: "No items for this profile", OFFLINE: "Server offline",
+               MISSING: "No longer on server", FILE: "Channel file error", OFF: "Off"}
 
 
 # ---------------------------------------------------------------- time zone
@@ -1151,7 +1151,7 @@ def hhmm(t, tz):
 
 def mins_left(s):
     m = max(1, int((s + 59) // 60))
-    return "%d min left" % m if m < 60 else "%d h %02d min left" % (m // 60, m % 60)
+    return "%dm left" % m if m < 60 else "%dh %02dm left" % (m // 60, m % 60)
 
 
 class Surfer:

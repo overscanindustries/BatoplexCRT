@@ -125,10 +125,10 @@ class TestItemRows(unittest.TestCase):
         occ = [i.extra["occ"] for i in self.app.vqueue]
         self.assertEqual(len(set(occ)), 3)
         self.assertIsNot(self.app.vqueue[1], a)               # a copy, not the screen's item
-        self.assertEqual(self.app.toasts[-1], "Added to Queue • 3 items")
+        self.assertEqual(self.app.toasts[-1], "Added to Queue • 3 in queue")
         actions.queue_video(self.app, [c])                    # another server
         self.assertEqual(len(self.app.vqueue), 3)
-        self.assertEqual(self.app.toasts[-1], "This queue plays from Home Server")
+        self.assertEqual(self.app.toasts[-1], "Can't mix servers — queue uses Home Server")
         self.assertEqual(actions.queue_row(self.app)[0], "Play Queue (3)")
         self.app.vqueue.clear()
         self.assertIsNone(actions.queue_row(self.app))
@@ -142,7 +142,7 @@ class TestItemRows(unittest.TestCase):
         actions.add_to_playlist(self.scr, mk("album", sid="B"))
         self.assertEqual(src.calls, [("list", "audio", "B")])
         title, labels, _rows = self.app.menus[-1]
-        self.assertEqual((title, labels), ("ADD TO PLAYLIST", ["New Playlist", "Mix", "zz"]))
+        self.assertEqual((title, labels), ("Add to Playlist", ["New Playlist", "Mix", "zz"]))
 
     def test_list_failure(self):
         def boom(kind, sid):
@@ -150,6 +150,24 @@ class TestItemRows(unittest.TestCase):
         self.app.sources.server_playlists = boom
         actions.add_to_playlist(self.scr, mk("movie"))
         self.assertEqual(self.app.toasts, ["Can't load playlists"])
+
+    def test_playlist_write_uses_provider_captured_at_confirmation(self):
+        from unittest.mock import patch
+        writes = []
+
+        old = Src([Prov("A")])
+        old.playlist_add = lambda pl, items: writes.append("first")
+        app = App(old)
+        pl = Item("2", "playlist", "Mix", server_id="A")
+        it = mk("movie", sid="A")
+        with patch("threading.Thread") as thread:
+            actions.write(app, it, pl)
+            job = thread.call_args.kwargs["target"]
+        second = Src([Prov("A")])
+        second.playlist_add = lambda pl, items: writes.append("second")
+        app.sources, app.src_gen = second, app.src_gen + 1
+        job()
+        self.assertEqual(writes, [])
 
 
 class TestMusicChecks(unittest.TestCase):
@@ -161,7 +179,7 @@ class TestMusicChecks(unittest.TestCase):
         self.assertTrue(actions.music_accepts(app, [mk("track")], "s1"))
         self.assertFalse(actions.music_accepts(app, [mk("track")], "old"))  # the session changed
         self.assertFalse(actions.music_accepts(app, [mk("track"), mk("track", "2", sid="B")]))
-        self.assertEqual(app.toasts[-1], "This queue plays from Home Server")
+        self.assertEqual(app.toasts[-1], "Can't mix servers — queue uses Home Server")
         m.live = True                                                       # radio
         self.assertFalse(actions.music_accepts(app, [mk("track")]))
 

@@ -70,7 +70,8 @@ class EpisodeScreen(Screen):
     def _seasons(self, seasons):
         self.seasons = [x for x in seasons if x.type == "season"]
         if not self.seasons:
-            self._fail(Exception("No seasons"))
+            self.loading, self.error = False, None
+            self.anim = True
             return
         if self.target and self.target.season_id:
             for i, se in enumerate(self.seasons):
@@ -121,7 +122,11 @@ class EpisodeScreen(Screen):
             self._reload_all()                    # the show was marked
             return
         done = {(f.get("server_id"), f["item_id"]): f for f in files}
-        for eps in self.eps.values():
+        for season_id, eps in self.eps.items():
+            season = done.get((sid, season_id)) or done.get((None, season_id))
+            if exact and reload and season and season["watched"]:
+                for e in eps:
+                    e.watched, e.view_offset_ms = True, 0
             for e in eps:
                 f = done.get((e.server_id, e.id)) or done.get((None, e.id))
                 if f:
@@ -166,9 +171,11 @@ class EpisodeScreen(Screen):
             rows.append(("Mark as Unplayed" if ep.watched else "Mark as Played",
                          lambda: self.app.mark_watched(ep, not ep.watched)))
             from .detail import DetailScreen
-            rows.append(("Details", lambda: self.app.push(DetailScreen(self.app, ep))))
-        if se is not None and se.id in self.eps:
-            rows.append(("Mark Season as Played", lambda: self._mark_season(se)))
+            rows.append(("Episode Details", lambda: self.app.push(DetailScreen(self.app, ep))))
+        if se is not None and se.id in self.eps and self.eps[se.id]:
+            all_played = all(e.watched for e in self.eps[se.id])
+            rows.append(("Mark Season as Unplayed" if all_played else "Mark Season as Played",
+                         lambda: self._mark_season(se, not all_played)))
         rows.append(("Show Details", self.open_show))
         from .actions import item_rows, watch_row
         wr = watch_row(self.app, self.show_item())
@@ -180,10 +187,8 @@ class EpisodeScreen(Screen):
             rows += item_rows(self, se)
         return rows
 
-    def _mark_season(self, se):
-        self.app.mark_watched(se, True)
-        for e in self.eps.get(se.id) or []:
-            e.watched, e.view_offset_ms = True, 0
+    def _mark_season(self, se, watched=True):
+        self.app.mark_watched(se, watched)
         self.anim = True
 
     def follow(self, item_id, server_id=None):
@@ -352,11 +357,13 @@ class EpisodeScreen(Screen):
         if info:
             draw.text(s, info, "small", C["text2"], cx - 16, top, align="right")
         if self.error and not self.seasons:
-            draw.state(s, x, g["ly"], right - x, "Can't load this show", "Press A to try again.")
+            draw.state(s, x, g["ly"], right - x, "Can't load this show", "Press A to try again")
             return
         if self.late(self.loading and not self.seasons, "seasons"):
             draw.state(s, x, g["ly"], right - x, "Loading…")
         if not self.seasons:
+            if not self.loading:
+                draw.state(s, x, g["ly"], right - x, "No seasons")
             return
         ty = top + 32
         self.tab_off = draw.tabs(s, self.tab_labels(), self.s, self.in_tabs and not self.in_title,
@@ -375,10 +382,13 @@ class EpisodeScreen(Screen):
                 topi = fi - rows + 1
             self.top[se.id] = topi
         if eps is None and self.error and not self.loading:
-            draw.state(s, x, ly, lw, "Can't load this season", "Press A to try again.")
+            draw.state(s, x, ly, lw, "Can't load this season", "Press A to try again")
         elif eps is None:
             if self.late(True, "season"):
                 draw.state(s, x, ly, lw, "Loading…")
+        elif not eps:
+            self.late(False, "season")
+            draw.state(s, x, ly, lw, "No episodes")
         else:
             self.late(False, "season")
             topi = self.top.get(se.id, 0)
