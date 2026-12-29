@@ -40,7 +40,7 @@ Modern Plex apps assume widescreen HDTVs — 1-pixel borders shimmer at 480i, fi
 - **[Channels](docs/configuration.md#channels)** — Turn your library into live TV. Auto-generate themed channels and marathons or schedule custom time blocks, then surf with an on-screen guide.
 - **Background Music** — Keep music playing while you browse, with album playback, Library Radio, volume leveling (ReplayGain), shuffle, repeat, and **Queues & Playlists** for both music and video.
 - **[Internet Radio](docs/configuration.md#radio)** — Search, preview, and save stations directly on the TV, or bring your own `radio.m3u`.
-- **[Music Visualizer](docs/configuration.md#visualizer)** — Built-in projectM visualizer with four original MilkDrop presets and support for custom `.milk` presets.
+- **[Music Visualizer](docs/configuration.md#visualizer)** — Built-in projectM visualizer with 12 MilkDrop presets and support for custom `.milk` presets.
 
 ### Themes, audio & screen savers
 

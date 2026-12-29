@@ -15,4 +15,15 @@ The player links the library statically. Each native release includes a separate
 5. Run `sh native/build.sh` with Docker.
 6. Replace the installed `native/bpx-milkdrop` with the new executable.
 
-The bundled MilkDrop presets are original Batoplex files under the project MIT license.
+## MilkDrop presets
+
+Nine presets come from `Milkdrop(phalex).zip`. The archive contains no separate license file.
+Batoplex increases brightness in Glowsticks and Digital Smoke.
+Digital Smoke also uses stronger color variations.
+Staring Into the Sun has a visible amber outline.
+
+Three presets come from [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop).
+
+- ORB — Waaa
+- LuxXx — Absinthe with MC Escher
+- Flexi — reality tunnel

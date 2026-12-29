@@ -6,7 +6,7 @@ You'll need SSH access to your Batocera PC (`root`; find or change the password 
 
 ## Build from source
 
-The public source builds **0.1.1**, including the Ports artwork and four original visualizer presets.
+The public source builds **0.1.1**, including the Ports artwork and 12 visualizer presets.
 
 From a clean checkout with Docker and Python 3.9+, run:
 
@@ -120,6 +120,6 @@ After a full removal, also remove the **Batoplex** device at [plex.tv/devices](h
 
 ## Visualizer
 
-The music visualizer uses [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) with four original presets. Each release attaches the projectM source archive; see [native/THIRD-PARTY.md](https://github.com/overscanindustries/BatoplexCRT/blob/main/native/THIRD-PARTY.md).
+The music visualizer uses [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) with 12 built-in presets. Each release attaches the projectM source archive; see [native/THIRD-PARTY.md](https://github.com/overscanindustries/BatoplexCRT/blob/main/native/THIRD-PARTY.md).
 
 The native visualizer runs on `x86_64`. If it cannot start — or on other architectures — Batoplex falls back to a built-in audio spectrum.

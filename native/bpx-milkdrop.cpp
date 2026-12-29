@@ -204,13 +204,14 @@ static projectm_handle make_pm(const std::vector<std::string>& texdirs) {
 }
 
 // ------------------------------------------------------------------ flash limiter
-// A black layer over each frame: alpha `dim` at least, more when the mean luma of the frame
-// rises faster than `rise` per frame. This also covers user presets that nobody screened.
+// Darken the whole frame to limit both mean luma and its rise from the previous frame.
 struct Limiter {
+    static constexpr double max_mean_luma = 0.60;
     double dim, rise, shown = 0;
     double alpha(double luma) {
         double a = dim;
-        if (luma > 0.001) a = std::max(a, 1.0 - (shown + rise) / luma);   // < 1: shown + rise > 0
+        const double limit = std::min(max_mean_luma, shown + rise);
+        if (luma > limit) a = std::max(a, 1.0 - limit / luma);
         shown = luma * (1.0 - a);
         return a;
     }
@@ -300,19 +301,19 @@ static int headless(int frames, const std::string& outdir, const Opts& o) {
     std::vector<double> ms;
     uint64_t tt = 0;
     Limiter lim{o.dim, o.rise};
-    double prev = -1, max_d = 0, max_raw = 0, prev_raw = -1, sum_l = 0;
+    double prev = -1, max_d = 0, max_raw = 0, prev_raw = -1, sum_l = 0, peak = 0;
     int flashes = 0, raw_flashes = 0, pn = -1;
     rusage r0; getrusage(RUSAGE_SELF, &r0);
     auto t0 = Clock::now(), next = t0;
     auto report = [&](int p) {
-        printf("preset %s: mean luma %.2f, max delta %.3f (raw %.3f), big deltas %d (raw %d)\n",
-               presets[p].c_str(), sum_l / per, max_d, max_raw, flashes, raw_flashes);
+        printf("preset %s: mean luma %.2f, max delta %.3f (raw %.3f), big deltas %d (raw %d), peak mean luma %.5f\n",
+               presets[p].c_str(), sum_l / per, max_d, max_raw, flashes, raw_flashes, peak);
     };
     for (int f = 0; f < frames && !g_stop; f++) {
         int p = std::min<int>(f / per, int(np) - 1);
         if (p != pn) {
             if (pn >= 0) report(pn);
-            pn = p; max_d = max_raw = sum_l = 0; flashes = raw_flashes = 0; prev = prev_raw = -1;
+            pn = p; max_d = max_raw = sum_l = peak = 0; flashes = raw_flashes = 0; prev = prev_raw = -1;
             if (!presets.empty()) projectm_load_preset_file(pm, presets[p].c_str(), false);
         }
         if (use_tone) tone(s, RATE / 60, tt), projectm_pcm_add_int16(pm, s.data(), s.size() / 2, PROJECTM_STEREO);
@@ -329,6 +330,7 @@ static int headless(int frames, const std::string& outdir, const Opts& o) {
         for (size_t i = 0; i < rgb.size(); i += 3 * 7) l += 0.2126 * rgb[i] + 0.7152 * rgb[i + 1] + 0.0722 * rgb[i + 2];
         l /= (rgb.size() / (3.0 * 7)) * 255.0;
         double shown = l * (1.0 - lim.alpha(l));
+        peak = std::max(peak, shown);
         if (prev >= 0) {
             double d = fabs(shown - prev), dr = fabs(l - prev_raw);
             max_d = std::max(max_d, d); max_raw = std::max(max_raw, dr);
