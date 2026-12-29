@@ -690,6 +690,9 @@ class PlexProvider:
         """sid: the server the item lives on when it is not this one (a playlist entry with a
         sourceURI)."""
         t = m.get("type", "")
+        section = m.get("librarySectionID")
+        if isinstance(section, str) and section.isdecimal():
+            section = int(section)
         it = Item(
             id=str(m.get("ratingKey", "")), type=t, title=m.get("title", ""),
             year=m.get("year") or m.get("parentYear"),
@@ -698,7 +701,7 @@ class PlexProvider:
             content_rating=m.get("contentRating", ""),
             summary=m.get("summary", ""),
             poster=m.get("thumb"), art=m.get("art"),
-            section_id=m.get("librarySectionID"), server_id=sid or self.server_id,
+            section_id=section, server_id=sid or self.server_id,
             theme=m.get("theme") or m.get("grandparentTheme") or m.get("parentTheme"),
         )
         if t == "episode":
@@ -811,6 +814,7 @@ class PlexProvider:
         video = ({int(s["id"]) for s in self.sections
                   if s["type"] in VIDEO_SECTION_TYPES + MUSIC_SECTION_TYPES}
                  if self.sections else None)
+        hidden = self._hidden_sections()
         rows = []
         for hub in mc.get("Hub") or []:
             t = hub.get("type")
@@ -818,11 +822,12 @@ class PlexProvider:
                 continue
             items = []
             for m in hub.get("Metadata") or []:
-                sid = m.get("librarySectionID")
-                if m.get("type") != t or (video is not None and sid is not None
-                                          and str(sid).isdigit() and int(sid) not in video):
+                if m.get("type") != t:
                     continue
                 it = self._item(m)
+                sid = it.section_id
+                if sid in hidden or (video is not None and isinstance(sid, int) and sid not in video):
+                    continue
                 it.extra["guid"] = m.get("guid") or ""
                 items.append(it)
             if items:
@@ -847,7 +852,7 @@ class PlexProvider:
             mcs = [self.get("/library/sections/%d/all" % s["id"], {"guid": ",".join(guids)},
                             timeout=8)
                    for s in self.sections if s["type"] in VIDEO_SECTION_TYPES]
-        hidden = self.settings.hidden(self.server_id)
+        hidden = self._hidden_sections()
         out = {}
         for mc in mcs:
             if not isinstance(mc, dict) or ("size" not in mc and "Metadata" not in mc):
@@ -867,12 +872,16 @@ class PlexProvider:
         return out
 
     def _visible_sections(self):
-        hidden = self.settings.hidden(self.server_id)
+        hidden = self._hidden_sections()
         order = self.settings.pins(self.server_id)
         secs = [s for s in self.sections
                 if s["type"] in VIDEO_SECTION_TYPES + MUSIC_SECTION_TYPES and s["id"] not in hidden]
         secs.sort(key=lambda s: (order.index(s["id"]) if s["id"] in order else 99, s["title"]))
         return secs
+
+    def _hidden_sections(self):
+        return {int(sid) for sid in self.settings.hidden(self.server_id)
+                if str(sid).isdigit()}
 
     # -- rows
     def load_sections(self):
@@ -892,55 +901,99 @@ class PlexProvider:
                          for d in mc.get("Directory") or []]
         return self.sections
 
-    def continue_watching(self, size=24):
+    def continue_watching(self, size=24, _home_state=None):
         for path in ("/hubs/continueWatching/items", "/library/onDeck"):
             try:
-                return self._items(self.get(path, start=0, size=size))
+                mc = self._home_get(_home_state, path, start=0, size=size)
+                return self._items(mc)
+            except AuthError:
+                if _home_state is None:
+                    raise
             except PlexError as e:
                 L.info("continue watching via %s failed: %s", path, e)
         return []
 
+    def _home_get(self, state, *args, **kwargs):
+        try:
+            result = self.get(*args, **kwargs)
+        except PlexError as e:
+            if state is not None:
+                state["failures"].append(e)
+            raise
+        if state is not None:
+            state["successes"] += 1
+        return result
+
     def home_rows(self):
+        state = {"successes": 0, "failures": []}
         if not self.sections:
             self.load_sections()
-        hidden = self.settings.hidden(self.server_id)
+        hidden = self._hidden_sections()
         rows = []
-        cw = [i for i in self.continue_watching() if i.section_id not in hidden]
+        cw = [i for i in self.continue_watching(_home_state=state) if i.section_id not in hidden]
         if cw:
             rows.append(Row("continue", "Continue Watching", cw))
         for s in self._visible_sections():
             if s["type"] in MUSIC_SECTION_TYPES:
-                rows += self.music_home_rows(s)
+                rows += self.music_home_rows(s, _home_state=state)
                 continue
             if s["type"] not in VIDEO_SECTION_TYPES:
                 continue
             sid = s["id"]
             path = "/library/sections/%d/recentlyAdded" % sid
             try:
-                mc = self.get(path, start=0, size=24)
+                mc = self._home_get(state, path, start=0, size=24)
             except PlexError:
                 continue
             items = self._items(mc)
             if items:
                 rows.append(Row("recent-%d" % sid, "Recently Added in %s" % s["title"], items))
         try:
-            for hub in self.get("/hubs", {"count": 12}).get("Hub") or []:
+            for hub in self._home_get(state, "/hubs", {"count": 12}).get("Hub") or []:
                 ident = hub.get("hubIdentifier", "")
                 if any(k in ident for k in ("continue", "ondeck", "recent", "inprogress")):
                     continue
                 items = [i for i in self._items(hub) if i.section_id not in hidden]
                 if items and hub.get("type") in ("movie", "show", "episode", "mixed", "collection"):
                     key = hub.get("key")
-                    total = int(hub.get("size") or len(items))
+                    initial_count = len(hub.get("Metadata") or [])
+                    total = int(hub.get("size") or initial_count)
+                    loader = None
                     if hub.get("more") and key:
-                        total = max(total, len(items) + 1)
-                    rows.append(Row("hub-" + ident, hub.get("title", ""), items, total=total,
-                                    loader=self._pager(key) if hub.get("more") and key else None))
+                        total = max(total, initial_count + 1)
+                        loader = self._home_hub_pager(key, hidden, initial_count, total)
+                    rows.append(Row("hub-" + ident, hub.get("title", ""), items,
+                                    total=total, loader=loader))
         except PlexError as e:
             L.info("hubs failed: %s", e)
+        if not state["successes"] and state["failures"]:
+            auth = next((e for e in state["failures"] if isinstance(e, AuthError)), None)
+            raise auth or state["failures"][0]
         return rows
 
-    def music_home_rows(self, s):
+    def _home_hub_pager(self, key, hidden, cursor, total):
+        """Load visible Home hub items with an unfiltered server cursor."""
+        def load(_start, size):
+            nonlocal cursor
+            visible = []
+            pages = 0
+            while cursor < total and pages < 8:
+                mc = self.get(key, start=cursor, size=size)
+                raw = mc.get("Metadata") or []
+                cursor += len(raw)
+                pages += 1
+                visible.extend(i for i in self._items(mc) if i.section_id not in hidden)
+                if visible:
+                    break
+                if not raw:
+                    cursor = total
+                    break
+            load.has_more = cursor < total
+            return visible
+        load.has_more = cursor < total
+        return load
+
+    def music_home_rows(self, s, _home_state=None):
         """"Recently Played in {Library}", then "Recently Added in
         {Library}", from the section hubs. A hub the server does not send has a list
         fallback; a hub that is there but empty means nothing to show. A failed hub call
@@ -948,7 +1001,8 @@ class PlexProvider:
         carry the server id: two servers can both have a section 9."""
         sid, lib = s["id"], s["title"]
         try:
-            hubs = self.get("/hubs/sections/%d" % sid, {"count": 12}).get("Hub") or []
+            hubs = self._home_get(_home_state, "/hubs/sections/%d" % sid,
+                                  {"count": 12}).get("Hub") or []
         except PlexError as e:
             L.info("music hubs of section %d failed: %s", sid, e)
             return []
@@ -972,12 +1026,14 @@ class PlexProvider:
             else:
                 try:
                     if kind == "played":
-                        mc = self.get("/library/sections/%d/all" % sid,
-                                      {"type": 9, "sort": "lastViewedAt:desc"}, start=0, size=24)
+                        mc = self._home_get(_home_state, "/library/sections/%d/all" % sid,
+                                            {"type": 9, "sort": "lastViewedAt:desc"},
+                                            start=0, size=24)
                         items = [i for i in self._items(mc) if i.extra.get("last_viewed")]
                     else:
-                        items = self._items(self.get("/library/sections/%d/recentlyAdded" % sid,
-                                                     start=0, size=24))
+                        items = self._items(self._home_get(
+                            _home_state, "/library/sections/%d/recentlyAdded" % sid,
+                            start=0, size=24))
                 except PlexError as e:
                     L.info("music %s list of section %d failed: %s", kind, sid, e)
                     continue

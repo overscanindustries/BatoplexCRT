@@ -266,7 +266,8 @@ class Watchlist:
             L.info("watchlist write failed: %s", err)
             if mine:
                 del self.pending[key]                # only this title goes back
-            self.app.toast("Can't change your Watchlist")
+            self.app.toast("Couldn't add to Watchlist" if want
+                           else "Couldn't remove from Watchlist")
         self._changed()
 
     def _note_item(self, it):

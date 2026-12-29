@@ -79,7 +79,14 @@ class SearchScreen(Screen):
         def ok():
             return (self in self.app.stack and gen == self.app.src_gen
                     and sess is self.session)
-        self.run_bg(fn, lambda r: ok() and done(r), lambda e: ok() and fail(e))
+        def deliver(callback, value):
+            if not ok():
+                return
+            callback(value)
+            # Input can arrive before update() in this frame.
+            if ok() and self._sync_rows():
+                self.dirty = True
+        self.run_bg(fn, lambda r: deliver(done, r), lambda e: deliver(fail, e))
 
     def _target_ids(self):
         app = self.app
@@ -326,14 +333,18 @@ class SearchScreen(Screen):
         self._fkey = row.key if row else None
         self._fid = (it.server_id, it.id) if it else None
 
+    def _sync_rows(self):
+        if self.rows is getattr(self, "_seen", None):
+            return False
+        self._rows_changed(getattr(self, "_fkey", None), getattr(self, "_fid", None))
+        self._remember()
+        return True
+
     def update(self):
         if self.app.src_gen != self.gen0:
             self._new_session()
         changed = self.session.tick()
-        if self.rows is not getattr(self, "_seen", None):
-            self._rows_changed(getattr(self, "_fkey", None), getattr(self, "_fid", None))
-            changed = True
-        self._remember()
+        changed = self._sync_rows() or changed
         fading = self.fade_img is not None
         if fading and not self.fade.active:
             self.fade_img = None
@@ -476,7 +487,7 @@ class SearchScreen(Screen):
         lst = self.recent()
         x0 = g["x0"]
         if not lst:                      # Stock shows a line, not a blank
-            draw.text(s, "Search your movies, shows and music.", "body", C["text2"], x0,
+            draw.text(s, "Search movies, shows and music", "body", C["text2"], x0,
                       g["label_y"], w=g["x1"] - x0)
             return
         draw.text(s, "Recent Searches", "label", C["text"], x0, g["label_y"])
@@ -489,9 +500,12 @@ class SearchScreen(Screen):
         st = self.session.state
         x0, y = g["x0"], g["poster_y"]
         if len(self.q.strip()) < self.session.min_len:
+            if self.q.strip():
+                draw.text(s, "Type at least %d characters" % self.session.min_len, "small",
+                          C["dim"], x0, y, w=g["x1"] - x0)
             return
         if st == "error":
-            head, line = "Can't reach the server", ""
+            head, line = "Can't reach the server", "Check connection and try again"
         elif self.session.due is not None or st == "idle":
             return                         # typing: the old state would flash
         elif st == "searching":

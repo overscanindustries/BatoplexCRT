@@ -73,6 +73,95 @@ class TestLibraryApi(unittest.TestCase):
         self.assertEqual(rows[0].items[0].extra["guid"], "plex://movie/a")
         self.assertEqual(rows[0].items[0].server_id, "S")
 
+    def test_search_hides_hidden_sections(self):
+        self.p.settings.v.setdefault("profiles", {}).setdefault("default", {})[
+            "hidden"
+        ] = [{"server": "S", "section": "8"}]
+        self.p.sections.append({"id": 8, "title": "Hidden", "type": "movie"})
+        self.replies["/hubs/search"] = {"Hub": [{"type": "movie", "Metadata": [
+            {"ratingKey": "1", "type": "movie", "title": "Visible", "librarySectionID": 6},
+            {"ratingKey": "8", "type": "movie", "title": "Hidden", "librarySectionID": 8},
+        ]}]}
+        rows = self.p.search("title")
+        self.assertEqual([i.id for i in rows[0].items], ["1"])
+
+    def test_home_hidden_page_uses_unfiltered_cursor(self):
+        self.p.settings.v.setdefault("profiles", {}).setdefault("default", {})[
+            "hidden"
+        ] = [{"server": "S", "section": 8}]
+        self.p.sections.append({"id": 8, "title": "Hidden", "type": "movie"})
+        visible = {"ratingKey": "1", "type": "movie", "title": "Visible",
+                   "librarySectionID": 6}
+        hidden = {"ratingKey": "8", "type": "movie", "title": "Hidden",
+                  "librarySectionID": "8"}
+        self.replies["/hubs/continueWatching/items"] = {}
+        self.replies["/library/onDeck"] = {}
+        self.replies["/library/sections/6/recentlyAdded"] = {}
+        self.replies["/hubs"] = {"Hub": [{"type": "movie", "title": "Hub",
+            "hubIdentifier": "test", "key": "/more", "more": True, "size": 3,
+            "Metadata": [visible, hidden]}]}
+        self.replies["/more"] = {"Metadata": [hidden]}
+        rows = self.p.home_rows()
+        row = next(r for r in rows if r.key == "hub-test")
+        self.assertEqual([i.id for i in row.items], ["1"])
+        self.assertEqual(row.loader(1, 48), [])
+        self.assertEqual(self.q()[1]["X-Plex-Container-Start"], "2")
+
+    def test_home_hidden_pages_use_bounded_batches(self):
+        calls = []
+        hidden = {"ratingKey": "8", "type": "movie", "title": "Hidden",
+                  "librarySectionID": 8}
+
+        def get(path, *args, **kwargs):
+            calls.append(kwargs["start"])
+            return {"Metadata": [hidden] * kwargs["size"]}
+
+        self.p.get = get
+        load = self.p._home_hub_pager("/more", {8}, 0, 1000)
+        self.assertEqual(load(0, 48), [])
+        self.assertEqual(len(calls), 8)
+        self.assertTrue(load.has_more)
+        self.assertEqual(calls, list(range(0, 384, 48)))
+
+    def test_home_empty_page_stops_hidden_paging(self):
+        self.p.get = lambda *args, **kwargs: {"Metadata": []}
+        load = self.p._home_hub_pager("/more", {8}, 0, 1000)
+        self.assertEqual(load(0, 48), [])
+        self.assertFalse(load.has_more)
+
+    def test_home_propagates_auth_failure(self):
+        self.p.get = lambda *args, **kwargs: (_ for _ in ()).throw(plex.AuthError("rejected"))
+        with self.assertRaises(plex.AuthError):
+            self.p.home_rows()
+
+    def test_home_propagates_total_server_failure(self):
+        self.p.get = lambda *args, **kwargs: (_ for _ in ()).throw(plex.PlexError("offline"))
+        with self.assertRaisesRegex(plex.PlexError, "offline"):
+            self.p.home_rows()
+
+    def test_home_keeps_partial_results_after_server_failure(self):
+        calls = 0
+
+        def get(path, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return {"Metadata": []}
+            raise plex.PlexError("offline")
+
+        self.p.get = get
+        self.assertEqual(self.p.home_rows(), [])
+
+    def test_home_accepts_a_successful_empty_library(self):
+        self.p.get = lambda *args, **kwargs: {"Metadata": []}
+        self.assertEqual(self.p.home_rows(), [])
+
+    def test_home_propagates_total_music_auth_failure(self):
+        self.p.sections = [{"id": 9, "title": "Music", "type": "artist"}]
+        self.p.get = lambda *args, **kwargs: (_ for _ in ()).throw(plex.AuthError("rejected"))
+        with self.assertRaises(plex.AuthError):
+            self.p.home_rows()
+
     def test_demo_search(self):
         import sample_provider as demo
         d = demo.DemoProvider()

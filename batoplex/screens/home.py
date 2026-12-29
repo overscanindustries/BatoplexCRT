@@ -214,7 +214,7 @@ class HomeScreen(Screen):
         rows = []
         if it is not None and it.type == "channel":
             cid = it.extra["cid"]
-            return [("Guide", lambda: self.app.open_guide(focus=cid))]
+            return [("Open Guide", lambda: self.app.open_guide(focus=cid))]
         if it is not None and it.type in ("movie", "episode"):
             rows.append(("Mark as Unplayed" if it.watched else "Mark as Played",
                          lambda: self.app.mark_watched(it, not it.watched)))
@@ -258,7 +258,10 @@ class HomeScreen(Screen):
                 new = [i for i in items if i.id not in have]
                 row.items.extend(new)
                 if not new:
-                    row.total = len(row.items)
+                    if getattr(row.loader, "has_more", False):
+                        self._maybe_page(row)
+                    else:
+                        row.total = len(row.items)
                 r = self._row_rect()                 # new cells show only in the row
                 old = self.__dict__.get("_press")
                 self._press = r if old is None else r.union(old)
@@ -491,7 +494,7 @@ class HomeScreen(Screen):
         if self.loading and not self.rows:
             return
         if self.error:
-            draw.state(s, g["x"], sy, sw, "Can't reach the server", "Press A to try again.")
+            draw.state(s, g["x"], sy, sw, "Can't reach the server", "Press A to try again")
             return
         it = self.item
         if not it:

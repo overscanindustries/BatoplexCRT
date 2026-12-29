@@ -875,7 +875,7 @@ class App:
                 from .screens.library import PersonScreen
                 self.push(PersonScreen(self, it))
             else:
-                self.toast("No titles for this person on this server")
+                self.toast("Can't browse titles for this person")
         elif it.type == "show":
             self.push(EpisodeScreen(self, it.id, it.title, show=it))
         elif it.type == "season":
@@ -954,27 +954,57 @@ class App:
         self.running = False
 
     def mark_watched(self, item, watched):
-        item.watched = watched
-        item.view_offset_ms = 0
+        """Show the change now. Serialize writes for each profile, server and item."""
+        gen = getattr(self, "src_gen", 0)
+        key = (gen, item.server_id, item.id)
+        if not hasattr(self, "_pending_marks"):
+            self._pending_marks = {}
+        pending = self._pending_marks
+        current = pending.get(key)
+        before = (item.watched, item.view_offset_ms)
+        f = {"item_id": item.id, "server_id": item.server_id, "position_ms": 0, "watched": watched}
+        item.watched, item.view_offset_ms = watched, 0
+        self._refresh_homes([f], exact=True, reload=False)
+        if current is not None:
+            current["wanted"] = watched
+            return
+        state = pending[key] = {"wanted": watched, "confirmed": before}
         prov = self.provider_for(item)
 
-        gen = getattr(self, "src_gen", 0)
+        def done(sent, success):
+            if pending.get(key) is not state:
+                return
+            if gen != getattr(self, "src_gen", 0):
+                del pending[key]
+                return
+            if success:
+                state["confirmed"] = (sent, 0)
+            if state["wanted"] != sent:
+                send(state["wanted"])
+                return
+            del pending[key]
+            item.watched, item.view_offset_ms = state["confirmed"]
+            f.update(watched=item.watched, position_ms=item.view_offset_ms)
+            self._refresh_homes([f], exact=True, reload=success)
+            if not success:
+                self.toast("Couldn't update played status")
+            elif sent:
+                self.watch_played(item.extra.get("guid") or self.watchlist.guid_of(item.server_id, item.id))
 
-        def work():
-            try:
-                if watched:
-                    prov.scrobble(item)
-                elif hasattr(prov, "unscrobble"):
-                    prov.unscrobble(item)
-                if watched:                          # Only a good mark
-                    self.post(lambda: gen == self.src_gen and self.watch_played(
-                        item.extra.get("guid") or self.watchlist.guid_of(item.server_id, item.id)))
-            finally:
-                # Reload Home only after the server has the change, or it puts the old copy back.
-                self.post(lambda: self._refresh_homes([f], exact=True))
-        f = {"item_id": item.id, "server_id": item.server_id, "position_ms": 0, "watched": watched}
-        self._refresh_homes([f], exact=True, reload=False)
-        threading.Thread(target=work, daemon=True).start()
+        def send(value):
+            def work():
+                try:
+                    if value:
+                        prov.scrobble(item)
+                    else:
+                        prov.unscrobble(item)
+                except Exception as e:
+                    L.info("watch status update failed: %s", type(e).__name__)
+                    self.post(lambda: done(value, False))
+                else:
+                    self.post(lambda: done(value, True))
+            threading.Thread(target=work, daemon=True).start()
+        send(watched)
 
     def watch_played(self, guid=None):
         """The Watchlist is stale after a play; an open Watchlist screen loads it again."""
@@ -985,6 +1015,9 @@ class App:
     def _refresh_homes(self, files, exact=False, reload=True):
         """files: [{item_id, position_ms, watched}]. Playback results only ever set watched
         (exact=False); mark played/unplayed sets it either way (exact=True)."""
+        # Update cached tiles even when the Watchlist screen is closed.
+        if reload and hasattr(self, "watchlist"):
+            self.watchlist.apply_files(files, exact)
         # Every screen in the stack that lists items takes the change (Home, Episodes, Detail).
         for scr in self.stack:
             fn = getattr(scr, "apply_files", None)
@@ -1164,6 +1197,11 @@ class App:
         # corrupted memory on Batocera (segfaults after returns from playback). The UI
         # window is the only one left when mpv closes, and the pad works without focus.
         if res.get("files"):
+            # A newer playback result takes precedence over a pending manual mark.
+            pending = getattr(self, "_pending_marks", {})
+            if pending:
+                for f in res["files"]:
+                    pending.pop((self.src_gen, f.get("server_id"), f["item_id"]), None)
             self._refresh_homes(res["files"])
             for f in res["files"]:
                 if f.get("watched"):                 # A played item

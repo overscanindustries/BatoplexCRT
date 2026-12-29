@@ -149,6 +149,19 @@ class TestKeys(Base):
 
 
 class TestResults(Base):
+    def test_select_in_same_frame_as_late_reply(self):
+        self.app.sources.provs.append(Prov("O", [Row("movie", "Movies", [mov(90, "O")])]))
+        self.press("char:m", "char:o")
+        self.s.update()
+        self.app.posted.pop(0)()
+        self.s.update()
+        self.press(inputs.OK, inputs.RIGHT, inputs.RIGHT)
+        self.s.update()
+        self.assertEqual(self.s.item.id, "3")
+        self.app.posted.pop(0)()
+        self.press(inputs.OK)
+        self.assertEqual(self.app.opened[-1].id, "3")
+
     def test_enter_goes_to_results_and_opens(self):
         self.type("mo")
         self.assertEqual(self.home.queries, ["mo"])

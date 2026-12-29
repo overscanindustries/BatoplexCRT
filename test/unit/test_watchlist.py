@@ -289,7 +289,7 @@ class TestWorkersAndWrites(unittest.TestCase):
             app.run()
         self.assertFalse(wl.state("k"))
         self.assertEqual(wl.pending, {})
-        self.assertEqual(app.toasts, ["Removed from Watchlist", "Can't change your Watchlist"])
+        self.assertEqual(app.toasts, ["Removed from Watchlist", "Couldn't add to Watchlist"])
 
     def test_failed_write_puts_back_only_that_title(self):
         app, wl = make()

@@ -70,7 +70,7 @@ class WatchGrid(GridView):
             self.filters, self.filter_label = {"type": k}, label
             self.query()
         self.app.open_menu([(label, lambda k=k, label=label: use(k, label))
-                            for k, label in FILTERS], title="FILTER", settings=False)
+                            for k, label in FILTERS], title="Filter", settings=False)
 
     def focus_line(self):
         """With more than one server in use, the focused title adds its
@@ -176,21 +176,23 @@ class WatchlistScreen(Screen):
         from .actions import item_rows
         return item_rows(self, it)
 
-    def apply_files(self, files, exact=False, reload=True):
-        self.wl.apply_files(files, exact)
-
     def theme_ref(self):
         return None
 
     @property
     def menu_title(self):
-        return "WATCHLIST"
+        return "Watchlist"
 
     def _empty_line(self):
-        """The how-to line only when the Watchlist itself has no
-        title after its load (not when a filter or a missing server copy hides them)."""
-        if self.wl.loaded_at is None or self.wl.view_titles():
+        """Explain why the grid is empty: filtered out, unavailable on connected servers, or
+        no Watchlist titles yet."""
+        if self.wl.loaded_at is None:
             return None
+        filt = self.grid.filters.get("type") or "all"
+        if filt != "all" and self.wl.shown():
+            return "Try changing the Filter"
+        if self.wl.view_titles():
+            return "None of your Watchlist titles are on your servers"
         return "Use Add to Watchlist on a movie or show"
 
     def menu_items(self):

@@ -161,7 +161,7 @@ class TestScreen(unittest.TestCase):
         menus = []
         app.open_menu = lambda rows=None, title=None, settings=True: menus.append(title)
         scr.handle(inputs.Y)                        # filter, not Search
-        self.assertEqual((app.searches, menus), (0, ["FILTER"]))
+        self.assertEqual((app.searches, menus), (0, ["Filter"]))
         pushed = WS.WatchlistScreen(app)            # from More: not a root
         pushed.handle(inputs.BACK)
         pushed.handle(inputs.LB)
@@ -250,13 +250,13 @@ class TestPin(unittest.TestCase):
         app.watch_visible = lambda: True
         app.settings.set_pins([{"server": "A", "section": 6}, dict(config.WATCH_ENTRY)])
         m = MoreScreen(app)
-        self.assertEqual([(r[0], r[2], r[3]) for r in m.rows()[2:4]],
-                         [("gap", "", ""), ("watchpin", "Watchlist", "Pinned")])
+        self.assertEqual([(r[0], r[2], r[3]) for r in m.rows()[3:5]],
+                         [("head", "Other Sources", ""), ("watchpin", "Watchlist", "Pinned")])
         m.handle(inputs.DOWN)                        # from Movies to Watchlist
         self.assertEqual([t for t, _f in m.menu_items()], ["Unpin", "Move Up"])
         m.handle(inputs.X)
         self.assertEqual(app.settings.pin_list(), [("A", 6)])
-        self.assertEqual(m.rows()[3][3], "")
+        self.assertEqual(m.rows()[4][3], "")
         app.images = Images()
         m.handle(inputs.OK)                          # opens it, not as a root
         scr = app.pushed[-1]
@@ -283,12 +283,16 @@ if __name__ == "__main__":
 
 
 class TestEmptyLine(unittest.TestCase):
-    """The how-to line only for a Watchlist with no title."""
+    """Explain why the grid is empty: filtered out, unavailable on connected servers, or empty."""
 
-    def test_line_only_when_the_list_has_no_title(self):
-        app = app_with([])
+    def test_empty_line_states(self):
+        app = app_with([it("a", typ="movie")])
         scr = WS.WatchlistScreen(app, root=True)
-        self.assertIsNone(scr._empty_line())          # a saved title a filter hides
+        scr.grid.filters = {"type": "show"}
+        self.assertEqual(scr._empty_line(), "Try changing the Filter")
+        scr.grid.filters = {"type": "all"}
+        app.watchlist.items = []
+        self.assertEqual(scr._empty_line(), "None of your Watchlist titles are on your servers")
         app.watchlist.titles = []
         self.assertEqual(scr._empty_line(), "Use Add to Watchlist on a movie or show")
         app.watchlist.loaded_at = None                # not loaded yet

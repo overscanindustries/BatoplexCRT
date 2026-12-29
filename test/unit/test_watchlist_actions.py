@@ -179,11 +179,12 @@ class TestStale(unittest.TestCase):
         with mock.patch("threading.Thread") as T:
             App.mark_watched(a, it, True)
             target = T.call_args.kwargs["target"]
-        with self.assertRaises(Exception):
-            target()
+        target()
         for fn in a.posted:
             fn()
         self.assertFalse(a.watchlist.stale)
+        self.assertFalse(it.watched)
+        self.assertTrue(a.toasts)
         a.posted.clear()
         prov.scrobble = mock.Mock()
         with mock.patch("threading.Thread") as T:
@@ -193,6 +194,60 @@ class TestStale(unittest.TestCase):
             fn()
         self.assertTrue(a.watchlist.stale)
         self.assertEqual(a.loads, [1])                              # the open screen loads again
+
+    def test_failed_mark_restores_progress(self):
+        a = self.app()
+        it = Item("9", "movie", "M", server_id="A", view_offset_ms=51000)
+        a.provider_for = lambda i: types.SimpleNamespace(scrobble=mock.Mock(side_effect=OSError()))
+        a._refresh_homes = mock.Mock()
+        with mock.patch("threading.Thread") as thread:
+            App.mark_watched(a, it, True)
+            thread.call_args.kwargs["target"]()
+        a.posted.pop()()
+        self.assertEqual((it.watched, it.view_offset_ms), (False, 51000))
+        self.assertEqual(a._refresh_homes.call_args.args[0][0]["position_ms"], 51000)
+        self.assertFalse(a._refresh_homes.call_args.kwargs["reload"])
+
+    def test_late_mark_does_not_change_another_profile(self):
+        a = self.app()
+        it = Item("9", "movie", "M", server_id="A")
+        a.provider_for = lambda i: types.SimpleNamespace(scrobble=mock.Mock())
+        a._refresh_homes = mock.Mock()
+        with mock.patch("threading.Thread") as thread:
+            App.mark_watched(a, it, True)
+            thread.call_args.kwargs["target"]()
+        a.src_gen += 1
+        a._refresh_homes.reset_mock()
+        a.posted.pop()()
+        a._refresh_homes.assert_not_called()
+        self.assertFalse(a.watchlist.stale)
+
+    def test_repeated_marks_are_sent_in_order(self):
+        a = self.app()
+        it = Item("9", "movie", "M", server_id="A")
+        provider = mock.Mock()
+        a.provider_for = lambda i: provider
+        a._refresh_homes = mock.Mock()
+        with mock.patch("threading.Thread") as thread:
+            App.mark_watched(a, it, True)
+            App.mark_watched(a, it, False)
+            self.assertEqual(thread.call_count, 1)
+            thread.call_args.kwargs["target"]()
+            a.posted.pop()()
+            self.assertEqual(thread.call_count, 2)
+            thread.call_args.kwargs["target"]()
+            a.posted.pop()()
+        self.assertEqual(provider.method_calls, [mock.call.scrobble(it), mock.call.unscrobble(it)])
+        self.assertFalse(it.watched)
+
+    def test_progress_reaches_closed_watchlist(self):
+        a = self.app()
+        a.stack = []
+        tile = {"type": "movie", "offset": 0}
+        a.watchlist.found[("A", "abc")] = {"key": "9", "tile": tile}
+        App._refresh_homes(a, [{"server_id": "A", "item_id": "9", "position_ms": 32000,
+                                "watched": False}])
+        self.assertEqual(tile["offset"], 32000)
 
     def test_one_more_load_30_s_later(self):
         a = make_app(Prov(), titles=["abc"])
