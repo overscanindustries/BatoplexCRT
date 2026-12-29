@@ -1,23 +1,21 @@
 # Configuration
 
+[Settings](#settings) · [Side panel & More](#side-panel-and-more) · [Screen saver](#screen-saver) · [Playback menu](#playback-menu) · [Queue & playlists](#queue-and-playlists) · [Channels](#channels) · [Radio](#radio) · [Visualizer](#visualizer) · [Server connections](#server-connections) · [`settings.json`](#settingsjson)
+
 ## Settings
 
-Open **Settings** from the side panel or the item menu.
-Press Menu or hold A to open the item menu.
-Press B to go back.
+Open **Settings** from the side panel or from any item menu (**Menu** or hold **A**). Press **B** to go back.
 
 | Page | Controls |
 |---|---|
-| Playback | Skip Intro, Skip Credits, Auto Play, Show Up Next, Auto Play Countdown Time, Passout Protection, Rewind on Resume |
-| Video & Audio | Home Streaming, Remote Streaming, Display Mode, Night Audio |
-| Appearance | Theme, High Contrast, Menu Sounds for Hearth, Theme Music, Theme Music Volume |
-| Screen Saver | Type, Start After, music behavior, customization and preview |
-| TV Setup | Screen Calibration, Flicker Filter, Test Patterns |
-| Account & System | Server information, user selection, automatic sign-in, Start on Boot, Sign Out |
+| **Playback** | Skip Intro, Skip Credits, Auto Play, Show Up Next, Auto Play Countdown Time, Passout Protection, Rewind on Resume |
+| **Video & Audio** | Home Streaming, Remote Streaming, Display Mode, Night Audio |
+| **Appearance** | Theme, High Contrast, Menu Sounds (Hearth), Theme Music, Theme Music Volume |
+| **Screen Saver** | Type, Start After, During Music, Customize, Preview Full Screen |
+| **TV Setup** | Screen Calibration, Flicker Filter, Test Patterns |
+| **Account & System** | Server, Switch User, Automatically Sign In, Start on Boot, Sign Out |
 
-Each profile keeps its own Playback and Appearance settings.
-Turn on Auto Play to show the next episode settings and Passout Protection.
-Display Mode sets the default for videos without an individual setting.
+Each profile keeps its own **Playback** and **Appearance** settings. Turning on **Auto Play** reveals the Up Next and Passout Protection options. **Display Mode** sets the default framing for videos that don't have a per-title choice.
 
 ### Screen Calibration
 
@@ -35,87 +33,73 @@ The playback controls temporarily raise low subtitles. Subtitles that form part 
 
 ### Test Patterns
 
-In Test Patterns, press Left or Right to change the pattern.
-Press Up or Down to change the variant.
-Press Menu for Flicker Filter and Show Pattern Info.
+In **TV Setup > Test Patterns**, press **Left** or **Right** to switch patterns and **Up** or **Down** to cycle variants. Press **Menu** to toggle **Flicker Filter** and **Show Pattern Info**.
 
-Automatically Sign In skips user selection and personal identification number (PIN) entry at startup.
-Use it only on a trusted device. Batoplex requires another selection if Plex removes the saved profile.
-On supported Batocera installations, Start on Boot asks before it replaces the current startup game.
-Turning this option off does not restore the previous game.
+### Account & System
+
+- **Automatically Sign In** skips profile selection and PIN entry at startup. Use it only on a trusted TV; Batoplex asks you to pick a profile again if Plex removes the saved user.
+- **Start on Boot** (on supported Batocera installs) asks before replacing your current startup game. Turning it off later does not restore the previous startup game.
 
 ## Side panel and More
 
-Press B on Home to open the side panel. Press Up from Home to go directly to Settings.
-Home and Search stay at the top. Now Playing appears during audio playback.
-Your pins come next. Play Queue appears when the video queue contains items.
-More and Settings stay at the bottom.
+Press **B** on Home to open the side panel, or press **Up** on Home to jump straight to **Settings**.
 
-Each profile starts with up to three libraries from the primary server.
-If there are more than three, Batoplex selects one library for each available type.
-It prefers Movies, TV Shows and Music. Otherwise, it selects the first name in alphabetical order for each type.
-You can remove all pins. Batoplex does not automatically pin new libraries.
+- **Home** and **Search** stay at the top; **Now Playing** appears during audio playback.
+- Your pinned sources come next, followed by **Play Queue** whenever the video queue has items.
+- **More** and **Settings** stay at the bottom.
 
-Open **More** to see libraries by server.
-**Other Sources** lists available destinations such as Watchlist, Channels, Playlists and Radio.
-Press Menu on a destination or library to pin, unpin or move it.
-**Channels & Radio** contains channel setup or management and Add Radio Stations.
+Each profile starts with up to three pinned libraries from your primary server (preferring Movies, TV Shows, and Music, or the first library alphabetically for each type). You can unpin everything; Batoplex never auto-pins new libraries later.
 
-Batoplex pins Watchlist once when it becomes available.
-Playlists starts without a pin. Only the profile that first sets up Channels or Radio gets that pin automatically.
-Other profiles can open the same channels and stations from More.
+Open **More** to browse everything across your servers:
+
+- **Libraries** grouped by server.
+- **Other Sources** lists Watchlist, Channels, Playlists, and Radio as they become available.
+- **Channels & Radio** opens channel setup/management and **Add Radio Stations**.
+
+Press **Menu** (or **X** on a controller) on any library or source in **More** to pin, unpin, or reorder it. Watchlist pins itself once when first available; Playlists starts unpinned; and only the profile that first sets up Channels or Radio gets that pin automatically (other profiles can open them from **More**).
 
 ## Screen saver
 
-Open **Settings > Screen Saver**. New installations use Aquarium after five minutes of inactivity.
-An upgrade keeps the previous selection. Starfield replaces Polygons and Tunnel.
-Shuffle removes retired selections. If the list contained only retired selections, Shuffle uses Starfield.
+Open **Settings > Screen Saver**. New installs default to **Aquarium** after 5 minutes of inactivity.
 
-Press Left or Right on Type to change the selection.
-Press A to open the list with a live preview. Press A to accept or B to cancel.
-Start After has four choices. Select Off, 3 Minutes, 5 Minutes or 10 Minutes.
-You can still change settings and use Preview Full Screen when the timer is off.
+- Press **Left** / **Right** on **Type** to cycle savers, or press **A** for a list with live previews (**A** accepts, **B** cancels).
+- **Start After** offers **Off**, **3 Minutes**, **5 Minutes**, or **10 Minutes**. You can still customize savers and use **Preview Full Screen** when the timer is off.
+- **During Music** chooses **Visualizer**, **Album Art**, or **Screen Saver**. **Weather** plays its own selected playlist; **Shuffle** follows each saver's music setting. **Preview Full Screen** always shows the selected saver even while music is playing.
 
-During Music selects Visualizer, Album Art or Screen Saver.
-Weather has its own playlist. Shuffle uses the music setting of each selected saver.
-Preview Full Screen shows the selected saver even during music playback.
+> Upgrading from an earlier version keeps your previous screen saver. **Starfield** replaces the retired Polygons and Tunnel savers (and replaces them in Shuffle if nothing else was selected).
 
 ### Aquarium
 
-The planted tank contains two red shrimp, two blue shrimp and one mystery snail.
-Select **Customize** to change these settings.
+The planted tank includes two red shrimp, two blue shrimp, and a mystery snail. Open **Customize** to adjust:
 
 | Tank Style | Fish | Activity |
 |---|---|---|
-| Peaceful | A goldfish, an angelfish, a guppy and a cory catfish | Calm |
-| Classic (default) | The four Peaceful fish plus a discus, a betta and a second guppy | Normal |
-| Lively | The seven Classic fish plus five neon tetras and a pleco | Lively |
+| **Peaceful** | Goldfish, angelfish, guppy, and cory catfish | Calm |
+| **Classic** *(default)* | Peaceful fish plus a discus, betta, and second guppy | Normal |
+| **Lively** | Classic fish plus five neon tetras and a pleco | Lively |
 
-Lighting defaults to Day & Night. You can also select Daylight or Moonlight.
-Feeding defaults to Normal. You can also select Off, Rarely or Often.
-During a full screen preview, press Left or Right to see events such as feeding or a shrimp riding the snail.
+- **Lighting** defaults to **Day & Night** (or choose **Daylight** or **Moonlight**).
+- **Feeding** defaults to **Normal** (or choose **Off**, **Rarely**, or **Often**).
+- During **Preview Full Screen**, press **Left** or **Right** to trigger tank events such as feeding or a shrimp hitching a ride on the snail.
+- **Restore Defaults** asks for confirmation and resets only Aquarium (keeping **Start After**, **During Music**, and other savers intact).
 
-Mixed, Reef and Freshwater settings now use Classic.
-A previous custom population can show **Custom** until you select a tank style.
-**Restore Defaults** asks for confirmation. It keeps During Music, Start After and the settings of other savers.
+*(Upgrading from Mixed, Reef, or Freshwater switches to **Classic**; older custom populations display **Custom** until you pick a Tank Style.)*
 
 ### Other screen savers
 
-- **Bounce** shows posters from pinned libraries or a DVD Video logo. Change Color applies when a logo hits a wall.
-- **Digital Rain** has controls for Color, Speed, Density, Text Size and Characters.
-- **Library Art** shows artwork from pinned libraries, the clock and the title.
-- **Flying Objects** shows toasters, televisions or both.
-- **3D Maze**, **Fireplace**, **Night City**, **Pong** and **Starfield** have no additional controls.
-- **Weather** shows a local forecast. Use Automatic or enter a postal code or city. You can select a music playlist.
-- **Shuffle** changes every 5, 10 or 30 minutes. Select at least one saver. The default list excludes Library Art and Weather.
+- **Bounce** — Posters from pinned libraries or a DVD Video logo; **Change Color** tints the logo on wall bounces.
+- **Digital Rain** — Controls for **Color**, **Speed**, **Density**, **Text Size**, and **Characters**.
+- **Library Art** — Rotating artwork from pinned libraries with the clock and title.
+- **Flying Objects** — Toasters, TVs, or both.
+- **Weather** — Local forecast using **Automatic** location or a manual **City or ZIP**, with an optional music playlist.
+- **Shuffle** — Rotates savers every 5, 10, or 30 minutes (at least one saver must stay on; Library Art and Weather are off by default).
+- **3D Maze**, **Fireplace**, **Night City**, **Pong**, and **Starfield** — Ready out of the box with no extra options.
 
-Automatic location uses the network address that plex.tv sees.
-[Open-Meteo](https://open-meteo.com) receives your city or postal code when you save a location.
-Forecast requests include coordinates rounded to two decimal places. They do not include a Plex token.
+**Weather privacy:** **Automatic** location uses the network address seen by `plex.tv`. Saving a manual location sends your city or ZIP to [Open-Meteo](https://open-meteo.com). Forecast requests send coordinates rounded to two decimal places and never include a Plex token.
 
 ## Playback menu
 
-Press Menu during playback:
+Press **Menu** during video playback:
 
 - **Display Mode** changes the view for the current movie or series. Press A to select a mode.
   Select the device default to remove the saved choice for your profile.
@@ -126,114 +110,85 @@ Press Menu during playback:
   All modes preserve the proportions of the picture and keep 4:3 video whole.
   Black bars in the video file remain part of the frame.
   The update from Screen Margins resets calibration and old display preferences. It preserves audio and subtitle selections.
-- **Quality:** for this video only. With Automatic, Batoplex lowers the quality if a remote
-  video keeps buffering.
-- **Sleep Timer:** 15 to 90 minutes, or the end of the episode, video or track. The Now
-  Playing menu has it too.
+- **Quality** — Applies to the current video only. On **Automatic**, Batoplex steps down quality if a remote stream keeps buffering.
+- **Sleep Timer** — Stops playback after 15 to 90 minutes, or at the end of the episode, video, or track. Also available from the **Now Playing** menu.
 
 ## Queue and playlists
 
-Press Menu on a movie, episode, show, album, track or playlist for **Play Next**, **Add to
-Queue** and **Add to Playlist**. While the video queue has items, **Play Queue** in the menu
-and the side panel opens it. Press Menu on a playlist entry to move or remove it, and on a
-playlist to rename or delete it. Smart playlists can only be played, and a shared server can
-refuse changes.
+Press **Menu** (or hold **A**) on a movie, episode, show, album, track, or playlist for **Add to Queue**, **Play Next**, and **Add to Playlist**. When the video queue has items, **Play Queue** appears in both the side panel and item menus.
 
-Item menus use the same order on every screen: the play actions, Mark as Played, Watchlist,
-Play Next, Add to Queue, Add to Playlist, Go to Show (or Album, Artist), Details, then the
-rows of that screen.
+Inside a playlist, open the menu on an entry to **Move** or **Remove from Playlist**, or on the action buttons to **Rename** or **Delete Playlist**. Smart playlists are read-only, and shared servers may refuse edits.
+
+Item menus follow a consistent order across the app: playback actions, Mark as Played, Watchlist, Add to Queue, Play Next, Add to Playlist, Go to Show / Album / Artist, Details, and screen-specific rows (such as **Pin Library** / **Unpin Library** inside a library).
+
+## Channels
+
+Open **More > Channels & Radio > Set Up Channels > Make Channels for Me**. Batoplex suggests up to 10 themed channels and two marathons based on English genre tags and your pinned libraries (a movie theme needs at least 30 movies and 48 hours; a series theme needs 5 shows and 48 hours). You can toggle additional channels under **Suggested**, or choose **Add a Channel** directly for smaller libraries. Once saved, **Channels** appears in the side panel.
+
+To customize your lineup, open **More > Channels & Radio > Manage Channels** (or press **Menu** in the guide):
+
+- **Add a Channel** lets you pick a suggestion or use **Choose What Plays** for any show, genre, network, collection, playlist, or library.
+- Press **A** on a channel to **Rename**, edit its **Schedule**, **Move**, **Turn Off**, or **Delete Channel**.
+- **Schedule** lets you add time blocks that play different content at different hours or days. Each broadcast day starts at **4:00 AM**, so blocks cannot start at 4:00 AM.
+- **Start Over** resets all channels (after confirmation) and runs **Make Channels for Me** again.
+
+Channels behave like live TV, so seeking is disabled.
+
+| Button | Channels |
+|---|---|
+| **Up / Down** | Change channel |
+| **LB** | Last channel |
+| **A** | Show info banner; press again to pause |
+| **RB** | Guide over picture (**A** tunes, **B** closes, **LT/RT** page) |
+| **B** | Close banner, then return to guide |
+
+## Radio
+
+To find stations right on the TV, open **More > Channels & Radio > Add Radio Stations** (or the last row inside **Radio**). The screen starts with popular stations; type two or more characters to search by name. Press **A** to add or remove a station, and **X** (or **Menu > Play**) to preview it first. To remove a saved station later, open **Menu > Remove from Radio**.
+
+Directory listings come from [radio-browser.info](https://www.radio-browser.info), which receives your search text. Added stations are appended to `radio.m3u` without disturbing your existing entries.
+
+You can also edit `radio.m3u` directly in the same folder as `settings.json` (up to 200 `http`/`https` stations; entries without `#EXTINF` show their host name):
+
+```m3u
+#EXTM3U
+#EXTINF:-1,Station Name
+https://example.com/stream.aac
+```
+
+## Visualizer
+
+Open the visualizer from **Now Playing** by pressing **Y** or selecting the last button in the bar. Press **Left/Right** to switch presets, **LT/RT** to change tracks, **A** to pause, and **B** to return while music keeps playing. When **During Music** is set to **Visualizer**, it launches automatically when the screen saver triggers during audio playback.
+
+To add your own presets, place `.milk` files and any textures in a `visualizer/` folder next to `settings.json` (subfolders are supported). Batoplex mixes them in with the four built-in presets.
 
 ## Server connections
 
-Batoplex identifies itself as Batoplex. It looks for an encrypted connection to your Plex server.
-The default settings permit unencrypted HTTP only on the same computer.
+Batoplex identifies itself as **Batoplex** and prefers encrypted HTTPS connections to your Plex server. By default, plain HTTP is allowed only for loopback addresses on the same machine.
 
-If an older server requires HTTP, set `allow_insecure_local` to `true` in `settings.json`.
-Use this only on a trusted network. An unencrypted connection exposes the Plex token and media to network observers.
-Batoplex still prefers HTTPS. It permits HTTP fallback only for private numeric addresses.
-The same rule applies to `server_url`. A saved address that fails this check triggers a new server search.
+If an older LAN server requires plain HTTP, set `allow_insecure_local` to `true` in `settings.json`. Only do this on a trusted network — unencrypted HTTP exposes your Plex token and traffic on the LAN. Batoplex still prefers HTTPS and allows HTTP fallback only for private IP addresses (including `server_url`).
 
 ## settings.json
 
-A few options are only in the settings file:
+A few advanced options live only in `settings.json`:
 
-- Batocera: `/userdata/system/batoplex/data/settings.json`
-- Desktop: `~/.batoplex/settings.json`
+- **Batocera:** `/userdata/system/batoplex/data/settings.json`
+- **Desktop:** `~/.batoplex/settings.json`
 
-Quit Batoplex before you edit it.
+Quit Batoplex before editing the file manually.
 
 | Key | Default | What it does |
 |---|---|---|
-| `server_url` | `""` | Preferred address, for example `"https://media.example.org:32400"` |
-| `allow_insecure_local` | `false` | Permit unencrypted local fallback |
-| `hidden_libraries` | `[]` | Library ids to hide (on your own server) |
-| `sub_scale` | `1.0` | Subtitle size |
-| `mpv_extra` | `[]` | Extra mpv options, for example `["--hwdec=no"]` |
+| `server_url` | `""` | Preferred server URL, e.g. `"https://media.example.org:32400"` |
+| `allow_insecure_local` | `false` | Allow plain HTTP fallback on private LAN IPs |
+| `hidden_libraries` | `[]` | Library section IDs to hide on your own server |
+| `sub_scale` | `1.0` | Subtitle scale multiplier |
+| `mpv_extra` | `[]` | Extra `mpv` flags, e.g. `["--hwdec=no"]` |
 
-A library id is the number after `source=` in the address bar when you open the library in
-Plex Web.
+Find a library ID after `source=` in the Plex Web address bar when viewing that library:
 
 ```json
 {
   "hidden_libraries": [8]
 }
 ```
-
-## Channels
-
-Open **More** > **Set Up Channels** > **Make Channels for Me**. Batoplex suggests up to 10 themed channels and two marathons.
-Suggestions depend on English genre names and the size of your pinned libraries.
-A movie theme needs 30 movies and 48 hours. A series theme needs five shows and 48 hours.
-For a smaller library, select **Add a Channel** and choose the content yourself. You can turn on more channels under **Suggested**. A **Channels** row then shows in
-the side panel.
-
-To add one channel, open **More** > **Manage Channels** > **Add a Channel**, or press Menu in
-the guide. Pick a channel under **Suggested**, or use **Choose What Plays** to pick a show,
-genre, network, collection, playlist or library. In **Manage Channels**, press A on a channel
-to rename, move, turn off or delete it. **Start Over** makes a new set.
-
-To play different things at different times, choose **Schedule** on a channel and add a time
-block. Pick what plays, and Batoplex suggests a start time and days. The schedule starts each
-day at 4:00, so a block cannot start then.
-
-Channels play like live TV, so you cannot seek.
-
-| Button | Channels |
-|---|---|
-| Up / Down | Change channel |
-| LB | Last channel |
-| A | Info banner; again to pause |
-| RB | Guide over the picture (A tunes, B closes, LT/RT change the page) |
-| B | Close the banner, then go to the guide |
-
-## Radio
-
-To add internet radio, put your stations in `radio.m3u` in the same folder as
-`settings.json`:
-
-```
-#EXTM3U
-#EXTINF:-1,Station name
-https://example.com/stream.aac
-```
-
-Open **More > Radio** to access these stations. Only `http` and `https` links work, up to 200
-stations. A link with no `#EXTINF` name shows its host name.
-
-To find stations on the TV, open **More** > **Add Radio Stations**, or the last row in
-**Radio**. The list shows popular stations. Type two or more characters to search by name.
-Press A to add or remove a station, and X to listen first. To remove a station from Radio,
-press Menu on it and choose **Remove from Radio**.
-
-The list comes from [radio-browser.info](https://www.radio-browser.info), and your search
-text goes to that service. Batoplex adds each station to the end of `radio.m3u` and does not
-change your other lines.
-
-## Visualizer
-
-Open it from Now Playing with Y or the last button in the row. Left/Right change the
-preset, LT/RT change the track, A pauses, and B goes back while the music keeps playing. When the
-screen saver starts during music, the visualizer shows instead (During Music).
-
-To add your own presets, put `.milk` files and their textures in a `visualizer` folder next
-to `settings.json`. Subfolders are fine. Batoplex mixes them with its built-in presets.

@@ -16,7 +16,7 @@ body:
     id: version
     attributes:
       label: Batoplex version
-      placeholder: 0.1.0
+      placeholder: 0.1.1
     validations:
       required: true
   - type: input
@@ -52,4 +52,4 @@ body:
     id: notes
     attributes:
       label: Notes
-      description: Settings you changed (`mpv_extra`, margins, flicker filter), playback issues, or anything else.
+      description: Settings you changed (`mpv_extra`, screen calibration, flicker filter), playback issues, or anything else.
