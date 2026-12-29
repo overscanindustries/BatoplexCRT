@@ -321,7 +321,7 @@ cp $H15/batoplex.log $OUT/app15.log
 H16=/tmp/bphome16; rm -rf $H16; mkdir -p $H16; : > /tmp/mock_plex.log; : > /tmp/mock2.log
 cp $H15/auth.json $H15/settings.json $H16/
 BATOPLEX_HOME=$H16 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,ok,wait:150,rb,wait:150,ok,wait:120,ok,wait:120,right,right,wait:10,menu,ok,wait:60,shot:$OUT/p77-add-to-playlist.png,ok,wait:30,x,x,x,x,x,x,x,x,x,x,x,x,char:q,char:z,char:x,down,wait:10,shot:$OUT/p78-name.png,ok,wait:60,back,wait:20,back,wait:20,back,wait:20,up,up,up,ok,wait:120,down,wait:30,menu,down,down,ok,wait:10,right,wait:30,menu,down,down,ok,wait:20,back,wait:20,down,down,down,down,down,down,ok,wait:60,shot:$OUT/p79-queue.png,ok,waitstart,wait:60,back,waitplay,wait:30,exit"
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,ok,wait:150,rb,wait:150,ok,wait:120,ok,wait:120,right,right,wait:10,menu,ok,wait:60,shot:$OUT/p77-add-to-playlist.png,ok,wait:30,x,x,x,x,x,x,x,x,x,x,x,x,char:q,char:z,char:x,down,wait:10,shot:$OUT/p78-name.png,ok,wait:60,back,wait:20,back,wait:20,back,wait:20,up,up,up,ok,wait:120,down,wait:30,menu,down,down,down,ok,wait:10,right,wait:30,menu,down,down,down,ok,wait:20,back,wait:20,down,down,down,down,down,down,ok,wait:60,shot:$OUT/p79-queue.png,ok,waitstart,wait:60,back,waitplay,wait:30,exit"
 echo "run16 exit: $?"
 python3 - <<'P'
 import json
