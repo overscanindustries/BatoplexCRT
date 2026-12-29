@@ -1,11 +1,4 @@
-"""Screen saver types and their options. No pygame here: config.py reads it.
-
-SAVERS: type -> (label, options). An option is (key, label, choices, default, when); choices are
-(value, label); when is None or (other key, value or tuple of values) (the row shows only
-then). Every type also
-has During Music (MUSIC), except the types in NO_MUSIC_ROW. Only changed values are saved, in
-settings["saver_opts"][type].
-"""
+"""Screen saver types and their options. No pygame here: config.py reads it."""
 
 ON_OFF = [(False, "Off"), (True, "On")]          # right turns on
 SPEED = [("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")]
@@ -13,72 +6,60 @@ SIZE = [("small", "Small"), ("medium", "Medium"), ("large", "Large")]
 
 # The visualizer when the engine runs, else the album art.
 MUSIC = ("music", "During Music", [("vis", "Visualizer"), ("album", "Album Art"),
-                                   ("keep", "Keep Running")], "vis", None)
+                                   ("keep", "Screen Saver")], "vis", None)
 
 SAVERS = {
+    "maze": ("3D Maze", []),
+    "aquarium": ("Aquarium", [
+        ("style", "Tank Style", [("peaceful", "Peaceful"), ("classic", "Classic"),
+                                  ("lively", "Lively")], "classic", None),
+        ("moon", "Lighting", [("off", "Daylight"), ("20", "Day & Night"), ("always", "Moonlight")],
+         "20", None),
+        ("feed", "Feeding", [("off", "Off"), ("rare", "Rarely"), ("normal", "Normal"),
+                             ("often", "Often")], "normal", None),
+    ]),
     "bounce": ("Bounce", [
-        ("art", "Art", [("posters", "Posters"), ("dvd", "DVD Video Logo")], "posters", None),
-        ("logo", "Logo", [("classic", "Classic"), ("mark", "Official"), ("oval", "Oval")],
+        ("art", "Show", [("posters", "Posters"), ("dvd", "DVD Video Logo")], "posters", None),
+        ("logo", "Logo Style", [("classic", "Classic"), ("mark", "Official"), ("oval", "Oval")],
          "classic", ("art", "dvd")),
         ("count", "Count", [(n, str(n)) for n in range(1, 6)], 1, None),
-        ("colors", "Color Change at Walls", ON_OFF, True, ("art", "dvd")),
+        ("colors", "Change Color", ON_OFF, True, ("art", "dvd")),
         ("speed", "Speed", SPEED, "normal", None),
         ("size", "Size", SIZE, "medium", None),
     ]),
-    "art": ("Entertainment", []),
     "rain": ("Digital Rain", [
-        ("size", "Glyph Size", SIZE, "medium", None),
         ("color", "Color", [("green", "Green"), ("amber", "Amber"), ("white", "White"),
-                            ("accent", "Theme Accent")], "green", None),
+                            ("accent", "Theme Color")], "green", None),
         ("speed", "Speed", SPEED, "normal", None),
         ("density", "Density", [("low", "Low"), ("normal", "Normal"), ("high", "High")],
          "normal", None),
-        ("glyphs", "Glyph Set", [("kana", "Katakana"), ("ascii", "ASCII"), ("binary", "Binary")],
+        ("size", "Text Size", SIZE, "medium", None),
+        ("glyphs", "Characters", [("kana", "Katakana"), ("ascii", "Latin"), ("binary", "Binary")],
          "kana", None),
     ]),
-    "polygons": ("Polygons", []),
-    "stars": ("Starfield", []),
-    "pong": ("Pong", []),
+    "art": ("Library Art", []),
     "fire": ("Fireplace", []),
-    "tunnel": ("Tunnel", []),
-    "aquarium": ("Aquarium", [
-        ("tank", "Tank", [("mixed", "Mixed"), ("reef", "Reef"), ("fresh", "Freshwater")],
-         "mixed", None),
-        ("fish", "Fish", [("few", "Few"), ("normal", "Normal"), ("many", "Many")], "normal", None),
-        ("frogs", "Frogs", [(0, "None"), (1, "1"), (2, "2"), (3, "3")], 2,
-         ("tank", ("mixed", "fresh"))),
-        ("turtles", "Turtles", ON_OFF, True, None),
-        ("crabs", "Crabs & Snails", ON_OFF, True, None),
-        ("activity", "Activity", [("calm", "Calm"), ("normal", "Normal"), ("lively", "Lively")],
-         "normal", None),
-        ("feed", "Feeding Time", [("off", "Off"), ("rare", "Rarely"), ("normal", "Normal"),
-                                  ("often", "Often")], "normal", None),
-        ("big", "Sharks & Rays", ON_OFF, True, ("tank", ("mixed", "reef"))),
-        ("bursts", "Bubble Bursts", ON_OFF, True, None),
-        ("moon", "Moonlight", [("off", "Off"), ("20", "Every 20 Minutes"), ("always", "Always")],
-         "20", None),
-        ("pan", "Pan Speed", SPEED, "normal", None),
-    ]),
     "flying": ("Flying Objects", [
         ("objects", "Objects", [("toasters", "Toasters"), ("tvs", "CRT TVs"), ("mixed", "Mixed")],
          "toasters", None),
     ]),
     "city": ("Night City", []),
-    "maze": ("3D Maze", []),
-    "shuffle": ("Shuffle", [
-        ("every", "Change Every", [(5, "5 Minutes"), (10, "10 Minutes"), (30, "30 Minutes")],
-         10, None),
-    ]),
+    "pong": ("Pong", []),
+    "stars": ("Starfield", []),
     "weather": ("Weather", [
         ("place", "Location", [("auto", "Automatic"), ("custom", "ZIP or City")], "auto", None),
         ("units", "Units", [("auto", "Automatic"), ("f", "°F"), ("c", "°C")], "auto", None),
+    ]),
+    "shuffle": ("Shuffle", [
+        ("every", "Change Every", [(5, "5 Minutes"), (10, "10 Minutes"), (30, "30 Minutes")],
+         10, None),
     ]),
 }
 NO_MUSIC_ROW = ("weather", "shuffle")   # Weather: its own playlist; Shuffle: each saver's own
 # The types drawn by a module in batoplex/savers/ (class Saver). Bounce, Entertainment and
 # Digital Rain have their own code in saver.py.
-MODULES = {"polygons": "polygons", "stars": "stars", "pong": "pong", "fire": "fire",
-           "tunnel": "tunnel", "weather": "weather", "aquarium": "aquarium", "flying": "flying",
+MODULES = {"stars": "stars", "pong": "pong", "fire": "fire",
+           "weather": "weather", "aquarium": "aquarium", "flying": "flying",
            "city": "city", "maze": "maze"}
 
 
@@ -92,6 +73,11 @@ def options(kind):
     if kind not in NO_MUSIC_ROW:
         opts.append(MUSIC)
     return opts
+
+
+def customize_options(kind):
+    """The options shown on the Customize page for one type."""
+    return list(SAVERS[kind][1]) if kind in SAVERS else []
 
 
 def option(kind, key):
@@ -110,6 +96,19 @@ def get(settings, kind, key):
     return v if any(v == c[0] and type(v) is type(c[0]) for c in o[2]) else o[3]   # 1.0, 0
 
 
+def aquarium_style(settings):
+    """Only an exact match can use a preset name for an older population."""
+    raw = (settings["saver_opts"] or {}).get("aquarium") or {}
+    if "style" in raw:
+        return get(settings, "aquarium", "style")
+    if raw.get("sp_classic") or raw.get("shrimp", True) is not True:
+        return "custom"
+    pair = raw.get("fish", "normal"), raw.get("activity", "normal")
+    if pair == ("few", "calm"):
+        return "peaceful"
+    return "classic" if pair == ("normal", "normal") else "custom"
+
+
 def put(settings, kind, key, value):
     """Set an option. Only values that differ from the default are kept."""
     o = option(kind, key)
@@ -119,6 +118,9 @@ def put(settings, kind, key, value):
         mine.pop(key, None)
     else:
         mine[key] = value
+    if kind == "aquarium" and key == "style":
+        for legacy in ("fish", "shrimp", "activity", "sp_classic"):
+            mine.pop(legacy, None)
     if mine:
         opts[kind] = mine
     else:
@@ -128,7 +130,7 @@ def put(settings, kind, key, value):
 
 def visible(settings, kind):
     """The options that show for the current values (a `when` hides a row)."""
-    return [o for o in options(kind) if shows(settings, kind, o)]
+    return [o for o in customize_options(kind) if shows(settings, kind, o)]
 
 
 def shows(settings, kind, o):
@@ -141,6 +143,14 @@ def shows(settings, kind, o):
 def all_of(settings, kind):
     """{key: value} for every option of the type, and its extra values."""
     d = {o[0]: get(settings, kind, o[0]) for o in options(kind)}
+    if kind == "aquarium":
+        # Read old Classic populations without offering individual controls.
+        raw = (settings["saver_opts"] or {}).get(kind) or {}
+        for k, allowed in (("fish", ("few", "normal", "many")),
+                           ("activity", ("calm", "normal", "lively")),
+                           ("shrimp", (True, False, "only")), ("bursts", (True, False))):
+            if k in raw and any(type(raw[k]) is type(v) and raw[k] == v for v in allowed):
+                d[k] = raw[k]
     for k in EXTRA.get(kind, ()):
         d[k] = extra(settings, kind, k)
     return d
@@ -148,7 +158,7 @@ def all_of(settings, kind):
 
 # Values that are not pick lists (the Weather place and playlist): kept beside the options.
 EXTRA = {"weather": ("where", "playlist"), "shuffle": ("set",),
-         "aquarium": ("sp_reef", "sp_fresh", "sp_mixed")}
+         "aquarium": ("sp_classic",)}
 # Shuffle's default set: every type but Entertainment (it needs pinned art) and Weather
 # (its network and music).
 SHUFFLE_OUT = ("shuffle", "art", "weather")
@@ -191,16 +201,21 @@ AQ_SPECIES = [
     ("tetra", "Neon Tetra", "fresh"), ("guppy", "Guppy", "fresh"),
     ("pleco", "Pleco", "fresh"), ("cory", "Cory Catfish", "fresh"),
 ]
+AQ_CLASSIC = ("goldfish", "angel", "discus", "betta", "guppy", "cory")
 AQ_MIXED = ("clown", "yellowtang", "idol", "lion", "puffer", "seahorse", "jelly", "goldfish",
             "angel", "discus", "betta", "tetra", "guppy", "cory")
 
 
 def aq_choices(tank):
     """The species the list of a tank shows, in order."""
+    if tank == "classic":
+        tank = "fresh"
     return [k for k, _l, t in AQ_SPECIES if tank == "mixed" or t == tank]
 
 
 def aq_default(tank):
+    if tank == "classic":
+        return list(AQ_CLASSIC)
     return list(AQ_MIXED) if tank == "mixed" else aq_choices(tank)
 
 
@@ -228,14 +243,16 @@ def put_aq_species(settings, tank, keys):
 HELP = {
     "min": "How long the screen sits idle before it starts",
     "type": "Pick what the screen saver shows",
-    "preview": "See it full screen now. Press any button to stop.",
-    "aquarium.preview": "See it now. Left and Right show the rare moments.",
-    "music": "What shows when it starts while music plays",
+    "customize": "Change options for this screen saver",
+    "preview": "See it full screen; press any button to stop",
+    "restore": "Restore the Aquarium options to their defaults",
+    "aquarium.preview": "See it full screen (Left/Right trigger events)",
+    "music": "What the screen saver shows while music plays",
     "set": "Choose the screen savers Shuffle uses",
-    "species": "Choose the fish in this tank",
     "where": "Type a ZIP code or a city name",
     "playlist": "A music playlist to play with the weather",
-    "speed": "How fast it moves",
+    "bounce.speed": "How fast posters or logos move",
+    "rain.speed": "How fast the characters fall",
     "bounce.art": "Bounce your posters or a DVD Video logo",
     "bounce.logo": "The style of the DVD Video logo",
     "bounce.count": "How many bounce at one time",
@@ -245,20 +262,12 @@ HELP = {
     "rain.color": "The color of the characters",
     "rain.density": "How many columns fall at one time",
     "rain.glyphs": "Which characters fall",
-    "aquarium.tank": "A reef, a freshwater tank, or both mixed",
-    "aquarium.fish": "How many fish swim in the tank",
-    "aquarium.frogs": "How many frogs live in the tank",
-    "aquarium.turtles": "Show turtles in the tank",
-    "aquarium.crabs": "Show crabs and snails on the sand",
-    "aquarium.activity": "How busy the fish are",
+    "aquarium.style": "How many fish and how active they are",
     "aquarium.feed": "How often food drops into the tank",
-    "aquarium.big": "Let a shark or a ray swim past at times",
-    "aquarium.bursts": "Let bursts of bubbles rise at times",
-    "aquarium.moon": "Dim the tank to moonlight at times, or always",
-    "aquarium.pan": "How fast the view moves along the tank",
+    "aquarium.moon": "Switch between daylight and moonlight, or keep one",
     "flying.objects": "Which objects fly across the screen",
     "shuffle.every": "How long each screen saver shows",
-    "weather.place": "Find your location, or set a ZIP or city",
+    "weather.place": "Detect location automatically, or set a ZIP or city",
     "weather.units": "Show temperatures in °F or °C",
 }
 

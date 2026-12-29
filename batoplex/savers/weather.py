@@ -321,6 +321,8 @@ class Saver:
         if res is None:
             self.fails += 1
             self.next_try = time.monotonic() + weather.retry_s(self.fails)
+            self.cache.clear()
+            self.full = True
             return
         self.fails = 0
         self.place, self.units, self.reply, self.grid = res
@@ -333,7 +335,7 @@ class Saver:
         self._pages()
         self.cache.clear()
         self.full = True
-        L.info("weather: %s", self.place.get("name"))
+        L.info("weather location selected")
 
     def _pages(self):
         if not self.reply:
@@ -420,7 +422,7 @@ class Saver:
         the clock and the crawl."""
         ox, oy = self.off or (0, 0)
         page = self.pages[self.page]
-        key = (page, ox, oy, id(self.reply), id(self.grid), self.units)
+        key = (page, ox, oy, id(self.reply), id(self.grid), self.units, self.loading)
         if self.cache.get("key") != key:
             surf = pygame.Surface((W, H))
             surf.fill(TOP)
@@ -454,33 +456,38 @@ class Saver:
 
     def _p_none(self, s, ox, oy):
         name = (self.place or {}).get("name") or ""
-        text(s, "No Report Available", 34, WHITE, 318 + ox, 200 + oy, align="center")
+        msg = "Loading Forecast…" if self.loading else "No Weather Data"
+        text(s, msg, 34, WHITE, 318 + ox, 200 + oy, align="center")
         if name:
             text(s, name, 28, YELLOW, 318 + ox, 150 + oy, align="center")
+        elif not self.loading:
+            text(s, "Check network or Location in Settings", 22, YELLOW, 318 + ox, 250 + oy,
+                 align="center")
 
     def _p_current(self, s, ox, oy):
         cur = self.reply.get("current") or {}
         name = (self.place or {}).get("name") or ""
         text(s, name, 30, YELLOW, 318 + ox, 106 + oy, align="center")
         temp = cur.get("temperature_2m")
-        text(s, "%d°" % round(temp) if temp is not None else "--", 72, WHITE, 168 + ox,
-             142 + oy, align="center")
+        text(s, "%d%s" % (round(temp), self._deg()) if temp is not None else "--", 72, WHITE,
+             168 + ox, 142 + oy, align="center")
         sky, ic = weather.sky(cur.get("weather_code"), bool(cur.get("is_day", 1)))
         text(s, sky, 28, WHITE, 168 + ox, 226 + oy, align="center")
         x0, x1, y = 316 + ox, 560 + ox, 156 + oy
         p = cur.get("pressure_msl")
         if p is not None:
-            p = ("%.2f" % (p * 0.02953)) if self.units == "f" else ("%d" % round(p))
+            p = ("%.2f in" % (p * 0.02953)) if self.units == "f" else ("%d mb" % round(p))
+        wunit = "mph" if self.units == "f" else "km/h"
         rows = [("Humidity:", "%d%%" % round(cur["relative_humidity_2m"])
                  if cur.get("relative_humidity_2m") is not None else "--"),
-                ("Dewpoint:", "%d°" % round(cur["dew_point_2m"])
+                ("Dew Point:", "%d°" % round(cur["dew_point_2m"])
                  if cur.get("dew_point_2m") is not None else "--"),
                 ("Pressure:", p or "--"),
                 ("Feels Like:", "%d°" % round(cur["apparent_temperature"])
                  if cur.get("apparent_temperature") is not None else "--"),
                 ("Wind:", weather.wind_text(cur.get("wind_direction_10m"),
                                             cur.get("wind_speed_10m"), self.units)),
-                ("Gusts:", "%d" % round(cur["wind_gusts_10m"])
+                ("Gusts:", "%d %s" % (round(cur["wind_gusts_10m"]), wunit)
                  if cur.get("wind_gusts_10m") else "None")]
         for label, val in rows:
             text(s, label, 26, WHITE, x0, y)
@@ -527,8 +534,8 @@ class Saver:
                 text(s, word, 24, WHITE, cx, 244 + oy + k * 26, align="center")
             text(s, "Lo", 24, YELLOW, cx - 34, 312 + oy, align="center")
             text(s, "Hi", 24, YELLOW, cx + 34, 312 + oy, align="center")
-            text(s, str(lo), 34, WHITE, cx - 34, 336 + oy, align="center")
-            text(s, str(hi), 34, WHITE, cx + 34, 336 + oy, align="center")
+            text(s, "%d°" % lo, 34, WHITE, cx - 34, 336 + oy, align="center")
+            text(s, "%d°" % hi, 34, WHITE, cx + 34, 336 + oy, align="center")
 
     MAP = pygame.Rect(92, 108, 452, 232)
     CELL = 8
@@ -604,8 +611,8 @@ class Saver:
 
     def _crawl_text(self):
         parts = []
-        if self.place:
-            parts.append("Conditions at %s" % self.place.get("name", ""))
+        if self.place and self.place.get("name"):
+            parts.append("Conditions at %s" % self.place["name"])
         if getattr(self, "fetched", 0):
             parts.append("Updated %s" % time.strftime("%I:%M %p",
                                                       time.localtime(self.fetched)).lstrip("0"))

@@ -120,7 +120,7 @@ class TestWeather(unittest.TestCase):
         ex = weather.extended(REPLY)
         self.assertEqual([d[0] for d in ex], ["MON", "TUE", "WED"])
         self.assertEqual(ex[2][2], "storm")
-        self.assertEqual(weather.wind_text(50, 6.9, "f"), "NE 7")
+        self.assertEqual(weather.wind_text(50, 6.9, "f"), "NE 7 mph")
         self.assertEqual(weather.wind_text(0, 0.2, "f"), "Calm")
         g = {"hours": ["1 PM", "2 PM"], "cells": [[[0, 0.3], [0, 0]], [[0, 0], [0, 0]]]}
         fr = weather.grid_frames(g, "f", 4, 3)

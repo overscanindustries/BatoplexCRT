@@ -1,10 +1,4 @@
-"""Settings > Screen > Screen Saver.
-
-SaverScreen: Start After, Type, the options of the type, Preview. A live preview box beside
-the rows shows each change at once. Type: Left / Right step; A opens TypeScreen, the types as
-rows with a larger live preview (as Theme). Preview starts the saver now; any press wakes it
-and the focus is on Preview again (the stack does not change).
-"""
+"""Screen Saver settings, live previews, type selection and customization."""
 import json
 
 import pygame
@@ -98,9 +92,8 @@ def box_rect(scr, list_w):
     return pygame.Rect(x + list_w + GAP + FRAME, y0 + FRAME, w, h)
 
 
-class SaverScreen(Screen):
+class _SaverPage(Screen):
     ambient = True
-    name = "SCREEN SAVER"
     LIST_W = 320
 
     def __init__(self, app):
@@ -108,35 +101,6 @@ class SaverScreen(Screen):
         self.focus = 0
         self.top = 0
         self.box = PreviewBox(app)
-
-    @property
-    def kind(self):
-        return self.app.settings["screensaver_type"]
-
-    def rows(self):
-        st = self.app.settings
-        kind = self.kind
-        out = [("choice", "min", "Start After", value_label(START, st["screensaver_min"])),
-               ("action", "type", "Type", saveropts.label(kind))]
-        for key, label, choices, _d, _w in saveropts.visible(st, kind):
-            out.append(("choice", "opt:" + key, label,
-                        value_label(choices, saveropts.get(st, kind, key))))
-            if kind == "weather" and key == "place" and saveropts.get(st, kind, key) == "custom":
-                where = saveropts.extra(st, kind, "where") or {}
-                out.append(("action", "where", "Place", where.get("name") or "Set"))
-            if kind == "aquarium" and key == "fish":
-                tank = saveropts.get(st, kind, "tank")
-                on, _d = saveropts.aq_species(st, tank)
-                out.append(("action", "species", "Species",
-                            "%d of %d" % (len(on), len(saveropts.aq_choices(tank)))))
-        if kind == "shuffle":
-            n = len(saveropts.shuffle_set(st))
-            out.append(("action", "set", "Savers", "%d Savers" % n))
-        if kind == "weather":
-            pl = saveropts.extra(st, kind, "playlist") or {}
-            out.append(("action", "playlist", "Music", pl.get("title") or "None"))
-        out.append(("action", "preview", "Preview", ""))
-        return out
 
     def handle(self, a):
         rows = self.rows()
@@ -161,99 +125,30 @@ class SaverScreen(Screen):
             st["screensaver_min"] = step(START, st["screensaver_min"], a)
         elif key == "type":
             if a == inputs.OK:
+                self.box.close()
                 self.app.push(TypeScreen(self.app))
                 return
             types = [(k, saveropts.label(k)) for k in saveropts.SAVERS]
             st["screensaver_type"] = step(types, self.kind, a)
         elif key.startswith("opt:"):
-            o = saveropts.option(self.kind, key[4:])
-            saveropts.put(st, self.kind, o[0], step(o[2], saveropts.get(st, self.kind, o[0]), a))
-        elif key == "preview":
+            opt = saveropts.option(self.kind, key[4:])
+            current = saveropts.get(st, self.kind, opt[0])
+            if key == "opt:style":
+                current = saveropts.aquarium_style(st)
+                if current == "custom":
+                    current = "classic"
+            saveropts.put(st, self.kind, opt[0], step(opt[2], current, a))
+        else:
             if a == inputs.OK:
-                self.app.saved(st.save())
-                self.app.start_saver(self.kind, preview=True)
-            return
-        elif key == "set":
-            if a == inputs.OK:
-                self.app.push(shuffle_set_screen(self.app))
-            return
-        elif key == "species":
-            if a == inputs.OK:
-                self.app.push(species_screen(self.app))
-            return
-        elif key == "where":
-            if a == inputs.OK:
-                self._ask_place()
-            return
-        elif key == "playlist":
-            if a == inputs.OK:
-                self._pick_playlist()
+                if key == "preview":
+                    self.app.saved(st.save())
+                    self.box.close()
+                    self.app.start_saver(self.kind, preview=True)
+                else:
+                    self.open_action(key)
             return
         self.app.saved(st.save())
-        self.focus = min(self.focus, len(self.rows()) - 1)   # a row can hide (Art: Posters)
-
-    # ------------------------------------------------------------ Weather
-    def _ask_place(self):
-        from .name import NameScreen
-        st = self.app.settings
-        cur = (saveropts.extra(st, "weather", "where") or {}).get("typed", "")
-        self.app.push(NameScreen(self.app, cur, "Save", self._geocode,
-                                 placeholder="ZIP or City", max_len=40))
-
-    def _geocode(self, typed):
-        from .. import weather
-        typed = (typed or "").strip()
-        if not typed:
-            return
-        country = (weather.load_cache().get("geoip") or {}).get("country")
-
-        def done(found):
-            if self not in self.app.stack:
-                return                            # the page closed meanwhile
-            if not found:
-                self.app.toast("Can't find %s" % typed)
-            elif len(found) == 1:
-                self._set_place(found[0], typed)
-            else:
-                rows = [(", ".join(p for p in (f["name"], f["region"], f["country"]) if p),
-                         lambda f=f: self._set_place(f, typed)) for f in found]
-                from .menu import MenuScreen
-                self.app.push(MenuScreen(self.app, self, "Place", rows))
-
-        def fail(e):
-            self.app.toast("Can't look up places right now")
-        self.run_bg(lambda: weather.geocode(typed, country), done, fail)
-
-    def _set_place(self, f, typed):
-        st = self.app.settings
-        saveropts.put_extra(st, "weather", "where", dict(f, typed=typed))
-        self.app.saved(st.save())
-        self.box.key = None                       # the preview fetches the new place
-
-    def _pick_playlist(self):
-        src = getattr(self.app, "sources", None)
-        if src is None or not src.has_playlists():
-            self.app.toast("No music playlists")
-            return
-
-        def done(res):
-            if self not in self.app.stack:
-                return
-            items = [p for p in res[0] if p.type == "playlist"]
-            rows = [("None", lambda: self._set_playlist(None))]
-            rows += [(p.title, lambda p=p: self._set_playlist(p)) for p in items]
-            from .menu import MenuScreen
-            self.app.push(MenuScreen(self.app, self, "Music", rows))
-
-        def fail(e):
-            self.app.toast("Can't load playlists")
-        self.run_bg(lambda: src.playlists("audio", self.app.settings), done, fail)
-
-    def _set_playlist(self, p):
-        st = self.app.settings
-        saveropts.put_extra(st, "weather", "playlist", None if p is None else {
-            "id": p.id, "server_id": p.server_id, "title": p.title})
-        self.app.saved(st.save())
+        self.focus = min(self.focus, len(self.rows()) - 1)
 
     def on_resume(self, result=None):
         self.focus = min(self.focus, len(self.rows()) - 1)
@@ -267,7 +162,7 @@ class SaverScreen(Screen):
 
     def draw(self, s):
         draw.background(s, self)
-        self.topbar(s, "Screen Saver")
+        self.topbar(s, self.title)
         rows = self.rows()
         listlayout.draw_list(self, s, rows, self.focus, width=self.LIST_W)
         r = listlayout.items(rows)[min(self.focus, len(rows) - 1)] if rows else None
@@ -279,6 +174,37 @@ class SaverScreen(Screen):
         if self.box.img is None:
             self.box.update(box_rect(self, self.LIST_W).size)
         self.box.draw(s, box_rect(self, self.LIST_W))
+
+
+class SaverScreen(_SaverPage):
+    name = "SCREEN SAVER"
+    title = "Screen Saver"
+
+    def open_action(self, key):
+        if key == "customize":
+            self.box.close()
+            self.app.push(CustomizeScreen(self.app, self.kind))
+
+    @property
+    def kind(self):
+        return self.app.settings["screensaver_type"]
+
+    def rows(self):
+        st = self.app.settings
+        kind = self.kind
+        out = [("action", "type", "Type", saveropts.label(kind)),
+               ("choice", "min", "Start After", value_label(START, st["screensaver_min"]))]
+        if kind not in saveropts.NO_MUSIC_ROW:
+            out.append(("choice", "opt:music", "During Music",
+                        value_label(saveropts.MUSIC[2], saveropts.get(st, kind, "music"))))
+        if kind == "flying":
+            o = saveropts.option(kind, "objects")
+            out.append(("choice", "opt:objects", o[1],
+                        value_label(o[2], saveropts.get(st, kind, "objects"))))
+        elif saveropts.customize_options(kind):
+            out.append(("action", "customize", "Customize", draw.CHEVRON))
+        out.append(("action", "preview", "Preview Full Screen", ""))
+        return out
 
 
 class TypeScreen(Screen):
@@ -330,6 +256,131 @@ class TypeScreen(Screen):
         self.hintbar(s, [("A", "Select"), ("B", "Cancel")])
 
 
+class CustomizeScreen(_SaverPage):
+    """Settings for one saver type, with a live preview beside the rows."""
+    name = "SCREEN SAVER OPTIONS"
+
+    def __init__(self, app, kind):
+        super().__init__(app)
+        self.kind = kind
+        self.title = saveropts.label(kind)
+
+    def open_action(self, key):
+        if key == "where":
+            self._ask_place()
+        elif key == "playlist":
+            self._pick_playlist()
+        elif key == "set":
+            self.app.push(shuffle_set_screen(self.app))
+        elif key == "restore":
+            self._confirm_restore()
+
+    def rows(self):
+        st, kind = self.app.settings, self.kind
+        out = []
+        for key, label, choices, _default, _when in saveropts.visible(st, kind):
+            value = saveropts.aquarium_style(st) if kind == "aquarium" and key == "style" else \
+                    saveropts.get(st, kind, key)
+            shown = "Custom" if kind == "aquarium" and value == "custom" else \
+                    value_label(choices, value)
+            out.append(("choice", "opt:" + key, label, shown))
+            if kind == "weather" and key == "place" and value == "custom":
+                where = saveropts.extra(st, kind, "where") or {}
+                out.append(("action", "where", "City or ZIP", where.get("name") or "Not Set"))
+        if kind == "weather":
+            pl = saveropts.extra(st, kind, "playlist") or {}
+            out.append(("action", "playlist", "Music Playlist", pl.get("title") or "None"))
+        if kind == "shuffle":
+            n = len(saveropts.shuffle_set(st))
+            out.append(("action", "set", "Screen Savers", "%d Selected" % n))
+        out.append(("action", "preview", "Preview Full Screen", ""))
+        if kind == "aquarium":
+            out.append(("action", "restore", "Restore Defaults", ""))
+        return out
+
+    def _ask_place(self):
+        from .name import NameScreen
+        st = self.app.settings
+        cur = (saveropts.extra(st, "weather", "where") or {}).get("typed", "")
+        self.app.push(NameScreen(self.app, cur, "Save", self._geocode,
+                                 placeholder="ZIP or city", max_len=40, title="Weather Location"))
+
+    def _geocode(self, typed):
+        from .. import weather
+        typed = (typed or "").strip()
+        if not typed:
+            return
+        country = (weather.load_cache().get("geoip") or {}).get("country")
+
+        def done(found):
+            if self not in self.app.stack:
+                return
+            if not found:
+                self.app.toast("Can't find %s" % typed)
+            elif len(found) == 1:
+                self._set_place(found[0], typed)
+            else:
+                rows = [(", ".join(p for p in (f["name"], f["region"], f["country"]) if p),
+                         lambda f=f: self._set_place(f, typed)) for f in found]
+                from .menu import MenuScreen
+                self.app.push(MenuScreen(self.app, self, "Choose Location", rows))
+
+        def fail(e):
+            self.app.toast("Can't look up locations right now")
+        self.run_bg(lambda: weather.geocode(typed, country), done, fail)
+
+    def _set_place(self, found, typed):
+        st = self.app.settings
+        saveropts.put_extra(st, "weather", "where", dict(found, typed=typed))
+        self.app.saved(st.save())
+        self.box.key = None
+
+    def _pick_playlist(self):
+        src = getattr(self.app, "sources", None)
+        if src is None or not src.has_playlists():
+            self.app.toast("No music playlists")
+            return
+
+        def done(res):
+            if self not in self.app.stack:
+                return
+            items = [p for p in res[0] if p.type == "playlist"]
+            if not items:
+                self.app.toast("No music playlists")
+                return
+            rows = [("None", lambda: self._set_playlist(None))]
+            rows += [(p.title, lambda p=p: self._set_playlist(p)) for p in items]
+            from .menu import MenuScreen
+            self.app.push(MenuScreen(self.app, self, "Music Playlist", rows))
+
+        def fail(e):
+            self.app.toast("Can't load playlists")
+        self.run_bg(lambda: src.playlists("audio", self.app.settings), done, fail)
+
+    def _set_playlist(self, playlist):
+        st = self.app.settings
+        saveropts.put_extra(st, "weather", "playlist", None if playlist is None else {
+            "id": playlist.id, "server_id": playlist.server_id, "title": playlist.title})
+        self.app.saved(st.save())
+
+    def _confirm_restore(self):
+        from .system import ConfirmDialog
+
+        def restore():
+            st = self.app.settings
+            opts = dict(st["saver_opts"] or {})
+            current = dict(opts.get("aquarium") or {})
+            music = current.get("music")
+            if music is None:
+                opts.pop("aquarium", None)
+            else:
+                opts["aquarium"] = {"music": music}
+            st["saver_opts"] = opts
+            self.app.saved(st.save())
+        self.app.overlay(ConfirmDialog(self.app, self, "Restore Aquarium defaults?", "Restore",
+                                       restore))
+
+
 class SetScreen(Screen):
     """A list of items, each On or Off; A, Left or Right changes it. At least one stays On.
     rows: (key, label) or ("head", label) for a group heading; get() the keys On; put(keys)."""
@@ -353,7 +404,11 @@ class SetScreen(Screen):
             k = self.keys[self.focus]
             if k in on and len(on) > 1:
                 on.remove(k)
-            elif k not in on:
+            elif k in on:
+                if hasattr(self.app, "toast"):
+                    self.app.toast("Keep at least one screen saver on")
+                return
+            else:
                 on.append(k)
             self.put([x for x in self.keys if x in on])
             self.app.saved(st.save())
@@ -370,26 +425,14 @@ class SetScreen(Screen):
         rows = [("head", "", lb, "") if k == "head" else
                 ("choice", k, lb, "On" if k in on else "Off") for k, lb in self.all]
         listlayout.draw_list(self, s, rows, self.focus)
+        k = self.keys[self.focus] if self.keys else None
+        self.hintbar(s, [("A", "Turn Off" if k in on else "Turn On"), ("B", "Back")])
 
 
 def shuffle_set_screen(app):
     """Shuffle's savers: every type but Shuffle."""
     st = app.settings
     keys = [k for k in saveropts.SAVERS if k != "shuffle"]
-    return SetScreen(app, "Shuffle", [(k, saveropts.label(k)) for k in keys],
+    return SetScreen(app, "Shuffle Screen Savers", [(k, saveropts.label(k)) for k in keys],
                      lambda: saveropts.shuffle_set(st),
                      lambda on: saveropts.put_extra(st, "shuffle", "set", on), "SHUFFLE SAVERS")
-
-
-def species_screen(app):
-    """The Aquarium species of the current tank (Mixed: all, under Reef and Freshwater)."""
-    st = app.settings
-    tank = saveropts.get(st, "aquarium", "tank")
-    rows = []
-    for group, head in (("reef", "Reef"), ("fresh", "Freshwater")):
-        if tank == "mixed":
-            rows.append(("head", head))
-        rows += [(k, lb) for k, lb, t in saveropts.AQ_SPECIES
-                 if t == group and (tank == "mixed" or t == tank)]
-    return SetScreen(app, "Species", rows, lambda: saveropts.aq_species(st, tank)[0],
-                     lambda on: saveropts.put_aq_species(st, tank, on), "AQUARIUM SPECIES")

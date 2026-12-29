@@ -1,9 +1,8 @@
-"""Aquarium: a tank two screens wide, seen through the glass. The view pans
-slowly from end to end, so nothing stays in one place (burn-in).
+"""Classic is a fixed freshwater tank. The three wide tanks pan from end to end.
 
 Tank: Reef, Freshwater or Mixed. The tank is calm: each fish swims level at a steady pace and
 keeps near its depth; it turns through its three-quarter view. Each kind has its own habit:
-tangs cruise, tetras school (separation, alignment, cohesion), angelfish and the lionfish
+tangs cruise, tetras follow a leader, angelfish and the lionfish
 hover, the clownfish nestle in their anemone, seahorses hold on to a plant, corys sift the
 sand (nose down) and now and then go up for air, the betta gulps at the surface, the
 pufferfish puffs. Frogs kick up for air and hang in the water; turtles cruise, surface to
@@ -20,11 +19,12 @@ drifting motes. Our own pixel art (art/saver/, see art/NOTICE.md). All sprites a
 at load.
 """
 import math
+from functools import lru_cache
 
 import pygame
 
 from .. import saveropts
-from . import Canvas240, sheet
+from . import Canvas240, invertebrates, planted, sheet
 
 TANK_W = 640
 SURF = 12                      # the water line
@@ -45,7 +45,7 @@ RARE = [("feed", "Feeding Time"), ("shark", "Shark Swims By"), ("manta", "Manta 
         ("chest", "Treasure Chest Bubbles"), ("frog_air", "Frog Swims Up for Air"),
         ("frog_hang", "Frog Floats"), ("turtle", "Turtle Swims Up for Air"),
         ("air", "%s Dashes Up for Air"), ("seahorse", "Seahorse Grabs a Plant"),
-        ("moon", "Moonlight %s")]
+        ("ride", "Shrimp Rides the Snail"), ("moon", "Moonlight %s")]
 
 # name: (tank, speed px/s, band (top, bottom) as parts of the water, habit, stroke)
 SPECIES = {
@@ -166,11 +166,24 @@ def scaled(s, k):
                                       max(1, int(round(s.get_height() * k)))))
 
 
+@lru_cache(maxsize=256)
+def pitched_strips(width, height, rise):
+    """Group columns with the same vertical offset. Keep the nose on its horizontal path."""
+    strips = []
+    start = 0
+    for x in range(1, width + 1):
+        offset = round(rise * (2 * start / (width - 1) - 1))
+        if x == width or round(rise * (2 * x / (width - 1) - 1)) != offset:
+            strips.append((start, offset, (start, 0, x - start, height)))
+            start = x
+    return strips
+
+
 class Body:
     """The art of one kind at one depth: swim frames for each facing and the three-quarter view
     for the turn. A kind in POSE also has its swim frames at that one angle. Made once."""
 
-    def __init__(self, swim, q, pose=0, fade=0.0, water=WATER):
+    def __init__(self, swim, q, pose=0, fade=0.0, water=WATER, front=None):
         if fade:
             swim = [faded(f, fade, water) for f in swim]
             q = faded(q, fade, water) if q else None
@@ -183,7 +196,9 @@ class Body:
             if pose:
                 self.pose[face] = [pygame.transform.rotate(f, pose * face) for f in fr]
         self.q = {-1: q, 1: pygame.transform.flip(q, True, False)} if q else None
+        self.front = front
         self.n = len(swim)
+        self.fins = self.front_frames = None
 
 
 class Mover:
@@ -198,6 +213,7 @@ class Mover:
         self.face = self.f0 = face
         self.turn = None               # 0..1 while it turns
         self.turn_s = turn_s
+        self.ease_turn = False
         self.pmax = math.radians(pmax)
         self.pitch = 0.0               # nose up > 0
         self.lift = 3.0                # px/s up or down at a stop
@@ -214,8 +230,8 @@ class Mover:
         self.near = False              # near the target: a cruiser picks the next one first
         self.creep = 0.0               # the least forward speed (it keeps pace with the pan)
 
-    def steer(self, dt, boost=1.0, accel=1.6, can_turn=True):
-        dx, dy = self.tx - self.x, self.ty - self.y
+    def steer(self, dt, boost=1.0, accel=1.6, can_turn=True, avoid=0.0, lift_min=0.0):
+        dx, dy = self.tx - self.x, self.ty + avoid - self.y
         d = math.hypot(dx, dy)
         self.cool -= dt
         if self.turn is not None:
@@ -223,7 +239,11 @@ class Mover:
             u = min(1.0, self.turn)
             if u >= 0.5 and self.face == self.f0:
                 self.face = -self.f0
-            self.vx = self.f0 * max(self.v, self.speed * 0.4) * 0.5 * math.cos(math.pi * u)
+            speed = max(self.v, self.speed * 0.4) * 0.5
+            if self.ease_turn:
+                # Enter at the current speed. Brake before the head swings around.
+                speed += (self.v * math.cos(self.pitch) - speed) * max(0.0, 1 - u * 3) ** 2
+            self.vx = self.f0 * speed * math.cos(math.pi * u)
             self.vy += (max(-6.0, min(6.0, dy * 0.5)) - self.vy) * min(1.0, dt * 3)
             self.pitch *= max(0.0, 1.0 - dt * 5)
             if self.turn >= 1.0:
@@ -254,9 +274,13 @@ class Mover:
             self.v += (want - self.v) * min(1.0, dt * accel)
             self.v = max(0.0, self.v)
             self.vx = self.face * self.v * math.cos(self.pitch)
-            lift = max(-self.lift, min(self.lift, dy * 0.4))
+            lift_limit = max(self.lift, lift_min)
+            lift = max(-lift_limit, min(lift_limit, dy * 0.4))
             vy = -self.v * math.sin(self.pitch) + lift     # eased: no up and down jitter
             self.vy += (vy - self.vy) * min(1.0, dt * 2.0)
+        # Acceleration and pitch can leave the horizontal speed below the pan speed.
+        if self.turn is None and self.vx * self.face < self.creep:
+            self.vx = self.face * self.creep
         self.x += self.vx * dt
         self.y += self.vy * dt
         return d
@@ -278,6 +302,14 @@ class Fish(Mover):
         self.ph = aq.rng.uniform(0, 4)
         self.ph0 = aq.rng.uniform(0, 6.3)
         self.mode = None                        # "air": up for a gulp; "hold": a seahorse on a plant
+        self.look = 0.0
+        self.ease_turn = aq.classic
+        if aq.classic:
+            # Keep traits stable for the life of this fish, including after a meal.
+            self.curiosity = 0.5 + 0.45 * math.sin(self.ph0)
+            self.refuge = 64 if x < aq.W / 2 else aq.W - 64
+            self.inspect_at = 9 + self.ph0 * 5
+        self.trim = 0.0
         self.air_at = aq.rng.uniform(180, 420)
         self.anchor = None
         self.resting = False
@@ -341,9 +373,18 @@ class Saver(Canvas240):
     def __init__(self, host, opts):
         super().__init__(host, opts)
         r = self.rng
-        self.tank = opts.get("tank", "mixed") if opts.get("tank") in STOCK else "mixed"
+        self.classic = opts.get("tank", "classic") == "classic"
+        self.tank = "fresh" if self.classic else opts.get("tank", "mixed")
+        self.tank_w = self.W if self.classic else TANK_W
         self.many = {"few": 0.5, "many": 1.5}.get(opts.get("fish"), 1.0)
-        self.pace = PACE.get(opts.get("activity"), 1.0)
+        style = opts.get("style")
+        if style == "peaceful":
+            self.many = 0.5
+        elif style == "lively":
+            # Add a school and a pleco without multiplying the other fish.
+            self.many = 1.0
+        activity = {"peaceful": "calm", "lively": "lively"}.get(style, opts.get("activity"))
+        self.pace = PACE.get(activity, 1.0)
         self.pan_s = PAN_S / PAN.get(opts.get("pan"), 1.0)
         self.moon = opts.get("moon") if opts.get("moon") in ("off", "always") else "20"
         self._species(opts)
@@ -352,9 +393,40 @@ class Saver(Canvas240):
         self.view = 0.0
         self.view_v = 0.0                               # px/s, + when the view moves right
         self.fade_to = (22, 62, 66) if self.tank == "fresh" else WATER
-        self.layer_w = {0: TANK_W, 2: int(self.W + (TANK_W - self.W) * FAR_PAN)}
+        self.layer_w = {0: self.tank_w, 2: int(self.W + (self.tank_w - self.W) * FAR_PAN)}
         self.far_w = self.layer_w[2]
         self._load_art()
+        self.colony = None
+        if self.classic:
+            self.back = planted.backdrop(self.W, self.H, SURF, SAND_Y)
+            self.sand = planted.gravel(self.W, self.H - SAND_Y + 6)
+            self.gate = planted.gate()
+            self.gate_at = 0.0
+            self.air = planted.AirStone(SURF, SAND_Y)
+            if opts.get("shrimp", True):
+                self.colony = invertebrates.Colony(SAND_Y, self.phase, snail=opts.get("shrimp") != "only")
+        else:
+            self._wide_tank()
+        self.decor = self._decor()
+        self.vignette = self._vignette()
+        self.shadows = {}
+        self.night = 0.0
+        self.fish, self.far, self.lead = [], [], None
+        self._stock()
+        self.frogs, self.turtles, self.walkers = [], [], []
+        if not self.classic:
+            self._animals(opts)
+        self.bubbles, self.flakes, self.ripples, self.puffs = [], [], [], []
+        self.motes = [[r.uniform(0, self.tank_w), r.uniform(SURF + 6, SAND_Y), r.choice((0, 2)),
+                       r.uniform(0, 6.3)] for _ in range(0 if self.classic else 40)]
+        if self.classic:
+            # Keep the debris sparse. Do not change the seed used for animal behavior.
+            self.motes = [[(i * 71) % self.W, SURF + 6 + (i * 43) % 170, 2, i] for i in range(9)]
+        self.meals = {}
+        self._timers(opts)
+        self.look_at = r.uniform(6, 14)
+
+    def _wide_tank(self):
         self.water = self._water()
         self.wall = self._wall()
         self.rocks = None if self.wall else self._rocks()
@@ -366,29 +438,23 @@ class Saver(Canvas240):
             self.back.blit(self.wall, (0, SAND_Y + 4 - self.wall.get_height()))
         self.sand = self._sand()
         self.caustic = self._caustic()
-        self.decor = self._decor()
-        self.rays = self._make_rays()
-        self.vignette = self._vignette()
-        self.shadows = {}
-        self.night = 0.0
-        self.fish, self.far, self.lead = [], [], None
-        self._stock()
+
+    def _animals(self, opts):
+        r = self.rng
         nfrog = opts.get("frogs", 2) if opts.get("frogs", 2) in (0, 1, 2, 3) else 2
-        self.frogs = [Frog(r.uniform(40, TANK_W - 40), r) for _ in range(nfrog)] \
+        self.frogs = [Frog(r.uniform(40, self.tank_w - 40), r) for _ in range(nfrog)] \
             if self.tank in ("fresh", "mixed") and self.frog_art else []
-        self.turtles = []
         for kind in {"reef": ("seaturtle",), "fresh": ("slider",),
                      "mixed": ("seaturtle", "slider")}[self.tank]:
             if self.turtle_art.get(kind) and opts.get("turtles", True) is not False:
-                self.turtles.append(Turtle(kind, r.uniform(60, TANK_W - 60), r.uniform(60, 150), r))
-        self.walkers = []
+                self.turtles.append(Turtle(kind, r.uniform(60, self.tank_w - 60), r.uniform(60, 150), r))
         for kind, sp in {"reef": (("crab", 10), ("hermit", 4)), "fresh": (("snail", 1.5),),
                          "mixed": (("crab", 10), ("snail", 1.5), ("hermit", 4))}[self.tank]:
             if self.critter.get(kind) and opts.get("crabs", True) is not False:
-                self.walkers.append(Walker(kind, r.uniform(20, TANK_W - 40), sp, r))
-        self.bubbles, self.flakes, self.ripples, self.puffs = [], [], [], []
-        self.motes = [[r.uniform(0, TANK_W), r.uniform(SURF + 6, SAND_Y), r.choice((0, 2)),
-                       r.uniform(0, 6.3)] for _ in range(40)]
+                self.walkers.append(Walker(kind, r.uniform(20, self.tank_w - 40), sp, r))
+
+    def _timers(self, opts):
+        r = self.rng
         self.event = None
         self.ev_every = {}                              # event -> (lo, hi) s between two
         if opts.get("feed", "normal") in FEED_S:
@@ -399,6 +465,7 @@ class Saver(Canvas240):
             self.ev_every["bubbles"] = BURST_S
         self.due = {k: r.uniform(*v) * r.uniform(0.2, 1.0) for k, v in self.ev_every.items()}
         self.glide = None                               # Preview: the view glides to an animal
+        self._pan(0.0)                                  # set the starting position before measuring speed
         self.night_force = None                         # Preview: moonlight on (1) or off (0)
         self.rare_key = None
         self.label = None                               # (text, until self.time)
@@ -411,6 +478,16 @@ class Saver(Canvas240):
         """Who lives here (Species). The default list: the tank as it was, with its far
         fish. A list of the user's: those kinds only; in the back, only the chosen kinds
         that cruise or hover (none: no fish far back)."""
+        if self.classic:
+            names, default = saveropts.aq_from("classic", opts.get("sp_classic"))
+            if opts.get("style") == "lively":
+                names = [*saveropts.AQ_CLASSIC, "tetra", "pleco"]
+            elif default and self.many < 1:
+                names = ["goldfish", "angel", "guppy", "cory"]
+            counts = {"tetra": 5, "guppy": 2}
+            self.stock = [(k, counts.get(k, 1)) for k in names]
+            self.far_names = []
+            return
         t = self.tank
         names, default = saveropts.aq_from(t, opts.get("sp_" + t))
         if default:
@@ -435,19 +512,55 @@ class Saver(Canvas240):
                     near = pulse(cells[0])
                     self.art[name] = {0: Body(near, None)}
                 continue
-            cells = sheet("fish_" + name, 4)
-            if len(cells) < 4:
+            if self.classic:
+                views = sheet("classic_" + name, 3)
+                if not views:
+                    # Older art packs have the same poses plus an extra tail stroke.
+                    legacy = sheet("fish_" + name, 4)
+                    if not legacy:
+                        continue
+                    views = (legacy[0], legacy[2], legacy[3])
+                side, q, front = (planted.fish_colors(f, name) for f in views)
+                if name == "tetra":
+                    side, q, front = (scaled(f, 1.1) for f in (side, q, front))
+                if name in planted.FINS:
+                    planted.soften_mouth(front, name)
+                body = Body(planted.strokes(side, name), q, POSE.get(name, 0), front=front)
+                # The tail is bent on frame zero. Use the full span for clearance.
+                body.w, body.h = side.get_bounding_rect().size
+                body.fins = planted.fins(name)
+                if body.fins:
+                    body.breath = planted.breathing(name)
+                    body.front_frames = planted.front_strokes(front, name)
+                self.art[name] = {0: body}
                 continue
-            side, stroke, q, _front = cells
+            cells = sheet("fish_" + name, 4)
+            if not cells:
+                continue
+            side, stroke, q, front = cells
             if name == "puffer":                  # its third cell is half puffed, not a turn view
                 self.puff_half, q = both([q]), None
             sets = {}
             for layer, k, fade in ((0, 1.0, 0.0), (2, 0.6, 0.55)):
                 s, st = scaled(side, k), scaled(stroke, k)
+                # Keep the nose fixed between strokes. The puffer's second frame
+                # bends the entire body, so use a smaller tail stroke instead.
+                if name == "puffer":
+                    st = wag(s, k=0.65)
+                else:
+                    dx = s.get_bounding_rect().left - st.get_bounding_rect().left
+                    if dx:
+                        aligned = pygame.Surface(s.get_size(), pygame.SRCALPHA)
+                        aligned.blit(st, (dx, 0))
+                        st = aligned
                 swim = [s, st, s, wag(s)] if name != "seahorse" else [s, s, s, s]
                 sets[layer] = Body(swim, scaled(q, k) if q else None,
-                                   POSE.get(name, 0) if layer == 0 else 0, fade, self.fade_to)
+                                   POSE.get(name, 0) if layer == 0 else 0, fade, self.fade_to,
+                                   front=front if layer == 0 else None)
             self.art[name] = sets
+        if self.classic:
+            self.critter, self.big, self.puff_art = {}, {}, None
+            return
         puff = crop(sheet("puffball", 1))
         self.puff_art = None
         if puff:                               # after the half-puffed fish: the ball
@@ -466,7 +579,8 @@ class Saver(Canvas240):
                 fr = lefts(fr)
                 turn = sheet("turn_" + kind, 2)          # (the slider's is a different turtle)
                 q = turn[0] if len(turn) == 2 and kind == "seaturtle" else None
-                self.turtle_art[kind] = Body([fr[0], fr[1], fr[2], fr[3], fr[2], fr[1]], q)
+                self.turtle_art[kind] = Body([fr[0], fr[1], fr[2], fr[3], fr[2], fr[1]], q,
+                                             front=turn[1] if q else None)
         c = crop(sheet("critters", 5))
         self.critter = {}
         if len(c) == 5:
@@ -513,18 +627,18 @@ class Saver(Canvas240):
         return s
 
     def _sand(self):
-        s = pygame.Surface((TANK_W, self.H - SAND_Y + 6), pygame.SRCALPHA)
+        s = pygame.Surface((self.tank_w, self.H - SAND_Y + 6), pygame.SRCALPHA)
         rnd = __import__("random").Random(4)
         if self.tank == "fresh":
             base, top, grains = (92, 78, 60), (120, 104, 80), ((70, 60, 48), (130, 116, 92), (84, 84, 80))
         else:
             base, top, grains = (162, 140, 96), (190, 168, 118), ((130, 110, 72), (200, 180, 132), (148, 126, 86))
-        for x in range(TANK_W):
+        for x in range(self.tank_w):
             h = 6 + int(2 * math.sin(x * 0.045) + 1.5 * math.sin(x * 0.13))
             s.fill(base, (x, h, 1, s.get_height() - h))
             s.fill(top, (x, h, 1, 2))
         for _ in range(1600):
-            x, y = rnd.randrange(TANK_W), rnd.randrange(10, s.get_height())
+            x, y = rnd.randrange(self.tank_w), rnd.randrange(10, s.get_height())
             s.set_at((x, y), rnd.choice(grains))
         return s
 
@@ -550,18 +664,23 @@ class Saver(Canvas240):
         return frames
 
     def _decor(self):
-        sheets = {"decor": crop(sheet("decor", 5)), "reefdecor": crop(sheet("reefdecor", 6)),
-                  "plants": crop(sheet("plants", 5))}
         out = []
-        for name, k, x, front, sway, job in LAYOUT[self.tank]:
+        if self.classic:
+            garden, layout = planted.garden()
+            sheets = {"garden": garden}
+        else:
+            sheets = {"decor": crop(sheet("decor", 5)), "reefdecor": crop(sheet("reefdecor", 6)),
+                      "plants": crop(sheet("plants", 5))}
+            layout = LAYOUT[self.tank]
+        for name, k, x, front, sway, job in layout:
             cells = sheets.get(name) or []
             if k >= len(cells):
                 continue
             img = cells[k]
-            frames = self._sway(img, sway) if sway else [img]
+            frames = self._sway(img, sway, 24 if self.classic else 12) if sway else [img]
             d = {"frames": frames, "x": x - (4 if sway else 0), "front": front, "job": job,
                  "y": SAND_Y + 6 - img.get_height(), "w": img.get_width(), "h": img.get_height(),
-                 "ph": (x * 0.37) % 12, "sway": sway}
+                 "ph": (x * 0.37) % len(frames), "sway": sway}
             if job == "clam":
                 d["open"] = cells[4] if len(cells) > 4 else img
             if job == "anemone":                       # its top again, in front of the clownfish
@@ -583,7 +702,7 @@ class Saver(Canvas240):
         for d in self.decor:
             if d["job"] == "anemone":
                 return d["x"] + d["w"] / 2.0, d["y"] + 4
-        return TANK_W / 2.0, SAND_Y - 40
+        return self.tank_w / 2.0, SAND_Y - 40
 
     def _anchors(self):
         """Points where a seahorse can hold on: plants that sway, corals."""
@@ -600,25 +719,38 @@ class Saver(Canvas240):
                 continue
             school = SPECIES[name][3] == "school"
             n = max(4 if school else 1, int(round(n * self.many)))
-            if self.many < 1 and n == 1 and r.random() < 0.35 and name not in ("clown", "tetra"):
+            if not self.classic and self.many < 1 and n == 1 and r.random() < 0.35 and name not in ("clown", "tetra"):
                 continue
             if school:
-                lead = Mover(r.uniform(60, TANK_W - 60), r.uniform(70, 150), SPECIES[name][1], -1,
+                lead = Mover(r.uniform(60, self.tank_w - 60), r.uniform(70, 150), SPECIES[name][1], -1,
                              turn_s=1.2)
                 lead.turn_cool = 2.5
                 self.lead = lead
-                for _ in range(n):
-                    f = Fish(self, name, lead.x + r.uniform(-26, 26), lead.y + r.uniform(-12, 12), -1)
-                    f.speed *= 1.3
+                # Stagger rows so the fish can change direction without crossing.
+                for i in range(n):
+                    dx = (i // 3 - ((n - 1) // 3) / 2) * 30 + (10 if i % 3 == 1 else 0)
+                    dy = (i % 3 - 1) * 17 + r.uniform(-2, 2)
+                    f = Fish(self, name, lead.x + dx, lead.y + dy, -1)
+                    f.offset = dx, dy
+                    f.speed *= 1.5
+                    f.lift = f.lift0 = 8.0
                     self.fish.append(f)
                 continue
             for _ in range(n):
                 y0, y1 = self._band(SPECIES[name][2])
-                x = r.uniform(30, TANK_W - 30)
+                body = self.art[name][0]
+                margin = body.w / 2 + 10
+                x0, x1 = margin, self.tank_w - margin
                 if SPECIES[name][3] == "home":
                     hx, hy = self._home()
-                    x, y0, y1 = hx + r.uniform(-20, 20), hy - 22, hy
-                f = Fish(self, name, x, r.uniform(y0, y1), r.choice((-1, 1)))
+                    x0, x1, y0, y1 = hx - 34, hx + 34, hy - 32, hy
+                # Try a few open spots before accepting an overlap in a busy tank.
+                for _attempt in range(12):
+                    x, y = r.uniform(x0, x1), r.uniform(y0, y1)
+                    if all(abs(g.x - x) > (body.w + g.body.w) / 2 or
+                           abs(g.y - y) > (body.h + g.body.h) / 2 for g in self.fish):
+                        break
+                f = Fish(self, name, x, y, r.choice((-1, 1)))
                 self._aim(f)
                 self.fish.append(f)
         for name in self.far_names:
@@ -657,6 +789,9 @@ class Saver(Canvas240):
             f.ty = max(40, min(170, f.y + r.uniform(-30, 30)))
             f.timer = 60
             return
+        # Initial stocking has no food or social targets yet.
+        if self.classic and self.time > 0 and self._interest(f, y0, y1):
+            return
         if f.habit == "home":
             hx, hy = self._home()
             ahead = f.x + f.face * r.uniform(12, 36)
@@ -664,7 +799,7 @@ class Saver(Canvas240):
             f.ty = max(hy - 26, min(hy - 4, f.y + r.uniform(-8, 8)))
             f.timer = r.uniform(5, 10)
         elif f.habit == "hover":
-            f.tx = self._ahead(f, 30, 100, TANK_W)
+            f.tx = self._ahead(f, 30, 100, self.tank_w)
             f.ty = self._depth(f, y0, y1, 16)
             f.timer = r.uniform(6, 14)
         elif f.habit == "seahorse":
@@ -672,19 +807,60 @@ class Saver(Canvas240):
             if pts:
                 self._hold_on(f, r.choice(pts))
             else:
-                f.tx, f.ty = self._ahead(f, 20, 70, TANK_W), r.uniform(y0, y1)
+                f.tx, f.ty = self._ahead(f, 20, 70, self.tank_w), r.uniform(y0, y1)
             f.timer = 90
         elif f.habit == "bottom":
-            f.tx = self._ahead(f, 20, 120, TANK_W)
+            f.tx = self._ahead(f, 20, 120, self.tank_w)
             f.ty = r.uniform(y0, y1)
             f.timer = r.uniform(3, 10)
         elif f.habit == "jelly":
             f.tx, f.ty = f.x + r.uniform(-30, 30), r.uniform(y0, y1)
             f.timer = r.uniform(10, 20)
         else:
-            f.tx = self._ahead(f, 90, 360, TANK_W)
+            f.tx = self._ahead(f, 90, 360, self.tank_w)
             f.ty = self._depth(f, y0, y1, 28)
             f.timer = r.uniform(10, 24)
+
+    def _interest(self, f, y0, y1):
+        """Choose a short visit between normal swims. Food and air trips take priority."""
+        if self.flakes or f.turn is not None or f.mode is not None:
+            return False
+        r = self.rng
+        if f.habit == "bottom":
+            # Start and end clear of both towers. Only one fish fits in the tunnel.
+            left = planted.CASTLE_X - 18
+            right = planted.CASTLE_X + self.gate.get_width() + 18
+            if (f.name == "cory" and self.time >= self.gate_at and f.y > SAND_Y - 32 and
+                    (left - 55 < f.x < left or right < f.x < right + 30)
+                    and not any(g.mode == "gate" for g in self.fish) and r.random() < 0.6):
+                f.tx = right + 5 if f.x < left else left - 5
+                f.ty, f.mode, f.timer = SAND_Y - 9, "gate", 28
+                return True
+            if self.colony and self.time > f.inspect_at:
+                shrimp = min(self.colony.shrimp, key=lambda s: abs(s.x - f.x))
+                f.tx = shrimp.x - math.copysign(19, shrimp.x - f.x)
+                f.ty, f.timer = y1, 9
+                f.inspect_at = self.time + r.uniform(24, 55)
+                return True
+            return False
+        if self.night and r.random() < self.night * (0.85 - 0.4 * f.curiosity):
+            f.tx = f.refuge + r.uniform(-14, 14)
+            f.ty, f.timer = y1, 14
+            return True
+        if self.time < f.inspect_at:
+            return False
+        f.inspect_at = self.time + r.uniform(18, 40) / (0.6 + f.curiosity)
+        companions = [g for g in self.fish if g is not f and g.habit != "bottom"
+                      and 50 < (g.x - f.x) * f.face < 130 and g.face == f.face]
+        if companions and r.random() < f.curiosity:
+            g = r.choice(companions)
+            f.tx = g.x - f.face * 32
+            f.ty = max(y0, min(y1, g.y + math.copysign(18, f.y - g.y)))
+        else:
+            f.tx = planted.AIR_X if r.random() < f.curiosity else f.refuge
+            f.ty = r.uniform(y0, y1)
+        f.timer = 8
+        return True
 
     def _depth(self, f, y0, y1, d):
         """A new depth near the one it swims at (most of the time), so it does not climb and
@@ -705,9 +881,44 @@ class Saver(Canvas240):
     def _stroke(self, f, dt):
         """The boost and tail beat (Hz): steady, a little faster when it swims faster."""
         k = min(1.0, f.v / max(1.0, f.speed))
+        if self.classic and f.habit != "school":
+            # Tail beats come in short groups. Speed eases down during the glide.
+            cycle = self.time * (1.1 + f.speed / 16) + f.ph0
+            stroke = (0.5 + 0.5 * math.cos(cycle + 0.6 * math.sin(cycle * 0.43))) ** 2
+            return 0.52 + 1.12 * stroke, 0.45 + k * (0.42 + 1.36 * stroke)
         if f.style == "hover":
             return 1.0, 0.8 + 0.8 * k
         return 1.0 + 0.15 * math.sin(self.time * 0.3 + f.ph0), 1.0 + 1.0 * k
+
+    def _clearance(self, f):
+        """Steer above or below a nearby swimmer without changing the destination."""
+        offset = 0.0
+        yielding = False
+        for g in self.fish:
+            if g is f or g.mode == "gate" or (g.habit == "school" and not self.classic):
+                continue
+            width = (f.body.w + g.body.w) * 0.5
+            ahead = (g.x - f.x) * f.face
+            # Look farther ahead for two fish swimming towards one another.
+            lead = 30 if self.classic else 24
+            if self.classic:
+                lead += min(30, max(0, (f.vx - g.vx) * f.face))
+            if not -width < ahead < width + lead:
+                continue
+            gap = (f.body.h + g.body.h) * 0.5 - abs(g.y - f.y)
+            if self.classic:
+                gap += 6  # Allow room for extended fins.
+                if f.habit != "school" and g.habit != "school":
+                    # With little vertical clearance, brake before crossing paths.
+                    if gap > 5 and -width * 0.3 < ahead < width + 16:
+                        yielding = True
+                if g.habit == "school" and f.habit != "school":
+                    # Small fish yield to large fish, not the whole school at once.
+                    gap *= 0.12
+            if gap > 0:
+                weight = min(1.0, (width + lead - ahead) / lead, (width + ahead) / width)
+                offset += math.copysign(gap * weight, f.y - g.y)
+        return max(-26, min(26, offset)), yielding
 
     def _fish_step(self, f, dt):
         r = self.rng
@@ -715,21 +926,53 @@ class Saver(Canvas240):
         if f.habit == "jelly":
             self._jelly(f, dt)
             return
+        # Sometimes a turning fish pauses face-on at the front glass.
+        if self.classic and f.turn is not None:
+            if f.look > 0:
+                f.look = max(0.0, f.look - dt)
+                return
+            if (self.time >= self.look_at and not self.flakes and f.mode is None
+                    and f.body.fins and 55 < f.x < self.W - 55
+                    and f.turn < 0.5 <= f.turn + dt / f.turn_s):
+                f.turn, f.face = 0.5, -f.f0
+                f.vx = f.vy = 0.0
+                f.look = 0.8 + 0.9 * f.curiosity
+                self.look_at = self.time + r.uniform(20, 45)
+                return
         boost, beat = self._stroke(f, dt)
-        boost *= 1.0 - 0.4 * self.night
+        activity = 0.0
+        if self.classic:
+            # Overlapping activity cycles keep some residents moving as others rest.
+            activity = math.sin(self.time * (0.049 + f.curiosity * 0.026) + f.ph0)
+            boost *= 1 + 0.17 * activity
+            boost *= 1 + (0.12 if f.habit == "bottom" else -0.4) * self.night
+        else:
+            boost *= 1.0 - 0.4 * self.night
         if f.hurry > 0:
             f.hurry -= dt
             boost, beat, f.lift = 3.5, 4.0, 18.0
         can_turn = True
         if f.habit == "school":
             self._school_aim(f, dt)
-        food = self._food_for(f) if f.mode is None else None
+        # The leader guides the school through food. Individual tetras eat
+        # passing flakes without all steering to the same point.
+        food = self._food_for(f) if f.mode is None and f.habit != "school" else None
         if food is not None:
+            # Use the mouth for food ahead. Keep targets behind far enough
+            # away to trigger a turn before applying the mouth offset.
             f.tx, f.ty = food[0], food[1]
+            if (f.tx - f.x) * f.face >= 0:
+                f.tx -= f.face * f.body.w / 2
             f.resting = False                               # a pause ends for food
             f.lift = max(f.lift, 14.0)                      # up or down to a flake at once
             boost = max(boost, 1.7)
             beat = max(beat, 2.0)
+        elif f.mode == "gate":
+            boost = 1.2
+            if abs(f.x - f.tx) < 5 or f.timer <= 0:
+                self.gate_at = self.time + 38
+                f.mode = None
+                self._aim(f)
         elif f.mode == "air":
             if f.y <= SURF + 6 + f.size()[1] / 2:
                 self.ripples.append([f.x + f.face * f.size()[0] / 2, 0.0])
@@ -755,7 +998,8 @@ class Saver(Canvas240):
             if f.habit == "seahorse" and f.anchor and math.hypot(f.anchor[0] - f.x, f.anchor[1] - f.y) < 14:
                 f.mode, f.timer, f.hurry = "hold", r.uniform(20, 60), 0.0
                 return
-            if f.timer > 0 and f.habit in ("bottom", "hover", "home") and r.random() < 0.35:
+            chance = 0.35 - 0.16 * activity
+            if f.timer > 0 and f.habit in ("bottom", "hover", "home") and r.random() < chance:
                 f.timer = r.uniform(3, 8) if f.habit == "bottom" else r.uniform(1.5, 5)
                 f.tx, f.ty = f.x, f.y                           # a pause (on the sand: sift)
                 f.resting = True
@@ -765,7 +1009,7 @@ class Saver(Canvas240):
             f.air_at -= dt
             if f.air_at <= 0 and f.turn is None:
                 f.mode, f.lift, f.timer, f.resting = "air", 24.0, 15.0, False
-                f.tx, f.ty = max(20, min(TANK_W - 20, f.x + f.face * 60)), SURF + 8
+                f.tx, f.ty = max(20, min(self.tank_w - 20, f.x + f.face * 60)), SURF + 8
         if f.habit == "bottom":                            # resting on the sand: nose down, sift
             want = (f.name == "cory" and f.resting and f.v < 1.5 and f.y > SAND_Y - 14
                     and f.mode is None)                    # a pause: nose down in the sand
@@ -777,13 +1021,13 @@ class Saver(Canvas240):
                 self.puffs.append([f.x + f.face * w / 2 + r.uniform(-1, 1), SAND_Y + 3, 0.0])
         # A fish that stops in open water, with the view panning its way, slides back tail
         # first on the screen. So it keeps pace with the pan (a pause moves along with it);
-        # on the sand it can sit, and at the glass it waits.
+        # on the sand it can sit. Start the turn before the nose reaches the glass.
         w = f.size()[0]
         sits = f.habit == "bottom" and f.y > SAND_Y - 14
         nose = f.x + f.face * w / 2
-        glass = nose > TANK_W - 20 if f.face > 0 else nose < 20     # the glass it faces
+        room = self.tank_w - nose if f.face > 0 else nose
         f.creep = 0.0
-        if self.view_v * f.face > 0 and not sits and not glass:
+        if self.view_v * f.face > 0 and not (sits and f.resting):
             f.creep = 1.1 * abs(self.view_v) / self.pace
             if f.resting:
                 f.tx = f.x + f.face                         # the pause point goes with it
@@ -791,52 +1035,53 @@ class Saver(Canvas240):
             self._puff(f, dt)
             if f.puffed > 0:
                 boost, can_turn, f.creep = 0.3, False, 0.0
-        f.steer(dt, boost, accel=2.4 if f.habit == "school" else 1.6, can_turn=can_turn)
+        if can_turn and f.turn is None and room < 8 + f.v * f.turn_s * 0.2:
+            f.turn, f.f0, f.behind = 0.0, f.face, 0.0
+        avoid = 0.0
+        if food is None and f.mode is None and (self.classic or f.habit in ("cruise", "home", "hover", "puffer")):
+            avoid, yielding = self._clearance(f)
+            if yielding and f.habit != "bottom":
+                boost *= 0.62
+            if self.classic and avoid:
+                # Let the fish move away even if its original target was beyond its neighbour.
+                avoid += (f.y - f.ty) * min(1.0, abs(avoid) / 5)
+                if f.habit == "bottom":
+                    avoid = max(SAND_Y - 23 - f.ty, min(0, avoid))
+                    boost *= 0.72
+                elif f.habit == "school":
+                    avoid = max(-18, min(18, avoid))
+        f.steer(dt, boost, accel=2.4 if f.habit == "school" else 1.6, can_turn=can_turn,
+                avoid=avoid, lift_min=min(12, abs(avoid) * 0.75) if self.classic else 0.0)
+        if self.classic:
+            # Include lift from the fins. Ease back to level as the fish turns.
+            slope = -f.vy / max(9.0, abs(f.vx))
+            limit = math.tan(f.pmax)
+            aim = 0 if f.turn is not None or f.posed else max(-limit, min(limit, slope * 0.55))
+            f.trim += (aim - f.trim) * min(1, dt * (9 if f.turn is not None else 4))
         f.ph += dt * beat
         if f.mode is None and f.hurry <= 0 and f.lift != f.lift0 \
                 and f.y >= self._band(f.band)[0]:
             f.lift = f.lift0                                # back in its band after the air
         w, h = f.size()
-        f.x = max(w / 2, min(TANK_W - w / 2, f.x))
+        f.x = max(w / 2, min(self.tank_w - w / 2, f.x))
         f.y = max(SURF + 4 + h / 2, min(SAND_Y + 4 - h / 2, f.y))
 
     def _school_aim(self, f, dt):
-        """Boids: keep apart (9 px), match the others' heading (40 px), keep together, follow
-        the lead point, stay in the band. The sum is a point to swim to."""
-        sx = sy = ax = ay = cx = cy = 0.0
-        n = 0
-        for g in self.fish:
-            if g is f or g.habit != "school":
-                continue
-            dx, dy = f.x - g.x, f.y - g.y
-            d2 = dx * dx + dy * dy
-            if d2 < 81:
-                d = math.sqrt(d2) + 0.1
-                sx += dx / d * (9 - d) / 9
-                sy += dy / d * (9 - d) / 9
-            if d2 < 1600:
-                ax += g.vx
-                ay += g.vy
-                cx += g.x
-                cy += g.y
-                n += 1
+        """Follow the leader with a small independent drift around each position."""
         lead = self.lead
-        sp = f.speed
-        vx = 1.6 * sp * sx
-        vy = 1.6 * sp * sy
-        if n:
-            vx += 1.0 * (ax / n) + 0.6 * (cx / n - f.x) / 40.0 * sp
-            vy += 1.0 * (ay / n) + 0.6 * (cy / n - f.y) / 40.0 * sp
-        vx += 0.4 * (lead.x - f.x) / 30.0 * sp
-        vy += 0.4 * (lead.y - f.y) / 30.0 * sp
-        y0, y1 = self._band(f.band)
-        if f.y < y0 + 10:
-            vy += 2.0 * sp * 0.3
-        if f.y > y1 - 10:
-            vy -= 2.0 * sp * 0.3
-        k = min(1.0, dt * 2.5)                            # eased, so the school does not jitter
-        f.tx += (f.x + vx * 0.8 - f.tx) * k
-        f.ty += (f.y + vy * 0.4 - f.ty) * k
+        dx, dy = f.offset
+        phase = self.time * 0.55 + f.ph0
+        if self.classic:
+            # Change who swims at the front without exchanging fixed slots in a jump.
+            spread = 1 + 0.26 * math.sin(self.time * 0.31) + (0.32 if lead.turn is not None else 0)
+            dx = dx * spread + 22 * math.sin(self.time * 0.23 + f.ph0)
+            dy *= spread
+        # Look ahead so the fish can match the leader's speed as they approach.
+        x = lead.x + dx + lead.vx * 0.8 + 5 * math.sin(phase)
+        y = lead.y + dy + lead.vy + 3 * math.cos(phase)
+        k = min(1.0, dt * 3)
+        f.tx += (max(20, min(self.tank_w - 20, x)) - f.tx) * k
+        f.ty += (y - f.ty) * k
 
     def _jelly(self, f, dt):
         """A pulse pushes it up; between pulses it sinks slowly and drifts."""
@@ -854,7 +1099,7 @@ class Saver(Canvas240):
             f.vx = r.uniform(-4, 4)
             f.timer = r.uniform(8, 16)
         hw = f.size()[0] / 2
-        f.x = max(hw, min(TANK_W - hw, f.x + f.vx * dt))
+        f.x = max(hw, min(self.tank_w - hw, f.x + f.vx * dt))
         f.y += f.vy * dt
 
     def _puff(self, f, dt):
@@ -868,9 +1113,39 @@ class Saver(Canvas240):
             if f.puff_at <= 0 and self.puff_art and f.turn is None:
                 f.puffed = f.puff_len = r.uniform(4, 7)
 
+    def _share_food(self):
+        """Let two nearby fish approach separate flakes. Leave sunken flakes for bottom feeders."""
+        floating = [fl for fl in self.flakes if fl[1] < SAND_Y - 6]
+        for f, fl in list(self.meals.items()):
+            if fl not in floating or f.mode is not None:
+                del self.meals[f]
+                if f.mode is None:
+                    f.timer = 0
+        if not floating or len(self.meals) >= 2:
+            return
+        for fl in floating:
+            if any(abs(other[0] - fl[0]) < 33 for other in self.meals.values()):
+                continue
+            best, distance = None, 125
+            for f in self.fish:
+                if f in self.meals or f.mode or f.habit not in ("cruise", "hover"):
+                    continue
+                dx = (fl[0] - f.x) * f.face - f.body.w / 2
+                if dx < -6:  # wait for a flake in front of the mouth
+                    continue
+                d = math.hypot(dx, fl[1] - f.y)
+                if d < distance:
+                    best, distance = f, d
+            if best:
+                self.meals[best] = fl
+                if len(self.meals) >= 2:
+                    break
+
     def _food_for(self, f):
         if not self.flakes or f.layer or f.habit not in EATERS:
             return None
+        if self.classic and f.habit != "bottom":
+            return self.meals.get(f)
         if f.habit == "bottom":
             cands = [fl for fl in self.flakes if fl[1] >= SAND_Y - 6]
         else:
@@ -898,6 +1173,7 @@ class Saver(Canvas240):
             f.wait = r.uniform(4, 30)
             f.vx = f.vy = f.v = 0.0
             return
+        f.creep = max(0.0, self.view_v * FAR_PAN * f.face / self.pace)
         f.steer(dt, can_turn=False)
         f.ph += dt * 2
 
@@ -911,7 +1187,7 @@ class Saver(Canvas240):
                     g.vx = g.face * r.uniform(0, 8)
                 else:
                     g.state, g.timer = "hop", r.uniform(1.5, 3.5)
-                    if g.x < 60 or g.x > TANK_W - 60:
+                    if g.x < 60 or g.x > self.tank_w - 60:
                         g.face = 1 if g.x < 60 else -1
         elif g.state == "rise":
             g.kick += dt * 3.2
@@ -957,7 +1233,7 @@ class Saver(Canvas240):
         food = self._food_near(g.x, g.y, 14)
         if food is not None:
             self.flakes.remove(food)
-        g.x = max(16, min(TANK_W - 16, g.x))
+        g.x = max(16, min(self.tank_w - 16, g.x))
         g.y = max(SURF + 13, min(SAND_Y - 8, g.y))
 
     def _turtle_step(self, t, dt):
@@ -967,7 +1243,7 @@ class Saver(Canvas240):
         if t.state == "cruise":
             if t.breathe_at <= 0:
                 t.state = "up"
-                t.tx = max(50, min(TANK_W - 50, t.x + t.face * r.uniform(30, 90)))
+                t.tx = max(50, min(self.tank_w - 50, t.x + t.face * r.uniform(30, 90)))
                 t.ty = self._air_y(t)
             elif t.timer <= 0 or t.arrived:
                 if t.kind == "slider" and r.random() < 0.3:
@@ -975,7 +1251,7 @@ class Saver(Canvas240):
                     t.tx, t.ty = t.x + t.face * r.uniform(10, 30), SAND_Y - 6
                 else:
                     d = r.uniform(100, 300) * (t.face if r.random() < 0.7 else -t.face)
-                    t.tx = max(50, min(TANK_W - 50, t.x + d))
+                    t.tx = max(50, min(self.tank_w - 50, t.x + d))
                     t.ty = r.uniform(50, 160)
                     t.timer = r.uniform(12, 30)
         elif t.state == "up":
@@ -986,7 +1262,7 @@ class Saver(Canvas240):
         elif t.state == "air":
             if t.timer <= 0:
                 t.state, t.breathe_at, t.timer = "cruise", r.uniform(50, 110), 0.0
-                t.tx = max(50, min(TANK_W - 50, t.x + t.face * 120))
+                t.tx = max(50, min(self.tank_w - 50, t.x + t.face * 120))
                 t.ty = r.uniform(90, 170)
                 for k in range(3):                           # a few bubbles as it dives
                     self.bubbles.append([t.x + t.face * 16 + r.uniform(-2, 2), t.y - 2 + k * 3,
@@ -996,10 +1272,11 @@ class Saver(Canvas240):
                 t.state, t.timer = "cruise", 0.0
         moving = t.state in ("cruise", "up") or (t.state == "rest" and abs(t.ty - t.y) > 2)
         t.lift = 10.0 if t.state == "up" else 3.0
+        t.creep = max(0.0, self.view_v * t.face / self.pace) if moving else 0.0
         t.steer(dt, (1.0 - 0.4 * self.night) if moving else 0.0, accel=0.8)
         if moving or t.turn is not None:
             t.ph += dt * (1.6 if t.kind == "slider" else 1.0)
-        t.x = max(40, min(TANK_W - 40, t.x))
+        t.x = max(40, min(self.tank_w - 40, t.x))
         t.y = max(self._air_y(t), min(SAND_Y - 6, t.y))
 
     def _air_y(self, t):
@@ -1012,9 +1289,9 @@ class Saver(Canvas240):
         if w.state == "walk":
             w.x += w.dir * w.speed * dt
             w.ph += dt * w.speed * 0.6
-            if w.x < 10 or w.x > TANK_W - 30:
+            if w.x < 10 or w.x > self.tank_w - 30:
                 w.dir = -w.dir
-                w.x = max(10, min(TANK_W - 30, w.x))
+                w.x = max(10, min(self.tank_w - 30, w.x))
             if w.timer <= 0:
                 w.state, w.timer = "stop", r.uniform(2, 6)
         elif w.timer <= 0:
@@ -1039,17 +1316,22 @@ class Saver(Canvas240):
         if lead is not None:
             lead.timer -= dt
             if lead.timer <= 0 or lead.arrived or lead.near:
-                room = TANK_W - 50 - lead.x if lead.face > 0 else lead.x - 50
+                room = self.tank_w - 50 - lead.x if lead.face > 0 else lead.x - 50
                 way = lead.face if (r.random() < 0.85 and room >= 120) else -lead.face
                 d = r.uniform(120, 360) * way
-                lead.tx = max(50, min(TANK_W - 50, lead.x + d))
+                lead.tx = max(50, min(self.tank_w - 50, lead.x + d))
                 lead.ty = max(60, min(160, lead.y + r.uniform(-35, 35)))
                 lead.timer = r.uniform(10, 24)
-            if self.flakes:
-                fl = min(self.flakes, key=lambda fl: abs(fl[0] - lead.x))
-                lead.tx, lead.ty = fl[0], fl[1]
+            floating = [fl for fl in self.flakes if fl[1] < SAND_Y - 6]
+            if floating:
+                fl = min(floating, key=lambda fl: abs(fl[0] - lead.x))
+                lead.tx, lead.ty = fl[0], max(75, min(150, fl[1]))
                 lead.timer = 0.0                           # a new target when the food is gone
             lead.steer(dt, 1.0 - 0.4 * self.night, accel=1.0)
+            lead.x = max(70, min(self.tank_w - 70, lead.x))
+            lead.y = max(75, min(150, lead.y))
+        if self.classic and (self.flakes or self.meals):
+            self._share_food()
         for f in self.fish:
             self._fish_step(f, dt)
             if self.flakes and f.habit in EATERS:
@@ -1065,6 +1347,8 @@ class Saver(Canvas240):
             self._turtle_step(tt, dt)
         for w in self.walkers:
             self._walker_step(w, dt)
+        if self.colony:
+            self.colony.step(dt, self.fish, self.flakes, self.pace, self.night)
         dt /= self.pace
         self._decor_step(dt)
         self._bubbles(dt)
@@ -1077,12 +1361,14 @@ class Saver(Canvas240):
     def _pan(self, dt):
         """The view pans end to end and back (Pan Speed). A glide (Preview) moves it to an
         animal in GLIDE_S; then the pan goes on from there, the same way as before."""
+        if self.classic:
+            return
         v0, glide = self.view, self.glide
         self._pan_to(dt)
         self.view_v = (self.view - v0) / dt if dt > 0 and glide is None else 0.0
 
     def _pan_to(self, dt):
-        span = TANK_W - self.W
+        span = self.tank_w - self.W
         g = self.glide
         if g is None:
             self.phase = (self.phase + dt / self.pan_s) % 1.0
@@ -1174,7 +1460,9 @@ class Saver(Canvas240):
 
     def _motes(self, dt):
         """Specks drifting in the water, near and far (they move with the current)."""
+        flow = planted.current(self.time) if self.classic else 0
         for m in self.motes:
+            m[0] += flow * dt * 0.7
             m[0] += (2.5 if m[2] == 0 else 1.2) * dt
             m[1] += (0.6 + 1.5 * math.sin(self.time * 0.5 + m[3])) * dt
             lw = self.layer_w[m[2]]
@@ -1202,8 +1490,9 @@ class Saver(Canvas240):
             if e["x"] < -200 or e["x"] > self.far_w + 60:
                 self.event = None
         elif e["kind"] == "feed":
-            if e["t"] < 3 and r.random() < dt * 8:
-                self.flakes.append([e["x"] + r.uniform(-40, 40), SURF + 2, 0.0, r.uniform(0, 6.3)])
+            if e["t"] < 3 and r.random() < dt * (4 if self.classic else 8):
+                spread = 72 if self.classic else 40
+                self.flakes.append([e["x"] + r.uniform(-spread, spread), SURF + 2, 0.0, r.uniform(0, 6.3)])
             if e["t"] > 3 and not self.flakes:
                 self.event = None
             elif e["t"] > 55:
@@ -1211,8 +1500,8 @@ class Saver(Canvas240):
         elif e["kind"] == "bubbles":
             if e["t"] < 6:
                 for _ in range(int(dt * 40) + (1 if r.random() < (dt * 40) % 1 else 0)):
-                    self.bubbles.append([e["x"] + r.uniform(-60, 60), SAND_Y - 2, r.uniform(0, 6.3),
-                                         r.choice((1, 2, 3))])
+                    x = planted.AIR_X + r.uniform(-6, 6) if self.classic else e["x"] + r.uniform(-60, 60)
+                    self.bubbles.append([x, SAND_Y - 2, r.uniform(0, 6.3), r.choice((1, 2, 3))])
             else:
                 self.event = None
 
@@ -1250,6 +1539,7 @@ class Saver(Canvas240):
             "turtle": bool(self.turtles),
             "air": any(f.name in ("cory", "betta") for f in fish),
             "seahorse": bool(self._anchors()) and any(f.habit == "seahorse" for f in fish),
+            "ride": bool(self.colony and self.colony.snail),
             "moon": self.moon != "off",
         }
         return [k for k, _l in RARE if have[k]]
@@ -1268,8 +1558,8 @@ class Saver(Canvas240):
     def _pick(self, cands, at=lambda o: o.x):
         """One of cands, in view if it can be; else the nearest, and the view glides to it."""
         seen = [o for o in cands if 24 <= at(o) - self.view <= self.W - 24]
-        if seen:
-            return self.rng.choice(seen)
+        if self.classic or seen:
+            return self.rng.choice(seen or cands)
         mid = self.view + self.W / 2.0
         o = min(cands, key=lambda o: abs(at(o) - mid))
         self.glide = {"t": 0.0, "from": self.view, "x": lambda: at(o)}
@@ -1283,6 +1573,8 @@ class Saver(Canvas240):
         if k in ("feed", "bubbles", "shark", "manta"):
             self.event = None
             self.start_event(k, near=True)
+        elif k == "ride":
+            self.colony.visit_shell()
         elif k == "moon":
             on = self.night < 0.5
             self.night_force = 1.0 if on else 0.0
@@ -1351,6 +1643,8 @@ class Saver(Canvas240):
             w = ui.width(text, "label")
             box = pygame.Rect(0, 0, w + 40, 40)
             box.midbottom = (320, (self.host.area.bottom - 16) // 2 * 2)
+            if self.rare_key == "ride":
+                box.top = (self.host.area.top + 16) // 2 * 2
             ui.rect(s, (0, 0, 0), box, alpha=170)
             ui.text(s, text, "label", C["text"], box.x, box.y + 8, w=box.w, align="center")
 
@@ -1363,26 +1657,39 @@ class Saver(Canvas240):
         else:
             c.blit(self.water, (0, 0))
             c.blit(self.rocks, (-fx, SAND_Y - 96))
-        if self.night < 0.99:
-            self._rays(c, vx)
         e = self.event
         if e and e["kind"] in ("shark", "manta") and e["kind"] in self.big:
             img = self.big[e["kind"]][e["dir"]][0]
-            c.blit(img, (int(e["x"]) - fx, int(e["y"])))
+            c.blit(img, (round(e["x"] - self.view * FAR_PAN), int(e["y"])))
         for f in self.far:
             if f.wait <= 0:
-                self._draw_fish(c, f, fx)
+                self._draw_fish(c, f, self.view * FAR_PAN)
         self._draw_motes(c, 2, fx)
         c.blit(self.sand, (-vx, SAND_Y - 6))
-        for k in range(0, self.W + 256, 128):
-            c.blit(self.caustic, ((-(vx + int(self.time * 5)) % 128) - 128 + k, SAND_Y),
-                   special_flags=pygame.BLEND_RGB_ADD)
-            c.blit(self.caustic, ((-(vx - int(self.time * 3)) % 128) - 128 + k, SAND_Y + 6),
-                   special_flags=pygame.BLEND_RGB_ADD)
+        if self.classic:
+            self.air.draw(c, self.time)
+        else:
+            for k in range(0, self.W + 256, 128):
+                c.blit(self.caustic, ((-(vx + int(self.time * 5)) % 128) - 128 + k, SAND_Y),
+                       special_flags=pygame.BLEND_RGB_ADD)
+                c.blit(self.caustic, ((-(vx - int(self.time * 3)) % 128) - 128 + k, SAND_Y + 6),
+                       special_flags=pygame.BLEND_RGB_ADD)
         for d in self.decor:
             if not d["front"]:
                 self._draw_decor(c, d, vx)
-        self._draw_shadows(c, vx)
+        if self.classic:
+            for f in self.fish:
+                if f.mode == "gate":
+                    self._draw_fish(c, f, 0)
+                    c.blit(self.gate, (planted.CASTLE_X, SAND_Y + 6 - self.gate.get_height()))
+        self._draw_shadows(c, self.view)
+        if self.classic and self.night > 0:
+            # Dim the backing and gravel more than the animals under the moon lamp.
+            k = self.night
+            c.fill((int(255 - 93 * k), int(255 - 78 * k), int(255 - 44 * k)),
+                   special_flags=pygame.BLEND_RGB_MULT)
+        if self.colony:
+            self.colony.draw_back(c)
         for p in self.puffs:
             px = int(p[0]) - vx
             if 0 <= px < self.W:
@@ -1393,25 +1700,27 @@ class Saver(Canvas240):
             self._draw_walker(c, w, vx)
         for tt in self.turtles:
             if tt.state == "rest":
-                self._draw_turtle(c, tt, vx)
+                self._draw_turtle(c, tt, self.view)
         for g in self.frogs:
             self._draw_frog(c, g, vx)
         for f in self.fish:
             if f.habit == "home":
-                self._draw_fish(c, f, vx)
+                self._draw_fish(c, f, self.view)
         for d in self.decor:                               # the clownfish sit in the anemone
             if d.get("over") is not None and -d["w"] < d["x"] - vx < self.W:
                 c.blit(d["over"], (d["x"] - vx, d["y"]))
         for f in self.fish:
-            if f.habit != "home":
-                self._draw_fish(c, f, vx)
+            if f.habit != "home" and f.mode != "gate":
+                self._draw_fish(c, f, self.view)
         for tt in self.turtles:
             if tt.state != "rest":
-                self._draw_turtle(c, tt, vx)
+                self._draw_turtle(c, tt, self.view)
         for b in self.bubbles:
             x = int(b[0] + 1.5 * math.sin(b[2])) - vx
             if 0 <= x < self.W:
-                if b[3] == 1:
+                if self.classic:
+                    self.air.bubble(c, x, int(b[1]), b[3])
+                elif b[3] == 1:
                     c.set_at((x, int(b[1])), (150, 205, 232))
                 else:
                     pygame.draw.circle(c, (140, 196, 226), (x, int(b[1])), b[3], 1)
@@ -1424,33 +1733,21 @@ class Saver(Canvas240):
         for d in self.decor:
             if d["front"]:
                 self._draw_decor(c, d, vx)
+        if self.colony:
+            self.colony.draw_front(c)
         self._surface(c, vx)
+        if self.classic:
+            # A very slow, shallow change in lamp intensity on the stationary scenery.
+            level = round(243 + 12 * math.cos(self.time * math.tau / 173))
+            c.fill((level,) * 3, special_flags=pygame.BLEND_RGB_MULT)
         if self.night > 0:
             k = self.night
-            c.fill((int(255 - 140 * k), int(255 - 118 * k), int(255 - 60 * k)),
-                   special_flags=pygame.BLEND_RGB_MULT)
+            fade = (86, 76, 38) if self.classic else (140, 118, 60)
+            c.fill(tuple(int(255 - channel * k) for channel in fade), special_flags=pygame.BLEND_RGB_MULT)
         c.blit(self.vignette, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
-
-    def _make_rays(self):
-        out = []
-        for i in range(6):
-            w = 18 + 8 * (i % 3)
-            ray = pygame.Surface((w + 80, SAND_Y - SURF))
-            ray.fill((0, 0, 0))
-            pygame.draw.polygon(ray, (10, 18, 22), [(0, 0), (w, 0), (w + 50, SAND_Y - SURF),
-                                                    (30, SAND_Y - SURF)])
-            out.append(ray)
-        return out
-
-    def _rays(self, c, vx):
-        """Soft light from the surface: bands that slide slowly (drawn with add). Each one
-        comes and goes (only some draw at a time)."""
-        for i, ray in enumerate(self.rays):
-            if math.sin(self.time * 0.1 * (1 + i * 0.3) + i * 1.7) < -0.4:
-                continue
-            x0 = (i * 120 + self.time * 4 * (1 + i % 3)) % (TANK_W + 160) - 80 - vx * 0.8
-            if -ray.get_width() < x0 < self.W:
-                c.blit(ray, (int(x0), SURF), special_flags=pygame.BLEND_RGB_ADD)
+        if self.classic:
+            # Limit highlights after compositing, including translucent fins and shell glints.
+            c.fill((235, 235, 235), special_flags=pygame.BLEND_RGB_MIN)
 
     def _surface(self, c, vx):
         """The surface from below: a dim line and a moving shimmer under it. Burn-in: its
@@ -1503,17 +1800,19 @@ class Saver(Canvas240):
             gap = SAND_Y + 4 - bottom
             if gap < 40:
                 s = self._shadow(w * 0.8, 0 if gap < 10 else (1 if gap < 24 else 2))
-                sx = int(x - s.get_width() / 2) - vx
+                sx = round(x - vx) - s.get_width() // 2
                 if -s.get_width() < sx < self.W:
                     c.blit(s, (sx, SAND_Y + 4), special_flags=pygame.BLEND_RGB_MULT)
 
     def _turn_img(self, b, m, frame=1):
-        """The view while it turns: side, three-quarter, the other three-quarter, side. With no
+        """The view while it turns: side, three-quarter, front, then back to side. With no
         three-quarter art it narrows and comes back the other way."""
         u = min(1.0, m.turn)
         f0 = m.f0
         art = b.pose if m.posed and b.pose else b.swim    # (the lion keeps its pose)
         side = art[f0 if u < 0.5 else -f0][frame]
+        if b.front is not None and 0.4 <= u < 0.6:
+            return b.front
         if b.q is None:
             k = max(0.3, abs(math.cos(math.pi * u)))
             return pygame.transform.scale(side, (max(1, int(side.get_width() * k)), side.get_height()))
@@ -1526,14 +1825,42 @@ class Saver(Canvas240):
         if f.habit == "puffer" and f.puffed > 0 and self.puff_art:
             k = min(f.puff_len - f.puffed, f.puffed)   # half puffed for 0.3 s, then round
             img = (self.puff_half if k < 0.3 else self.puff_art)[f.face][0]
+        elif f.look > 0:
+            img = b.front_frames[int(self.time * 12) % len(b.front_frames)]
         elif f.turn is not None:
-            img = self._turn_img(b, f)
+            img = self._turn_img(b, f, int(f.ph * b.n) % b.n if self.classic else 1)
         else:
             fr = b.pose[f.face] if f.posed and b.pose else b.swim[f.face]
             img = fr[int(f.ph * b.n) % b.n] if f.habit != "jelly" else fr[int(f.ph) % b.n]
-        x = int(f.x - img.get_width() / 2) - vx
+        x = round(f.x - vx) - img.get_width() // 2
         if -img.get_width() < x < self.W:
-            c.blit(img, (x, int(f.y - img.get_height() / 2)))
+            y = int(f.y - img.get_height() / 2)
+            rise = 0
+            if self.classic and not f.posed and (f.turn is None or f.turn < 0.25):
+                half = img.get_width() / 2
+                room = max(0, min(f.y - SURF, SAND_Y + 4 - f.y) - b.h / 2)
+                # Screen rows increase downwards. Positive trim raises the nose.
+                rise = round(-f.face * max(-room, min(room, f.trim * half)))
+            if rise:
+                for dx, dy, area in pitched_strips(*img.get_size(), rise):
+                    c.blit(img, (x + dx, y + dy), area)
+            else:
+                c.blit(img, (x, y))
+            if b.fins and f.turn is None:
+                # Move the breathing detail with the head, including during a climb.
+                cycle = (self.time * (0.72 + f.curiosity * 0.33) + f.ph0) % 1
+                face = b.breath[f.face][int(cycle * 6)]
+                nose = 0 if f.face < 0 else img.get_width() - face.get_width()
+                c.blit(face, (x + nose, y + 16 + round(rise * f.face * 0.7)))
+                frames = b.fins[f.face]
+                phase = self.time * (1.25 + 0.06 * f.speed) + f.ph0 + 0.12 * planted.current(self.time)
+                fin = frames[int(phase * len(frames)) % len(frames)]
+                fx, fy, _ = planted.FINS[f.name]
+                if f.face > 0:
+                    fx = img.get_width() - fx - fin.get_width()
+                hinge = fx if f.face < 0 else fx + fin.get_width() - 1
+                fy += round(rise * (2 * hinge / (img.get_width() - 1) - 1))
+                c.blit(fin, (x + fx, y + fy - 3))
 
     def _draw_decor(self, c, d, vx):
         x = d["x"] - vx
@@ -1544,7 +1871,12 @@ class Saver(Canvas240):
             c.blit(img, (x + (d["w"] - img.get_width()) // 2, SAND_Y + 6 - img.get_height()))
             return
         frames = d["frames"]
-        img = frames[int(self.time * 3 + d["ph"]) % len(frames)] if len(frames) > 1 else frames[0]
+        # Tall leaves trail the current. Shorter plants move on a slightly faster cycle.
+        rate = 6 - d["h"] / 100 if self.classic else 3
+        phase = self.time * rate + d["ph"]
+        if self.classic and d["sway"]:
+            phase += 2 * planted.current(self.time)
+        img = frames[int(phase) % len(frames)]
         dx = 1 if d.get("shake") and int(self.time * 20) % 2 else 0
         c.blit(img, (x + dx, d["y"]))
 
@@ -1573,7 +1905,7 @@ class Saver(Canvas240):
             img = self._turn_img(b, t, 2)
         else:
             img = b.swim[t.face][int(t.ph * 3) % b.n if t.state != "rest" else 0]
-        x = int(t.x - img.get_width() / 2) - vx
+        x = round(t.x - vx) - img.get_width() // 2
         if -img.get_width() < x < self.W:
             c.blit(img, (x, int(t.y - img.get_height() / 2)))
 

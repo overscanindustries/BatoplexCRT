@@ -264,15 +264,18 @@ class TestOptions(unittest.TestCase):
         self.assertEqual(saveropts.get(st, "bounce", "art"), "posters")
         self.assertEqual(saveropts.get(st, "rain", "music"), "vis")
         keys = [o[0] for o in saveropts.visible(st, "bounce")]
+        self.assertEqual(list(saveropts.SAVERS), ["maze", "aquarium", "bounce", "rain", "art",
+                                                   "fire", "flying", "city", "pong", "stars",
+                                                   "weather", "shuffle"])
         self.assertNotIn("colors", keys)                     # posters: no colour row
         saveropts.put(st, "bounce", "art", "dvd")
         self.assertIn("colors", [o[0] for o in saveropts.visible(st, "bounce")])
-        self.assertEqual(keys[-1], "music")
+        self.assertEqual([o[0] for o in saveropts.options("bounce")][-1], "music")
         saveropts.put(st, "bounce", "art", "posters")        # back to the default: not kept
         self.assertEqual(st["saver_opts"], {})
         st["saver_opts"] = {"rain": {"size": "huge"}}        # a value no longer offered
         self.assertEqual(saveropts.get(st, "rain", "size"), "medium")
-        self.assertEqual([o[0] for o in saveropts.visible(st, "art")], ["music"])
+        self.assertEqual(saveropts.customize_options("art"), [])
 
 
 class TestSaverScreen(unittest.TestCase):
@@ -280,38 +283,41 @@ class TestSaverScreen(unittest.TestCase):
         from batoplex import inputs
         from batoplex.screens import saverset
         st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
+        st["screensaver_type"] = "bounce"
         calls = []
         app = types.SimpleNamespace(settings=st, saved=lambda ok: None, push=calls.append,
                                     pop=lambda: calls.append("pop"),
                                     start_saver=lambda k, preview: calls.append((k, preview)))
         scr = saverset.SaverScreen(app)
         keys = [r[1] for r in scr.rows()]
-        self.assertEqual(keys, ["min", "type", "opt:art", "opt:count", "opt:speed", "opt:size",
-                                "opt:music", "preview"])
-        scr.focus = 2
-        scr.handle(inputs.RIGHT)                              # Art: DVD Video Logo
-        self.assertIn("opt:colors", [r[1] for r in scr.rows()])
-        scr.focus = 1
-        scr.handle(inputs.RIGHT)                              # Type: Entertainment
-        self.assertEqual(st["screensaver_type"], "art")
-        self.assertEqual([r[1] for r in scr.rows()], ["min", "type", "opt:music", "preview"])
+        self.assertEqual(keys, ["type", "min", "opt:music", "customize", "preview"])
+        custom = saverset.CustomizeScreen(app, "bounce")
+        self.assertEqual([r[1] for r in custom.rows()],
+                         ["opt:art", "opt:count", "opt:speed", "opt:size", "preview"])
+        custom.focus = 0
+        custom.handle(inputs.RIGHT)                           # DVD Video Logo
+        self.assertIn("opt:colors", [r[1] for r in custom.rows()])
+        scr.focus = 0
+        scr.handle(inputs.RIGHT)                              # Type: Digital Rain
+        self.assertEqual(st["screensaver_type"], "rain")
+        self.assertEqual([r[1] for r in scr.rows()], ["type", "min", "opt:music", "customize", "preview"])
         for _ in range(len(saveropts.SAVERS)):
             scr.handle(inputs.RIGHT)                          # clamps at the last type
-        self.assertEqual(st["screensaver_type"], list(saveropts.SAVERS)[-1])
+        self.assertEqual(st["screensaver_type"], "shuffle")
         st["screensaver_type"] = "rain"
-        scr.focus = 0
+        scr.focus = 1
         scr.handle(inputs.LEFT)
         scr.handle(inputs.OK)                                 # A wraps: 3 -> 5
         self.assertEqual(st["screensaver_min"], 5)
         scr.focus = len(scr.rows()) - 1
         scr.handle(inputs.OK)
         self.assertEqual(calls[-1], ("rain", True))
-        scr.focus = 1
+        scr.focus = 0
         scr.handle(inputs.OK)                                 # A on Type: the type list
         self.assertIsInstance(calls[-1], saverset.TypeScreen)
         self.assertEqual(saveropts.get(st, "bounce", "art"), "dvd")   # kept for each type
 
-    def test_aquarium_rows_and_species_list(self):
+    def test_aquarium_preset_rows_and_legacy_custom_value(self):
         from batoplex import inputs
         from batoplex.screens import saverset
         st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
@@ -321,37 +327,17 @@ class TestSaverScreen(unittest.TestCase):
                                     pop=lambda: None)
         scr = saverset.SaverScreen(app)
         rows = [r[1] for r in scr.rows()]
-        self.assertEqual(rows[2:6], ["opt:tank", "opt:fish", "species", "opt:frogs"])
-        self.assertIn("opt:big", rows)
-        self.assertEqual(scr.rows()[4][3], "14 of 18")
-        saveropts.put(st, "aquarium", "tank", "reef")         # no frogs; sharks stay
-        rows = [r[1] for r in scr.rows()]
-        self.assertNotIn("opt:frogs", rows)
-        self.assertIn("opt:big", rows)
-        saveropts.put(st, "aquarium", "tank", "fresh")        # frogs; no sharks
-        rows = [r[1] for r in scr.rows()]
-        self.assertIn("opt:frogs", rows)
-        self.assertNotIn("opt:big", rows)
-        self.assertEqual(scr.rows()[4][3], "8 of 8")
-        sp = saverset.species_screen(app)
-        self.assertEqual(len(sp.keys), 8)
-        sp.handle(inputs.OK)                                  # Goldfish off
-        self.assertEqual(saveropts.aq_species(st, "fresh"), (saveropts.aq_choices("fresh")[1:],
-                                                              False))
-        sp.handle(inputs.OK)                                  # on again: the default, not kept
-        self.assertEqual(st["saver_opts"]["aquarium"], {"tank": "fresh"})
-        for k in range(8):                                    # all off but the last one
-            sp.focus = k
-            if k < 7:
-                sp.handle(inputs.OK)
-        sp.focus = 7
-        sp.handle(inputs.OK)
-        self.assertEqual(saveropts.aq_species(st, "fresh")[0], ["cory"])
-        self.assertEqual(saveropts.aq_species(st, "reef"), (saveropts.aq_choices("reef"), True))
-        saveropts.put(st, "aquarium", "tank", "mixed")
-        mixed = saverset.species_screen(app)
-        self.assertEqual(len(mixed.keys), 18)
-        self.assertEqual([lb for k, lb in mixed.all if k == "head"], ["Reef", "Freshwater"])
+        self.assertEqual(saveropts.get(st, "aquarium", "style"), "classic")
+        self.assertEqual(rows, ["type", "min", "opt:music", "customize", "preview"])
+        custom = saverset.CustomizeScreen(app, "aquarium")
+        self.assertEqual([r[1] for r in custom.rows()],
+                         ["opt:style", "opt:moon", "opt:feed", "preview", "restore"])
+        saveropts.put_extra(st, "aquarium", "activity", "lively")
+        self.assertEqual(custom.rows()[0][3], "Custom")
+        custom.focus = 0
+        custom.handle(inputs.LEFT)                           # reset to a style preset
+        self.assertEqual(custom.rows()[0][3], "Peaceful")
+        self.assertNotIn("activity", st["saver_opts"]["aquarium"])
 
     def test_preview_lb_rb_show_rare_moments_and_other_buttons_wake(self):
         import collections

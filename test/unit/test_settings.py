@@ -58,8 +58,8 @@ class TestPages(unittest.TestCase):
 
     def test_every_old_key_on_exactly_one_page(self):
         pages = all_rows(full_app())
-        keys = [r[1] for rows in pages.values() for r in rows]
-        self.assertEqual(sorted(keys), sorted(OLD_KEYS))      # each once, none lost or added
+        keys = [r[1] for rows in pages.values() for r in rows if r[0] != "gap"]
+        self.assertEqual(sorted(keys), sorted(OLD_KEYS - {"saver"}))      # each once, none lost or added
 
     def test_every_focusable_row_has_help(self):
         for app in (full_app(),):
@@ -77,13 +77,13 @@ class TestPages(unittest.TestCase):
         page = system.SettingsPage(app, "account", "Account")
         rows = page.rows()
         self.assertEqual([r[1] for r in rows if r[0] == "text"], ["server", "servers"])
-        self.assertEqual([r[1] for r in page.items()], ["user", "signout"])
+        self.assertEqual([r[1] for r in page.items()], ["user", "auto_sign_in", "signout"])
         for a in [inputs.UP] * 3 + [inputs.DOWN] * 3 + [inputs.UP] * 3:
             page.handle(a)
-            self.assertIn(page.items()[page.focus][1], ("user", "signout"))
+            self.assertIn(page.items()[page.focus][1], ("user", "auto_sign_in", "signout"))
         # the renderer counts the same rows: focus 0 is Switch User, below the two text rows
         pos, _top, _total = draw.list_layout(rows, 0, 300, 0)
-        self.assertEqual(len(pos), 4)
+        self.assertEqual(len(pos), 6)
 
     def test_category_list_and_pages(self):
         app = full_app()
@@ -92,20 +92,66 @@ class TestPages(unittest.TestCase):
         with mock.patch.object(boot, "available", lambda: False):
             scr = system.SettingsScreen(app)
         self.assertEqual([r[2] for r in scr.rows()],
-                         ["Experience", "Appearance", "Player Experience", "Video & Audio",
-                          "TV Setup", "Account", "Exit Batoplex"])
+                         ["Playback", "Video & Audio", "Appearance", "Screen Saver",
+                          "TV Setup", "Account & System", "Exit Batoplex"])
         self.assertTrue(all(r[3] == "" for r in scr.rows()))     # no values on the right
+        pos, _top, total = draw.list_layout(scr.rows(), 0, 316, 0)
+        self.assertEqual(len(pos), 7)
+        self.assertLessEqual(total, 316)
         scr.handle(inputs.DOWN)
         scr.handle(inputs.OK)
         page = app.pushed[-1]
-        self.assertEqual((page.cat, page.title), ("appearance", "Appearance"))
+        self.assertEqual((page.cat, page.title), ("video", "Video & Audio"))
+
+    def test_screen_saver_category_opens_saver_screen(self):
+        from batoplex.screens.saverset import SaverScreen
+        app = full_app()
+        app.pushed = []
+        app.push = lambda scr, panel=None: app.pushed.append(scr)
+        with mock.patch.object(boot, "available", lambda: False):
+            scr = system.SettingsScreen(app)
+        for _ in range(3):
+            scr.handle(inputs.DOWN)
+        scr.handle(inputs.OK)
+        self.assertIsInstance(app.pushed[-1], SaverScreen)
+
+    def test_category_page_row_order(self):
+        app = full_app()
+        with mock.patch.object(boot, "available", lambda: True):
+            playback = system.page_rows(app, "playback")
+            tv = system.page_rows(app, "tvsetup")
+            account = system.page_rows(app, "account", boot_ok=True)
+        self.assertEqual([r[1] for r in playback],
+                         ["skip_intro", "skip_credits", "auto_play", "up_next",
+                          "autoplay_countdown_s", "passout_protection_h", "rewind_on_resume_s"])
+        self.assertEqual([r[1] for r in tv], ["margins", "flicker_filter", "patterns"])
+        self.assertEqual([r[1] for r in account],
+                         ["server", "servers", "user", "auto_sign_in", "boot",
+                          "signout-gap", "signout"])
+
+    def test_conditional_controls(self):
+        app = fake_app()
+        app.settings["auto_play"] = False
+        app.settings["theme_music"] = False
+
+        def keys(cat):
+            return [r[1] for r in system.page_rows(app, cat) if draw.focusable(r)]
+
+        self.assertEqual(keys("playback"), ["skip_intro", "skip_credits", "auto_play",
+                                            "rewind_on_resume_s"])
+        self.assertEqual(keys("appearance"), ["theme", "high_contrast", "menu_sounds",
+                                              "theme_music"])
+        self.assertEqual(keys("account"), ["signout"])
+        import dataclasses
+        with mock.patch.object(theme, "cur", dataclasses.replace(theme.cur, sounds=None)):
+            self.assertNotIn("menu_sounds", keys("appearance"))
 
     def test_page_choice_and_back(self):
         app = full_app()
         app.saved = lambda ok: ok
         app.popped = 0
         app.pop = lambda: setattr(app, "popped", app.popped + 1)
-        page = system.SettingsPage(app, "player", "Player Experience")
+        page = system.SettingsPage(app, "playback", "Playback")
         page.handle(inputs.DOWN)
         page.handle(inputs.DOWN)                      # Auto Play
         page.handle(inputs.OK)
@@ -123,6 +169,7 @@ class TestPages(unittest.TestCase):
         app.pop = lambda result=None: app.stack.pop()
         app.sign_out = mock.Mock()
         page = system.SettingsPage(app, "account", "Account")
+        page.handle(inputs.DOWN)                      # Automatically Sign In
         page.handle(inputs.DOWN)                      # Sign Out
         page.handle(inputs.OK)
         dlg = app.stack[-1]
@@ -139,7 +186,7 @@ class TestPages(unittest.TestCase):
         """Up/Down: the press band holds the list and the help line under it."""
         pygame.font.init()
         app = full_app()
-        page = system.SettingsPage(app, "player", "Player Experience")
+        page = system.SettingsPage(app, "playback", "Playback")
         b = Bench(self, page, app)
         for a in ["down"] * 9 + ["up"] * 9:
             b.press(a, settle=1)

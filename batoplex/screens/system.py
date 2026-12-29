@@ -4,7 +4,7 @@ import time
 
 import pygame
 
-from .. import aspect, boot, draw, fonts, inputs, log, plex, saveropts, tokens
+from .. import aspect, boot, draw, fonts, inputs, log, plex, tokens
 from ..tokens import C
 from . import Overlay, Screen, listlayout
 
@@ -158,7 +158,7 @@ class ExitDialog(ConfirmDialog):
         super().__init__(app, under, "Exit Batoplex?", "Exit", app.quit, focus=0, on_no=on_no)
 
 
-# Player Experience: Plex names and values (Plex TV apps, "Player" settings).
+# Playback: Plex names and values (Plex TV apps, "Player" settings).
 CHOICES = {
     "skip_intro": [("disabled", "Disabled"), ("manual", "Manually"), ("auto", "Automatically")],
     "skip_credits": [("disabled", "Disabled"), ("manual", "Manually"), ("auto", "Automatically")],
@@ -194,26 +194,25 @@ def choices(key):
 # A category row's key is "cat:" + its id. At most 52 characters on a page, 40 on the
 # category list (the version text shares that line).
 HELP = {
-    "cat:experience": "Theme music and automatic sign-in",
-    "cat:appearance": "Theme, contrast and screen saver",
-    "cat:player": "Intros, credits and what plays next",
+    "cat:playback": "Intros, credits and what plays next",
     "cat:video": "Quality, display mode and night audio",
+    "cat:appearance": "Theme, contrast and menu sounds",
+    "cat:saver": "Choose the screen saver and start time",
     "cat:tvsetup": "Fit and tune the picture on this TV",
-    "cat:account": "Your Plex server and account",
+    "cat:account": "Server, users, startup and sign out",
     "exit": "Close Batoplex",
     "theme_music": "Play a show's theme music while you browse it",
     "theme_volume": "How loud the theme music plays",
-    "auto_sign_in": "Skip Who's Watching? when Batoplex starts",
+    "auto_sign_in": "Skip user selection and PIN entry at startup",
     "theme": "Change the colors and look of the menus",
-    "high_contrast": "Stronger colors that make text easier to read",
+    "high_contrast": "Higher contrast to make text easier to read",
     "menu_sounds": "Play sounds as you move through the menus",
-    "saver": "Pick what shows when idle, and when it starts",
     "skip_intro": "Show a Skip Intro button, or skip intros for you",
     "skip_credits": "Show a Skip Credits button, or skip credits for you",
     "auto_play": "Play the next episode when this one ends",
     "up_next": "Show Up Next during the credits or after the video",
-    "autoplay_countdown_s": "How long Up Next waits before the next one plays",
-    "passout_protection_h": "Ask if you are still watching after a few hours",
+    "autoplay_countdown_s": "How long Up Next waits before the next video plays",
+    "passout_protection_h": "Pause and ask if you're still watching",
     "rewind_on_resume_s": "Jump back a little when you resume from pause",
     "quality_home": "Video quality from a server on your home network",
     "quality_remote": "Video quality from a server away from home",
@@ -222,15 +221,15 @@ HELP = {
     "margins": "Adjust screen edges, subtitles and picture shape",
     "patterns": "Test images to check and adjust the TV's picture",
     "flicker_filter": "Soften fine lines so menus flicker less",
-    "boot": "Open Batoplex when the system turns on",
+    "boot": "Launch Batoplex automatically when Batocera boots",
     "user": "Change who is watching",
     "signout": "Sign out of your Plex account on this device",
 }
 
 # The category list, in order: (id, title).
-CATEGORIES = [("experience", "Experience"), ("appearance", "Appearance"),
-              ("player", "Player Experience"), ("video", "Video & Audio"),
-              ("tvsetup", "TV Setup"), ("account", "Account")]
+CATEGORIES = [("playback", "Playback"), ("video", "Video & Audio"),
+              ("appearance", "Appearance"), ("saver", "Screen Saver"),
+              ("tvsetup", "TV Setup"), ("account", "Account & System")]
 
 
 def page_rows(app, cat, boot_ok=False, boot_on=False):
@@ -243,36 +242,29 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
         return ("choice", key, label, val)
     users = app.home_users_n() > 1
     out = []
-    if cat == "experience":
-        out.append(ch("theme_music", "Theme Music"))
-        if st["theme_music"]:
-            out.append(ch("theme_volume", "Theme Music Volume"))
-        if users:
-            out.append(ch("auto_sign_in", "Automatically Sign In"))
+    if cat == "playback":
+        out += [ch("skip_intro", "Skip Intro"), ch("skip_credits", "Skip Credits"),
+                ch("auto_play", "Auto Play")]
+        if st["auto_play"]:
+            out += [ch("up_next", "Show Up Next"),
+                    ch("autoplay_countdown_s", "Auto Play Countdown Time"),
+                    ch("passout_protection_h", "Passout Protection")]
+        out.append(ch("rewind_on_resume_s", "Rewind on Resume"))
     elif cat == "appearance":
         from .. import theme
         out += [("action", "theme", "Theme", theme.cur.name), ch("high_contrast", "High Contrast")]
         if theme.cur.sounds:
             out.append(ch("menu_sounds", "Menu Sounds"))
-        out.append(("action", "saver", "Screen Saver",
-                    saveropts.label(st["screensaver_type"]) if st["screensaver_min"] else "Off"))
-    elif cat == "player":
-        out += [ch("skip_intro", "Skip Intro"), ch("skip_credits", "Skip Credits"),
-                ch("auto_play", "Auto Play")]
-        if st["auto_play"]:
-            out += [ch("up_next", "Up Next"),
-                    ch("autoplay_countdown_s", "Auto Play Countdown Time"),
-                    ch("passout_protection_h", "Passout Protection")]
-        out.append(ch("rewind_on_resume_s", "Rewind on Resume"))
+        out.append(ch("theme_music", "Theme Music"))
+        if st["theme_music"]:
+            out.append(ch("theme_volume", "Theme Music Volume"))
     elif cat == "video":
         out += [ch("quality_home", "Home Streaming"), ch("quality_remote", "Remote Streaming")]
         out += [ch("aspect", "Display Mode"), ch("night_audio", "Night Audio")]
     elif cat == "tvsetup":
         out += [("action", "margins", "Screen Calibration", draw.CHEVRON),
-                ("action", "patterns", "Test Patterns", draw.CHEVRON),
-                ch("flicker_filter", "Flicker Filter")]
-        if boot_ok:
-            out.append(("boot", "boot", "Start on Boot", "On" if boot_on else "Off"))
+                ch("flicker_filter", "Flicker Filter"),
+                ("action", "patterns", "Test Patterns", draw.CHEVRON)]
     elif cat == "account":
         srv = app.secrets.get("server_name") or "None"
         out.append(("text", "server", "Server", srv))
@@ -286,6 +278,10 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
         if users:
             prof = app.secrets.get("profile") or {}
             out.append(("action", "user", "Switch User", prof.get("title") or "Owner"))
+            out.append(ch("auto_sign_in", "Automatically Sign In"))
+        if boot_ok:
+            out.append(("boot", "boot", "Start on Boot", "On" if boot_on else "Off"))
+        out.append(("gap", "signout-gap", "", ""))
         out.append(("action", "signout", "Sign Out", ""))
     return out
 
@@ -367,8 +363,7 @@ class SettingsScreen(_SettingsList):
         self.boot_ok = boot.available()           # Batocera with the Ports launcher only
 
     def rows(self):
-        out = [("cat", "cat:" + c, title, "") for c, title in CATEGORIES
-               if page_rows(self.app, c, self.boot_ok)]       # 1.6: no empty page
+        out = [("cat", "cat:" + c, title, "") for c, title in CATEGORIES]
         return out + [("action", "exit", "Exit Batoplex", "")]
 
     def close(self):
@@ -380,7 +375,11 @@ class SettingsScreen(_SettingsList):
             return
         if kind == "cat":
             c = key[len("cat:"):]
-            self.app.push(SettingsPage(self.app, c, dict(CATEGORIES)[c], self.boot_ok))
+            if c == "saver":
+                from .saverset import SaverScreen
+                self.app.push(SaverScreen(self.app))
+            else:
+                self.app.push(SettingsPage(self.app, c, dict(CATEGORIES)[c], self.boot_ok))
         elif key == "exit":
             self.app.saved(self.app.settings.save())
             self.app.confirm_exit()
@@ -435,9 +434,18 @@ class SettingsPage(_SettingsList):
                 self.app.apply_theme()
         elif kind == "boot":
             on = {inputs.LEFT: False, inputs.RIGHT: True}.get(a, not self.boot_on)
-            if on != self.boot_on and self.app.saved(boot.set_enabled(on)):
-                self.boot_on = on
-                L.info("start on boot: %s", "on" if on else "off")
+            def apply_boot():
+                if self.app.saved(boot.set_enabled(on)):
+                    self.boot_on = on
+                    L.info("start on boot: %s", "on" if on else "off")
+
+            if on != self.boot_on:
+                if on and boot.replaces_game():
+                    self.app.push(ConfirmDialog(
+                        self.app, self, "Replace Batocera's startup game with Batoplex?",
+                        "Replace", apply_boot))
+                else:
+                    apply_boot()
         elif a != inputs.OK or kind != "action":
             return
         elif key == "theme":
@@ -445,9 +453,6 @@ class SettingsPage(_SettingsList):
             self.app.push(ThemeScreen(self.app))
         elif key == "margins":
             self.app.push(CalibrateScreen(self.app))
-        elif key == "saver":
-            from .saverset import SaverScreen
-            self.app.push(SaverScreen(self.app))
         elif key == "patterns":
             from .patterns import PatternsScreen
             self.app.push(PatternsScreen(self.app))
@@ -578,7 +583,7 @@ class PlayingScreen(Screen):
         w = 640 - sf["right"] - sf["left"]
         draw.text(s, it.hero_title, "heading", C["text"], sf["left"], 200, w=w)
         if err:      # the cause is in the log (playback error: ...), not on screen (2.8)
-            draw.error_line(s, pb.message or "Can't play this item.", sf["left"], 236, w,
+            draw.error_line(s, pb.message or "Can't play this video", sf["left"], 236, w,
                             style="body")
         else:
             draw.text(s, self.message, "body", C["text2"], sf["left"], 236, w=w)

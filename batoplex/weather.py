@@ -46,7 +46,7 @@ WMO = {
     71: ("Light Snow", "snow"), 73: ("Snow", "snow"), 75: ("Heavy Snow", "snow"),
     77: ("Snow Grains", "snow"), 80: ("Showers", "showers"), 81: ("Showers", "showers"),
     82: ("Heavy Showers", "heavy"), 85: ("Snow Showers", "snow"), 86: ("Snow Showers", "snow"),
-    95: ("Thunderstorm", "storm"), 96: ("T'Storm, Hail", "storm"), 99: ("T'Storm, Hail", "storm"),
+    95: ("Thunderstorm", "storm"), 96: ("Storm & Hail", "storm"), 99: ("Storm & Hail", "storm"),
 }
 COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 
@@ -68,7 +68,8 @@ def wind_text(deg, speed, units):
     if speed is None or speed < 1:
         return "Calm"
     d = COMPASS[int(((deg or 0) + 22.5) // 45) % 8]
-    return "%s %d" % (d, round(speed))
+    unit = "mph" if units == "f" else "km/h"
+    return "%s %d %s" % (d, round(speed), unit)
 
 
 # ------------------------------------------------------------ network

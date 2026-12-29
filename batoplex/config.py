@@ -123,7 +123,7 @@ DEFAULTS = {
     "visualizer": "",                 # path override for the visualizer engine (tests)
     "mpv_extra": [],
     "sub_scale": 1.0,
-    # Player Experience, with the Plex names and TV defaults (settings for this device)
+    # Playback uses Plex names and TV defaults.
     "skip_intro": "manual",           # disabled | manual | auto
     "skip_credits": "manual",         # disabled | manual | auto
     "auto_play": True,                # play the next episode after this one
@@ -137,7 +137,7 @@ DEFAULTS = {
     # Screen Saver, per device: minutes with no input (0 = Off),
     # the type (saver.SAVERS), and the changed options of each type {type: {option: value}}.
     "screensaver_min": 5,
-    "screensaver_type": "bounce",
+    "screensaver_type": "aquarium",
     "saver_opts": {},
     # Video Quality, per device: auto | original | 8000 | 4000 | 2000 | 480p
     # (1.5 Mbps) | 720k.
@@ -176,18 +176,38 @@ PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_
                 "high_contrast", "menu_sounds")
 
 
-# The Server Name and Posters types are now Bounce (Art = Posters, the default).
-OLD_SAVER_TYPES = ("name", "posters")
+RETIRED_SAVERS = ("polygons", "tunnel")
 
 
 def migrate_saver(v):
-    """An old or unknown screensaver_type becomes Bounce; saver_opts must be a dict."""
+    """Keep old selections usable, including explicit Shuffle lists."""
     from . import saveropts
-    if v.get("screensaver_type") in OLD_SAVER_TYPES or \
-            v.get("screensaver_type") not in saveropts.SAVERS:
+    kind = v.get("screensaver_type")
+    if kind in RETIRED_SAVERS:
+        v["screensaver_type"] = "stars"
+    elif not isinstance(kind, str) or kind not in saveropts.SAVERS:
+        # Early builds offered Server Name and Posters separately.
         v["screensaver_type"] = "bounce"
     if not isinstance(v.get("saver_opts"), dict):
         v["saver_opts"] = {}
+    opts = v["saver_opts"]
+    for key in list(opts):
+        if key in RETIRED_SAVERS or not isinstance(opts[key], dict):
+            del opts[key]
+    pool = opts.get("shuffle", {}).get("set")
+    if isinstance(pool, list) and any(k in RETIRED_SAVERS for k in pool):
+        opts["shuffle"]["set"] = [k for k in pool if isinstance(k, str)
+                                  and k in saveropts.SAVERS and k != "shuffle"] or ["stars"]
+    tank = opts.get("aquarium")
+    if tank is not None:
+        if tank.pop("tank", "classic") != "classic":
+            # The wide tanks used different populations and activity settings.
+            for key in ("style", "fish", "activity", "sp_classic", "shrimp"):
+                tank.pop(key, None)
+        for key in ("sp_mixed", "sp_reef", "sp_fresh", "pan", "frogs", "turtles", "crabs", "big"):
+            tank.pop(key, None)
+        if not tank:
+            del opts["aquarium"]
 
 
 def migrate_old_pins(v):
@@ -216,7 +236,9 @@ class Settings:
         self._profile = "default"            # the Plex Home user key (uuid; "default" = owner)
         self.on_profile = None               # called after each profile set (the app: theme)
         d = load_dict(self.path)
-        if d:
+        if d is not None:
+            # An existing file without a type always meant Bounce.
+            self.v["screensaver_type"] = "bounce"
             # Retire the old combined menu and video margins and the old display modes.
             self.removed.update({"safe", "video_margins"}.intersection(d))
             if "aspect" in d and aspect.valid(d["aspect"]) != d["aspect"]:
@@ -269,8 +291,8 @@ class Settings:
         self.v[k] = val
 
     def save(self):
-        """Write only values that differ from the defaults, merged over the file on disk,
-        so hand edits to other keys survive and new defaults still reach users. True when
+        """Write the saver type and non-default settings over the file on disk.
+        Keep hand edits to other keys. True when
         written; a full or read-only disk: False, the values stay in memory."""
         with self._lock:
             return self._save()
@@ -282,7 +304,10 @@ class Settings:
         for k, v in self.v.items():
             if k == "safe":  # Derived from calibration.
                 continue
-            if k in self.defaults and v == self.defaults[k]:
+            # A missing type means Bounce on disk, even after a change to Aquarium.
+            if k == "screensaver_type":
+                disk[k] = v
+            elif k in self.defaults and v == self.defaults[k]:
                 disk.pop(k, None)
             else:
                 disk[k] = v

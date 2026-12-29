@@ -78,7 +78,7 @@ class Screensaver:
         self.app, self.clock, self.rng, self.ms = app, clock, rng, ms
         self.inset = inset
         self.preview = preview
-        self.music_ok = music
+        self.music_ok = music and not preview
         st = app.settings
         kind = kind or st["screensaver_type"]
         self.setting = kind if kind in SAVERS else "bounce"

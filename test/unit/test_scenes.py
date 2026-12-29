@@ -17,14 +17,23 @@ from batoplex import config, saver, saveropts, savers, tokens  # noqa: E402
 
 def make(kind, seed=1, **opts):
     st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
-    for k, v in opts.items():
-        saveropts.put(st, kind, k, v)
+    # The old wide-tank simulations still exercise shared movement code directly.
+    wide = kind == "aquarium" and "tank" in opts
+    if kind == "aquarium":
+        st["saver_opts"] = {kind: opts}
+    else:
+        for k, v in opts.items():
+            saveropts.put(st, kind, k, v)
     app = types.SimpleNamespace(settings=st, images=None, src_gen=1, sources=None,
                                 secrets=types.SimpleNamespace(get=lambda k, d=None: d),
                                 saver=None)
     t = [0.0]
     sv = saver.Screensaver(app, clock=lambda: t[0] / 1000, rng=random.Random(seed),
                            ms=lambda: t[0], kind=kind)
+    if wide:
+        from batoplex.savers import aquarium
+        sv.rng = random.Random(seed)
+        sv.impl = aquarium.Saver(sv, opts)
     app.saver = sv
     return sv, t
 
@@ -109,6 +118,319 @@ class TestAquarium(unittest.TestCase):
             if each:
                 each(f)
 
+    def test_classic_keeps_all_fish_inside_the_glass(self):
+        a = make("aquarium", 19, pan="fast")[0].impl
+        self.assertTrue(a.classic)
+        self.assertEqual(len(a.fish), 7)
+        self.assertEqual((a.far, a.turtles, a.frogs, a.walkers), ([], [], [], []))
+        self.assertEqual(set(a.rare_list()), {"air", "feed", "bubbles", "ride", "moon"})
+        a.start_event("feed")
+        seen = 0
+        for i in range(1800):
+            a.step(1 / 30, i / 30)
+            if i % 30 == 0:
+                a.render(a.canvas)
+            seen = max(seen, len(a.meals))
+            self.assertEqual((a.view, a.view_v, a.glide), (0, 0, None))
+            for f in a.fish:
+                self.assertTrue(f.body.w / 2 <= f.x <= a.W - f.body.w / 2)
+                self.assertGreaterEqual(f.vx * f.face, -1e-6)
+        self.assertEqual(seen, 2)
+        self.assertEqual((a.flakes, a.meals), ([], {}))
+        f = next(f for f in a.fish if f.name == "cory")
+        f.x = 16
+        a._show("air")
+        self.assertIsNone(a.glide)
+
+    def test_classic_shrimp_and_snail_are_optional(self):
+        a = make("aquarium", 5)[0].impl
+        self.assertEqual(len(a.colony.shrimp), 2)
+        self.assertEqual(len(a.colony.grazers), 2)
+        self.assertIsNotNone(a.colony.snail)
+        shrimp_only = make("aquarium", 5, shrimp="only")[0].impl
+        self.assertIsNone(shrimp_only.colony.snail)
+        self.assertEqual(len(shrimp_only.colony.grazers), 2)
+        self.assertIsNone(make("aquarium", 5, shrimp=False)[0].impl.colony)
+        self.assertIsNone(make("aquarium", 5, tank="fresh", shrimp=True)[0].impl.colony)
+
+    def test_classic_tank_details_survive_scaling(self):
+        from batoplex.savers import planted
+        for name in ("cherry", "blue", "foot", "diffuser", "tube", "bubble", "gravel"):
+            sprite, = savers.sheet("classic_" + name, 1)
+            self.assertGreater(sprite.get_bounding_rect().width, 5, name)
+        bed = planted.gravel(320, 36)
+        self.assertEqual(bed.get_at((160, 0)).a, 0)
+        self.assertTrue(all(bed.get_at((x, 35)).a == 255 for x in range(320)))
+        air = planted.AirStone(12, 210)
+        for radius, rim in air.bubbles.items():
+            center = rim.get_at((radius, radius)).a
+            self.assertLess(center, max(rim.get_at((radius, y)).a for y in range(radius)))
+
+    def test_shrimp_keep_their_colors_and_stripe_in_motion(self):
+        from batoplex.savers import invertebrates as inv
+        colony = make("aquarium", 5)[0].impl.colony
+        for art, palette in ((colony.cherry, inv.CHERRY), (colony.blue, inv.BLUE)):
+            for frames in (art.frames, art.kicks, art.small):
+                for right, left in zip(frames[1], frames[-1]):
+                    self.assertEqual(pygame.image.tobytes(left, "RGBA"),
+                                     pygame.image.tobytes(pygame.transform.flip(right, True, False), "RGBA"))
+                    for key in ("r", "h"):
+                        marking = pygame.mask.from_threshold(right, palette[key], (1, 1, 1, 255))
+                        self.assertGreater(marking.count(), 2)
+        self.assertGreater(inv.CHERRY["r"][0], inv.CHERRY["r"][2])
+        self.assertGreater(inv.BLUE["r"][2], inv.BLUE["r"][0])
+
+    def test_classic_fish_lighting_preserves_source_and_transparency(self):
+        from batoplex.savers import planted
+        source = pygame.Surface((3, 1), pygame.SRCALPHA)
+        source.set_at((0, 0), (17, 9, 25, 255))
+        source.set_at((1, 0), (100, 90, 80, 133))
+        original = pygame.image.tobytes(source, "RGBA")
+        for name in saveropts.aq_choices("classic"):
+            lit = planted.fish_colors(source, name)
+            self.assertEqual(pygame.image.tobytes(source, "RGBA"), original)
+            self.assertEqual(lit.get_at((0, 0)), source.get_at((0, 0)))
+            self.assertGreater(lit.get_at((1, 0)).g, 90)
+            self.assertEqual(lit.get_at((1, 0)).a, 133)
+            self.assertEqual(lit.get_at((2, 0)).a, 0)
+
+    def test_shrimp_rides_moving_shell_for_half_a_minute_at_every_pace(self):
+        for activity in ("calm", "normal", "lively"):
+            a = make("aquarium", 5, activity=activity)[0].impl
+            a.rare_key = "air"
+            self.assertTrue(a.rare(1))
+            self.assertEqual(a.rare_key, "ride")
+            c = a.colony
+            g = c.grazers[0]
+            aboard = []
+            for _ in range(60 * 30):
+                c.step(a.pace / 30, [], [], a.pace)
+                if g.index == -1 and not g.duration:
+                    x, y, _ = g.pose()
+                    self.assertEqual(x, c.snail.x)
+                    self.assertEqual(y, c.bed - 24)
+                    aboard.append(x)
+            self.assertGreaterEqual(len(aboard), 30 * 30)
+            self.assertLessEqual(len(aboard), 45 * 30 + 1)
+            self.assertGreater(max(aboard) - min(aboard), 5)
+            self.assertNotEqual(g.index, -1)
+        for option in (False, "only"):
+            self.assertNotIn("ride", make("aquarium", 5, shrimp=option)[0].impl.rare_list())
+
+    def test_mystery_snail_stays_on_gravel_during_turns(self):
+        colony = make("aquarium", 3)[0].impl.colony
+        canvas = pygame.Surface((320, 240), pygame.SRCALPHA)
+        xs = set()
+        for t in range(200):
+            canvas.fill((0, 0, 0, 0))
+            colony.snail.step(t)
+            colony.snail.step(t)
+            colony.snail.draw(canvas, colony.bed, t)
+            bounds = canvas.get_bounding_rect()
+            self.assertEqual(bounds.bottom, colony.bed + 7)
+            self.assertGreaterEqual(bounds.top, colony.bed - 28)
+            xs.add(bounds.centerx)
+        self.assertGreater(len(xs), 25)
+
+    def test_grazers_move_between_perches_and_settle(self):
+        colony = make("aquarium", 3)[0].impl.colony
+        visited = [set(), set()]
+        for _ in range(1800):
+            colony.step(1 / 30, [], [])
+            for grazer, sites in zip(colony.grazers, visited):
+                if not grazer.duration:
+                    sites.add(grazer.index)
+        self.assertTrue(all(len(sites) > 1 for sites in visited))
+
+    def test_shrimp_leave_floating_food_and_turn_to_reach_sunken_food(self):
+        a = make("aquarium", 5)[0].impl
+        colony = a.colony
+        left, right = colony.shrimp
+        floating = [left.x, 77, 0, 0]
+        flakes = [floating, [left.x - 27, colony.bed - 2, 0, 0]]
+        colony.step(0.05, [], flakes)
+        self.assertGreater(left.turn, 0)
+        for _ in range(100):
+            colony.step(0.05, [], flakes)
+            for shrimp in (left, right):
+                self.assertTrue(shrimp.lo <= shrimp.x <= shrimp.hi)
+        self.assertEqual(flakes, [floating])
+        self.assertEqual(left.face, -1)
+        self.assertEqual(left.nibble, 0)
+
+    def test_shrimp_tail_flick_and_landing(self):
+        colony = make("aquarium", 5)[0].impl.colony
+        left = colony.shrimp[0]
+        x = left.x
+        fish = types.SimpleNamespace(x=x + 15, y=colony.bed - 10)
+        colony.step(0.05, [fish], [])
+        colony.step(0.25, [fish], [])
+        self.assertLess(left.x, x)
+        self.assertGreater(left.height, 10)
+        colony.step(0.65, [fish], [])
+        self.assertEqual(left.height, 0)
+        self.assertEqual(left.x, x - 22)
+
+    def test_shrimp_can_share_the_middle_without_crossing(self):
+        colony = make("aquarium", 3)[0].impl.colony
+        left, right = colony.shrimp
+        left.x, right.x = 133, 187
+        flakes = [[160, colony.bed, 0, 0]]
+        for _ in range(450):
+            colony.step(1 / 30, [], flakes)
+            self.assertGreater(right.x - left.x, 19)
+        self.assertFalse(flakes)
+
+    def test_classic_cory_passes_through_the_arch_then_leaves(self):
+        from batoplex.savers import planted
+        a = make("aquarium", 16)[0].impl
+        f = next(f for f in a.fish if f.name == "cory")
+        f.x, f.y, f.face = 160, 201, 1
+        a.time = 1
+        for _ in range(20):
+            a._aim(f)
+            if f.mode == "gate":
+                break
+        self.assertEqual(f.mode, "gate")
+        seen = False
+        for _ in range(30 * 25):
+            a.step(1 / 30, a.time)
+            if abs(f.x - planted.CASTLE_X - 32) < 1:
+                a.render(a.canvas)
+                self.assertEqual(a.gate.get_at((32, 50)).a, 0)
+                self.assertEqual(a.gate.get_at((16, 50)).a, 255)
+                seen = True
+            if f.mode != "gate":
+                break
+        self.assertTrue(seen)
+        self.assertIsNone(f.mode)
+        self.assertGreater(f.x - f.body.w / 2, planted.CASTLE_X + a.gate.get_width())
+        self.assertGreater(a.gate_at, a.time)
+
+    def test_tetras_change_the_front_swimmer_without_swimming_backwards(self):
+        sv, _ = make("aquarium", 16)
+        saveropts.put_aq_species(sv.app.settings, "classic", ["tetra"])
+        a = saver.Screensaver(sv.app, clock=lambda: 0, rng=random.Random(16), ms=lambda: 0,
+                              kind="aquarium").impl
+        front = {-1: set(), 1: set()}
+        for _ in range(1800):
+            a.step(1 / 30, a.time)
+            direction = a.lead.face
+            front[direction].add(max(a.fish, key=lambda f: direction * f.x))
+            for f in a.fish:
+                self.assertGreaterEqual(f.vx * f.face, -1e-6)
+        self.assertGreater(max(map(len, front.values())), 1)
+
+    def test_classic_art_has_transparent_edges_and_fits_the_gate(self):
+        from batoplex.savers import planted
+        for name in ("sword", "fern", "anubias", "wood", "grass", "shell", "stones", "castle"):
+            sprite, = savers.sheet("classic_" + name, 1)
+            self.assertGreater(sprite.get_bounding_rect().width, 20, name)
+            self.assertEqual(sprite.get_at((0, 0)).a, 0, name)
+        self.assertGreater(planted.castle().get_at((32, 50)).a, 200)
+        self.assertEqual(planted.gate().get_at((32, 50)).a, 0)
+
+    def test_classic_breathing_moves_only_the_gills(self):
+        from batoplex.savers import planted
+        for name in planted.FINS:
+            for direction, frames in planted.breathing(name).items():
+                self.assertTrue(any(frame.get_bounding_rect().width for frame in frames), name)
+                for frame in frames:
+                    x = 0 if direction == -1 else frame.get_width() - 9
+                    muzzle = frame.subsurface((x, 0, 9, frame.get_height()))
+                    self.assertEqual(muzzle.get_bounding_rect().width, 0, name)
+
+    def test_classic_strokes_keep_each_head_still(self):
+        from batoplex.savers import aquarium as aq
+        sv, _ = make("aquarium", 5)
+        saveropts.put_aq_species(sv.app.settings, "classic", saveropts.aq_choices("classic"))
+        a = saver.Screensaver(sv.app, clock=lambda: 0, rng=random.Random(2), ms=lambda: 0,
+                              kind="aquarium").impl
+        self.assertEqual(set(a.art), set(saveropts.aq_choices("classic")))
+        for name, layers in a.art.items():
+            body = layers[0]
+            side, quarter, front = aq.sheet("classic_" + name, 3)
+            self.assertGreater(quarter.get_bounding_rect().width, 4, name)
+            self.assertGreater(front.get_bounding_rect().width, 4, name)
+            self.assertEqual(side.get_bounding_rect().size, aq.sheet("fish_" + name, 4)[0].get_bounding_rect().size)
+            if name == "tetra":
+                side = aq.scaled(side, 1.1)
+            self.assertEqual((body.w, body.h), side.get_bounding_rect().size)
+            for face, frames in body.swim.items():
+                w, h = side.get_size()
+                head = (0 if face < 0 else w - w // 3, 0, w // 3, h)
+                self.assertEqual(len({pygame.image.tobytes(f.subsurface(head), "RGBA")
+                                      for f in frames}), 1, name)
+                self.assertGreater(len({pygame.image.tobytes(f, "RGBA") for f in frames}), 2, name)
+
+    def test_classic_pauses_at_glass_then_completes_the_turn(self):
+        a = make("aquarium", 5)[0].impl
+        f = next(f for f in a.fish if f.name == "goldfish")
+        f.x, f.y, f.face, f.f0, f.turn = 140, 100, 1, 1, 0.49
+        a.look_at = 0
+        a._fish_step(f, 1 / 30)
+        self.assertGreater(f.look, 0)
+        self.assertEqual((f.turn, f.vx), (0.5, 0))
+        for _ in range(75):
+            a._fish_step(f, 1 / 30)
+            self.assertGreaterEqual(f.face * f.vx, -1e-6)
+        self.assertIsNone(f.turn)
+        self.assertEqual(f.face, -1)
+
+    def test_classic_turn_brakes_progressively(self):
+        a = make("aquarium", 5)[0].impl
+        f = next(f for f in a.fish if f.name == "goldfish")
+        f.turn, f.face, f.f0, f.v = 0, 1, 1, 18
+        speeds = [f.v]
+        for _ in range(12):
+            f.steer(1 / 30)
+            speeds.append(f.vx)
+        self.assertEqual(speeds, sorted(speeds, reverse=True))
+        self.assertLess(max(a - b for a, b in zip(speeds, speeds[1:])), 3)
+
+    def test_classic_pitch_follows_the_swim_path_in_both_directions(self):
+        from batoplex.savers import aquarium as aq
+        a = make("aquarium", 5)[0].impl
+        for face in (-1, 1):
+            for direction in (-1, 1):
+                f = aq.Fish(a, "goldfish", 150, 105, face)
+                a.fish = [f]
+                f.tx, f.ty, f.timer = f.x + face * 90, f.y + direction * 50, 10
+                for _ in range(30):
+                    a._fish_step(f, 1 / 30)
+                self.assertLess(f.trim * direction, 0)
+                self.assertLess(abs(f.trim), 0.3)
+                calls = []
+                canvas = types.SimpleNamespace(blit=lambda *args: calls.append(args))
+                a._draw_fish(canvas, f, 0)
+                body = [args for args in calls if len(args) == 3]
+                self.assertEqual(sum(area[2] for _, _, area in body), body[0][0].get_width())
+                slope = body[-1][1][1] - body[0][1][1]
+                self.assertGreater(slope * face * direction, 0)
+
+    def test_style_population_and_pace(self):
+        from collections import Counter
+        classic = Counter(goldfish=1, angel=1, discus=1, betta=1, cory=1, guppy=2)
+        for style, pace, expected in (
+                ("peaceful", 0.7, Counter(goldfish=1, angel=1, guppy=1, cory=1)),
+                ("classic", 1.0, classic),
+                ("lively", 1.35, classic + Counter(tetra=5, pleco=1))):
+            a = make("aquarium", 2, style=style)[0].impl
+            self.assertEqual(Counter(f.name for f in a.fish), expected)
+            self.assertEqual(a.pace, pace)
+            self.assertEqual((len(a.colony.shrimp), len(a.colony.grazers)), (2, 2))
+            self.assertIsNotNone(a.colony.snail)
+
+    def test_classic_stock_and_custom_species(self):
+        sizes = [len(make("aquarium", 2, fish=n)[0].impl.fish) for n in ("few", "normal", "many")]
+        self.assertEqual(sizes, [4, 7, 13])
+        sv, _ = make("aquarium", 2)
+        saveropts.put_aq_species(sv.app.settings, "classic", ["tetra", "pleco"])
+        a = saver.Screensaver(sv.app, clock=lambda: 0, rng=random.Random(2), ms=lambda: 0,
+                              kind="aquarium").impl
+        self.assertEqual({f.name for f in a.fish}, {"tetra", "pleco"})
+        self.assertEqual(len(a.fish), 6)
+
     def test_each_tank_has_its_own_animals(self):
         from batoplex.savers import aquarium as aq
         for tank, frogs, turtles in (("reef", 0, {"seaturtle"}), ("fresh", 2, {"slider"}),
@@ -165,6 +487,65 @@ class TestAquarium(unittest.TestCase):
         b = a.art["goldfish"][0]
         self.assertTrue(b.q)
         self.assertIsNone(a.turtle_art["slider"].q)              # its turn art is another turtle
+
+    def test_first_pan_has_no_startup_jump(self):
+        a = make("aquarium", 5)[0].impl
+        a.step(1 / 60, 0)
+        self.assertLess(abs(a.view_v), 4)
+
+    def test_swimming_fish_move_forward_on_screen(self):
+        from batoplex.savers import aquarium as aq
+        a = make("aquarium", 5, tank="mixed", activity="calm", pan="fast")[0].impl
+        positions = []
+        canvas = types.SimpleNamespace(blit=lambda img, pos: positions.append(pos[0]))
+        for face, phase in ((1, 0.25), (-1, 0.75)):
+            for layer, scale in ((0, 1), (2, aq.FAR_PAN)):
+                a.phase = phase
+                a._pan(0)
+                f = aq.Fish(a, "discus", a.view * scale + 120, 110, face, layer)
+                f.timer, f.tx = 10, f.x + face * 100
+                positions.clear()
+                for _ in range(120):
+                    a._pan(1 / 30)
+                    (a._deep_step if layer else a._fish_step)(f, 1 / 30)
+                    a._draw_fish(canvas, f, a.view * scale)
+                self.assertEqual(len(positions), 120)
+                self.assertEqual(positions, sorted(positions, reverse=face < 0))
+
+    def test_school_keeps_space_between_fish(self):
+        a = make("aquarium", 5, tank="mixed", feed="off")[0].impl
+        school = [f for f in a.fish if f.habit == "school"]
+        crowded = samples = 0
+        for i in range(1800):
+            a.step(1 / 30, i / 30)
+            if i % 10 == 0:
+                for j, f in enumerate(school):
+                    samples += 1
+                    crowded += any(abs(f.x - g.x) < f.body.w / 2 and abs(f.y - g.y) < f.body.h / 2
+                                   for g in school[:j])
+        self.assertLess(crowded, samples * 0.1)
+
+    def test_one_flake_does_not_pull_the_whole_school_to_one_point(self):
+        a = make("aquarium", 5, tank="fresh")[0].impl
+        school = [f for f in a.fish if f.habit == "school"]
+        a.flakes = [[a.lead.x, a.lead.y - 30, 0.0, 0.0]]
+        a.step(1 / 30, 0)
+        self.assertGreater(len({(f.tx, f.ty) for f in school}), 1)
+
+    def test_fish_turns_before_the_glass_even_during_a_pause(self):
+        a = make("aquarium", 5, tank="fresh")[0].impl
+        f = next(f for f in a.fish if f.name == "discus")
+        f.face, f.x = -1, f.body.w / 2 + 6
+        f.tx, f.ty, f.resting, f.timer = f.x, f.y, True, 10
+        a._fish_step(f, 1 / 30)
+        self.assertIsNotNone(f.turn)
+
+    def test_turn_uses_front_view_at_midpoint(self):
+        from batoplex.savers import aquarium as aq
+        a = make("aquarium", 5, tank="mixed")[0].impl
+        f = next(f for f in a.fish if f.name == "goldfish")
+        f.turn = 0.5
+        self.assertIs(a._turn_img(f.body, f), aq.sheet("fish_goldfish", 4)[3])
 
     def test_a_paused_fish_does_not_slide_back_on_the_screen_in_the_pan(self):
         for activity, pan in (("normal", "normal"), ("calm", "fast"), ("lively", "slow")):
@@ -247,9 +628,8 @@ class TestAquarium(unittest.TestCase):
         self.assertEqual((a.event, a.night), (None, 1.0))
         st = sv.app.settings
         saveropts.put_aq_species(st, "mixed", ["clown", "pleco", "goldfish", "jelly"])
-        sv2 = saver.Screensaver(sv.app, clock=lambda: 0, rng=random.Random(4), ms=lambda: 0,
-                                kind="aquarium")
-        b = sv2.impl
+        from batoplex.savers import aquarium
+        b = aquarium.Saver(sv, st["saver_opts"]["aquarium"])
         self.assertEqual({f.name for f in b.fish}, {"clown", "pleco", "goldfish", "jelly"})
         self.assertEqual(sum(f.name == "pleco" for f in b.fish), 1)
         self.assertEqual({f.name for f in b.far}, {"goldfish"})   # cruisers only

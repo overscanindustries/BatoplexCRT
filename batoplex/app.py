@@ -1620,7 +1620,7 @@ class App:
         from . import saveropts
         kind = kind or self.settings["screensaver_type"]
         word = "preview" if preview else "on"
-        if kind in saveropts.SAVERS and kind not in saveropts.NO_MUSIC_ROW \
+        if not preview and kind in saveropts.SAVERS and kind not in saveropts.NO_MUSIC_ROW \
                 and saveropts.get(self.settings, kind, "music") == "vis" \
                 and self.music.state in ("playing", "loading") \
                 and not self.visualizer.unavailable:

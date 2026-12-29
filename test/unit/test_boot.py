@@ -41,7 +41,9 @@ class TestStartOnBoot(unittest.TestCase):
 
     def test_on_replaces_another_boot_game(self):
         self.write("global.bootgame.path=/userdata/roms/snes/a.sfc\nglobal.bootgame.cmd=x\n")
+        self.assertTrue(boot.replaces_game(self.conf, self.launcher))
         boot.set_enabled(True, self.conf, self.launcher)
+        self.assertFalse(boot.replaces_game(self.conf, self.launcher))
         text = self.read()
         self.assertNotIn("a.sfc", text)
         self.assertEqual(text.count("global.bootgame.path="), 1)
@@ -74,8 +76,8 @@ class TestSettingsRow(unittest.TestCase):
                 mock.patch.object(boot, "set_enabled", lambda on: writes.append(on) or True):
             pages = []
             app.push = lambda scr, panel=None: pages.append(scr)
-            top = SettingsScreen(app)                 # TV Setup holds the row
-            top.focus = [r[1] for r in top.items()].index("cat:tvsetup")
+            top = SettingsScreen(app)
+            top.focus = [r[1] for r in top.items()].index("cat:account")
             top.handle(inputs.OK)
             scr = pages[-1]
             self.assertIsInstance(scr, SettingsPage)
@@ -86,7 +88,11 @@ class TestSettingsRow(unittest.TestCase):
             pygame.font.init()
             scr.draw(app.canvas)
             scr.handle(inputs.LEFT)                # already Off: no write
-            scr.handle(inputs.OK)
+            with mock.patch.object(boot, "replaces_game", lambda: True):
+                scr.handle(inputs.OK)
+                self.assertEqual(writes, [])
+                self.assertEqual(pages[-1].focus, 1)
+                pages[-1].on_yes()
             scr.handle(inputs.RIGHT)               # already On
             self.assertEqual(writes, [True])
             self.assertEqual(scr.items()[scr.focus][3], "On")

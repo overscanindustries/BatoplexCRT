@@ -61,7 +61,7 @@ class TestPins(unittest.TestCase):
         self.assertEqual(st["rewind_on_resume_s"], 0)
         self.assertTrue(st["theme_music"])
         st.save()
-        self.assertEqual(read(p), {})                  # defaults are not written
+        self.assertEqual(read(p), {"screensaver_type": "bounce"})
 
 
 class TestAuthV2(unittest.TestCase):
@@ -175,7 +175,7 @@ class TestDamagedFiles(unittest.TestCase):
                 st, p = settings_with(disk)
             self.assertEqual(st["flicker_filter"], "normal")
             self.assertTrue(st.save())
-            self.assertEqual(read(p), {})
+            self.assertEqual(read(p), {"screensaver_type": "aquarium"})
 
     def test_box_default_keeps_a_saved_choice(self):
         st, p = settings_with({})

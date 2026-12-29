@@ -471,6 +471,7 @@ class TestSaverBand(unittest.TestCase):
                           ("music", "dvd")):
             app = fake_app()
             from batoplex import saveropts
+            app.settings["screensaver_type"] = "bounce"
             saveropts.put(app.settings, "bounce", "art", art)
             saveropts.put(app.settings, "bounce", "music", "album")
             alb = ["al1" if kind == "music" else None]
