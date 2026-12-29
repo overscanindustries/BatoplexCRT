@@ -1,88 +1,83 @@
-# BatoplexCRT
+<h1 align="center"><img src="art/batoplex-logo.png" width="480" alt="BatoplexCRT"></h1>
 
-A Plex client for CRT TVs.
+<p align="center">A Plex client for Batocera, designed for 4:3 cathode-ray tube (CRT) televisions at 480i.</p>
 
-<p align="center"><img src="docs/images/home.png" width="641" alt="BatoplexCRT home screen"></p>
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#install">Install</a> ·
+  <a href="docs/configuration.md">Settings</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="https://github.com/overscanindustries/BatoplexCRT/security/advisories/new">Report a security issue</a>
+</p>
 
-[Download](https://github.com/overscanindustries/BatoplexCRT/releases/latest) · [Install](docs/install.md) · [Configuration](docs/configuration.md) · [Contributing](CONTRIBUTING.md)
-
-BatoplexCRT runs on [Batocera](https://batocera.org) and draws a 640x480 interface made for
-480i, so your Plex library looks right on a 4:3 tube TV. You use it with a controller, and
-video plays in mpv. It shows up as **Ports > Batoplex**.
-
-| | |
+| ![Home with a demo library](docs/images/home.png) | ![Movie details](docs/images/detail.png) |
 |---|---|
-| ![Movie page](docs/images/detail.png) | ![Library](docs/images/library.png) |
-| ![Now Playing](docs/images/now-playing.png) | ![Channels guide](docs/images/channels.png) |
 
-<details>
-<summary>More screenshots</summary>
-
-| | |
-|---|---|
-| ![Episode list](docs/images/episodes.png) | ![Album](docs/images/album.png) |
-| ![Visualizer](docs/images/visualizer.png) | ![Themes](docs/images/themes.png) |
-
-</details>
+Browse Plex with a controller. The 640×480 menus use thick lines and place text on even rows to reduce flicker.
 
 ## Features
 
-- Sign in with a code at [plex.tv/link](https://plex.tv/link). Plex Home users and PINs work.
-- Home with Continue Watching and Recently Added from all your servers, and a side panel
-  with your pinned libraries.
-- Movie, show and episode pages with ratings, Cast & Crew, Extras and trailers, and More
-  Like This.
-- Libraries with Recommended, a sortable and filterable poster grid, Collections, and
-  Categories.
-- Plex-style playback: skip intro and credits, Auto Play and Up Next, chapters, subtitle and
-  audio tracks, and show theme music. Watch progress syncs back to Plex.
-- Letterbox, 14:9 and Zoom for wide video, a sleep timer, and Night Audio.
-- Music: artists, albums, library stations, recently played on Home, and Now Playing with
-  shuffle, repeat and an editable queue. Music keeps playing while you browse.
-- Video and music playlists: play, shuffle, make and edit them. A play queue for video.
-- Visualizer: MilkDrop presets that follow the music, from Now Playing.
-- Live TV-style channels made from your own libraries, with a guide
-  ([setup](docs/configuration.md#channels)).
-- Internet radio: find stations on the TV or add your own ([setup](docs/configuration.md#radio)).
-- Direct play, or conversion to 480p at the bit rate you pick. Automatic picks one for your
-  connection.
-- Search across your servers, music included.
-- Screen margin calibration, test patterns, a flicker filter for interlaced output, and a
-  screen saver.
-- Installs as a Port and only writes to `/userdata`.
+This preview covers the upcoming **0.1.1** release. The public source still builds **0.1.0**.
 
-## Requirements
+### Movies and shows
 
-- Batocera 43 with CRT output at 480i. Other modes, such as 576i, are scaled to fill the
-  screen. 240p is not supported yet.
-- A controller (keyboards and media remotes also work)
-- A Plex Media Server
+- **Home** combines Continue Watching, Recently Added and Recently Played across servers.
+- **Search** includes music and shared libraries. Your Plex Watchlist shows titles available on your servers.
+- **Libraries** have a sortable poster grid, filters, recommendations, collections and categories.
+- **Title pages** show ratings, cast, crew, trailers, extras and similar titles. You can play a show's theme music while you browse.
+- **Playback** lets you skip intros and credits, jump to chapters and switch audio or subtitle tracks. Plex saves your progress.
+- **Auto Play** includes an Up Next countdown and an optional “Still watching?” prompt. Rewind on Resume replays the last few seconds.
+- **Video quality** options include direct play and 480p conversion on your server. Choose a bit rate or select Automatic.
 
-Tested on Batocera 43.1 with a Radeon R9 380X (DVI-I analog, 641x480i) and a 14" 4:3 CRT over
-component. Tested something else?
-[Send a hardware report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=hardware_report.yml).
+### Channels, music and radio
+
+- **[Channels](docs/configuration.md#channels)** play movies and shows from your library on a schedule. Build your own lineup or generate themed channels and marathons. Change channels from the on-screen guide.
+- **Music** keeps playing while you browse. Play albums and library stations with ReplayGain, shuffle and repeat.
+- **Queues and playlists** work with music and video. Play a selection next, change the order or create a playlist.
+- **[Internet radio](docs/configuration.md#radio)** lets you search and preview stations before saving them. You can also load your own `radio.m3u`.
+- **[Music visualizer](docs/configuration.md#visualizer)** includes four MilkDrop presets. You can add your own presets.
+
+### Picture, sound and profiles
+
+- **Screen setup** includes test patterns, adjustable margins and a flicker filter. BatoplexCRT remembers Letterbox, 14:9 or Zoom for each movie or show.
+- **Night Audio** reduces volume changes and makes dialogue clearer. The sleep timer can stop playback at the end of an episode or track.
+- **Plex Home** supports profile PINs and automatic sign-in. Each profile has its own pinned libraries, playback settings and appearance.
+- **Appearance** includes five themes, High Contrast and optional menu sounds in Hearth.
+- **[Screen savers](docs/configuration.md#screen-saver)** include a customizable aquarium and a weather forecast with music. Preview all 11 and shuffle your favorites.
+
+<details>
+<summary>Episodes and Aquarium</summary>
+
+| ![Episode selection](docs/images/episodes.png) | ![Aquarium screen saver](docs/images/aquarium.png) |
+|---|---|
+
+</details>
 
 ## Install
 
-Download `batoplex-<version>.tar.gz` from the
-[latest release](https://github.com/overscanindustries/BatoplexCRT/releases/latest), then:
+<img src="art/batoplex-cover.png" align="right" width="144" alt="BatoplexCRT cover in Ports">
 
-```sh
-scp batoplex-<version>.tar.gz root@<batocera-ip>:/userdata/system/
-ssh root@<batocera-ip>
-cd /userdata/system && tar xzf batoplex-<version>.tar.gz && bash batoplex-<version>/install.sh
-```
+You need **Batocera 43 on x86_64**, a Plex Media Server and a controller, keyboard or media remote.
+Use 480i for a 4:3 screen. BatoplexCRT scales the picture for 576i. It does not support 240p.
 
-Open **Ports > Batoplex** and sign in. The [install guide](docs/install.md) covers updates and
-removal.
+The first public installer is pending. [Build from source](docs/install.md#build-from-source) or check [Releases](https://github.com/overscanindustries/BatoplexCRT/releases).
 
-## Controls
+1. Follow the [installation guide](docs/install.md).
+2. Open **Ports > Batoplex**.
+3. Enter the code at [plex.tv/link](https://plex.tv/link).
+
+The installer keeps files and settings under `/userdata`. Enable **Start on Boot** to open BatoplexCRT when Batocera starts.
+
+<br clear="right">
+
+<details>
+<summary>Controller buttons</summary>
 
 | Button | Browse | Playback |
 |---|---|---|
-| D-pad | Move | Left/Right: -10 s / +30 s (hold to scrub); Up/Down: control bar |
-| A | Select; hold for the same menu as Menu | Control bar; again to pause |
-| B | Back (on Home: side panel) | Stop (closes the control bar first) |
+| D-pad | Move | Left/Right −10 s / +30 s (hold to scrub). Up/Down opens the control bar |
+| A | Select (hold for options) | Open the control bar. Press again to pause |
+| B | Back (side panel on Home) | Stop (closes the control bar first) |
 | X | Sort (library), episode details | Audio track |
 | Y | Search (Home), filter (library, Watchlist), mark played | Subtitles |
 | LB / RB | Previous / next tab, season, or library | |
@@ -93,22 +88,23 @@ removal.
 In Now Playing, B goes back and the music keeps playing. LT/RT change the track, and Down
 opens shuffle, repeat and the queue. Media keys on a remote or keyboard also control music.
 
-## FAQ
+</details>
 
-**Why not Kodi?** Kodi skins are made for HD screens. At 480i the text is tiny and thin lines flicker.
+<details>
+<summary>Tested hardware</summary>
 
-**Does it transcode?** Yes, to 480p when you choose a bit rate or when Automatic finds a slow
-connection. The server must allow video conversion.
+BatoplexCRT ran on Batocera 43.1 with a Radeon R9 380X at 641×480i and a 14-inch CRT with component video.
+[Report your hardware](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=hardware_report.yml).
 
-**Jellyfin?** Not yet.
+</details>
 
-## Credits
+<details>
+<summary>Credits</summary>
 
 - [240-MP](https://github.com/anthonycaccese/240-MP) by Anthony Caccese, whose Plex and mpv
   integration was the reference design for this project.
 - [mpv](https://mpv.io), [pygame](https://www.pygame.org), and [Batocera](https://batocera.org).
-- [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) and its Cream of the
-  Crop presets for the visualizer.
+- [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) for the visualizer.
 - [Barlow](https://github.com/jpt/barlow) fonts by The Barlow Project Authors (SIL OFL 1.1).
 - [Noto Sans JP](https://github.com/notofonts/noto-cjk) (SIL OFL 1.1), a subset for the
   Digital Rain screen saver.
@@ -116,10 +112,12 @@ connection. The server must allow video conversion.
 Much of the code is written with [Claude Code](https://claude.com/claude-code), Anthropic's
 AI coding tool.
 
+</details>
+
 ## License
 
 MIT. The fonts are under the SIL OFL 1.1, and projectM is under the LGPL-2.1.
 
 <sub>Not affiliated with Plex, Inc. or the Batocera project. Plex is a trademark of Plex, Inc.
-The DVD Video logo is a trademark of DVD Format/Logo Licensing Corporation; see
+The DVD Video logo is a trademark of DVD Format/Logo Licensing Corporation. See
 [art/NOTICE.md](art/NOTICE.md).</sub>
