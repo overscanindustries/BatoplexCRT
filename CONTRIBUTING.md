@@ -57,7 +57,7 @@ it will flicker or shimmer on a real set:
 
 - Put horizontal edges and text on even rows. Use `draw.py` helpers, which snap for you.
 - Make horizontal lines 2 to 4 px thick. A 1 px line flickers at 30 Hz.
-- Keep everything inside the safe area (`tokens.SAFE`, set by the user in Screen Margins).
+- Keep text and controls inside the safe area. Screen Calibration can increase the minimum margins in `tokens.SAFE`.
 - Use the colors, sizes, and spacing in `tokens.py`.
 
 Please check UI changes on a real CRT if you can, and include a photo in the pull request.

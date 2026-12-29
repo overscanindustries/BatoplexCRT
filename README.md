@@ -39,7 +39,7 @@ This preview covers the upcoming **0.1.1** release. The public source still buil
 
 ### Picture, sound and profiles
 
-- **Screen setup** includes test patterns, adjustable margins and a flicker filter. BatoplexCRT remembers Letterbox, 14:9 or Zoom for each movie or show.
+- **Screen setup** includes calibration, test patterns and a flicker filter. BatoplexCRT remembers Full Picture, Partial Zoom or Zoom to Fill for each movie or show.
 - **Night Audio** reduces volume changes and makes dialogue clearer. The sleep timer can stop playback at the end of an episode or track.
 - **Plex Home** supports profile PINs and automatic sign-in. Each profile has its own pinned libraries, playback settings and appearance.
 - **Appearance** includes five themes, High Contrast and optional menu sounds in Hearth.

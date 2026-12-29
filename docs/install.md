@@ -52,8 +52,8 @@ On Linux, you can use `sha256sum -c` instead. Stop if the result is not `OK`.
 4. In EmulationStation, open **Ports > Batoplex**.
 5. Go to [plex.tv/link](https://plex.tv/link) on a phone or computer and enter the code shown
    on screen.
-6. Press Menu, choose **Settings** > **TV Setup** > **Screen Margins**, and move each edge until it
-   just shows on your TV. Video, menus and subtitles then stay inside the edges.
+6. If necessary, open **Settings** > **TV Setup** > **Screen Calibration** from the Menu.
+   Follow the instructions for the corners, subtitles and pixel shape. Press B to save.
    If the picture sits off-centre on every TV, centre it first with **CRT > Grid Tool** and
    **Geometry** in EmulationStation (Batocera CRT Script).
 

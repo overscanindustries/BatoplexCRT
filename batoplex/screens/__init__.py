@@ -148,7 +148,7 @@ class Screen:
         return tw + 14 + 16
 
     # Hint rule: hints show only on tool screens and edit modes (Channels setup
-    # screens, Screen Margins, Test Patterns, Move mode, the Guide, Sign In, the Theme and Screen
+    # screens, Screen Calibration, Test Patterns, Move mode, the Guide, Sign In, the Theme and Screen
     # Saver Type pickers, the playback start card). A hint names only a button that a TV remote
     # has: arrows ("dpad", "updown"), "A", "B", "menu". No X, Y, LB, RB, LT, RT. Four at most.
     def hintbar(self, s, items):

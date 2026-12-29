@@ -190,6 +190,9 @@ class TestSourceAspect(unittest.TestCase):
         self.assertAlmostEqual(plex.source_aspect(self.media(720, 576, "16:15")), 4 / 3.0, 3)
         self.assertAlmostEqual(plex.source_aspect(self.media(1920, 1080)), 16 / 9.0, 3)
 
+    def test_missing_pixel_shape_prefers_media_ratio(self):
+        self.assertEqual(plex.source_aspect(self.media(720, 480, ar=1.33)), 1.33)
+
     def test_fallbacks(self):
         self.assertEqual(plex.source_aspect({"aspectRatio": 1.85, "Part": [{}]}), 1.85)
         self.assertEqual(plex.source_aspect(self.media(720, 480, "x:y", ar=1.33)), 1.33)

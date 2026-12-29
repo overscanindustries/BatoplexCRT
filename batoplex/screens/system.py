@@ -1,10 +1,10 @@
-"""Sign-in, settings, screen-margin calibration, exit confirmation, playback overlay."""
+"""Sign-in, settings, screen calibration, exit confirmation, playback overlay."""
 import threading
 import time
 
 import pygame
 
-from .. import boot, draw, inputs, log, plex, saveropts, tokens
+from .. import aspect, boot, draw, fonts, inputs, log, plex, saveropts, tokens
 from ..tokens import C
 from . import Overlay, Screen, listlayout
 
@@ -168,7 +168,7 @@ CHOICES = {
     "auto_sign_in": [(False, "Off"), (True, "On")],
     "theme_volume": [(25, "Low"), (50, "Medium"), (75, "High")],
     "flicker_filter": [("normal", "Normal"), ("light", "Light"), ("off", "Off")],
-    "aspect": [("letterbox", "Letterbox"), ("14:9", "14:9"), ("zoom", "Zoom")],
+    "aspect": aspect.MODES,
 }
 
 
@@ -208,9 +208,9 @@ HELP = {
     "rewind_on_resume_s": "Jump back a little when you resume from pause",
     "quality_home": "Video quality from a server on your home network",
     "quality_remote": "Video quality from a server away from home",
-    "aspect": "How widescreen video fits the screen by default",
+    "aspect": "Default view for widescreen video",
     "night_audio": "Quiet sounds up, loud sounds down, clearer dialogue",
-    "margins": "Move the edges so the TV cuts nothing off",
+    "margins": "Adjust screen edges, subtitles and picture shape",
     "patterns": "Test images to check and adjust the TV's picture",
     "flicker_filter": "Soften fine lines so menus flicker less",
     "boot": "Open Batoplex when the system turns on",
@@ -259,7 +259,7 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
         out += [ch("quality_home", "Home Streaming"), ch("quality_remote", "Remote Streaming")]
         out += [ch("aspect", "Display Mode"), ch("night_audio", "Night Audio")]
     elif cat == "tvsetup":
-        out += [("action", "margins", "Screen Margins", draw.CHEVRON),
+        out += [("action", "margins", "Screen Calibration", draw.CHEVRON),
                 ("action", "patterns", "Test Patterns", draw.CHEVRON),
                 ch("flicker_filter", "Flicker Filter")]
         if boot_ok:
@@ -453,90 +453,94 @@ class SettingsPage(_SettingsList):
 
 
 class CalibrateScreen(Screen):
-    """Move each edge until its bracket is just visible on the set."""
+    """Measure the visible picture independently of the menu safe area."""
     no_saver = True
-    name = "MARGINS"
-    EDGES = ["left", "top", "right", "bottom"]
-
-    menu_title = "SCREEN MARGINS"
-    menu_app_rows = False          # A tool menu, no Settings row
+    name = "CALIBRATION"
+    menu_title = "SCREEN CALIBRATION"
+    menu_app_rows = False
+    STEPS = ("Top-left corner", "Bottom-right corner", "Subtitle position", "Pixel shape")
 
     def __init__(self, app):
         super().__init__(app)
-        self.edge = 0
+        self.step = 0
 
     def menu_items(self):
         return [("Reset", self.reset)]
 
     def reset(self):
-        self.app.settings["safe"] = dict(tokens.SAFE)
-        self.app.settings["video_margins"] = False
+        self.app.settings["calibration"] = dict(aspect.CALIBRATION)
 
     def handle(self, a):
-        safe = self.app.settings["safe"]
-        e = self.EDGES[self.edge]
-        lo, hi = tokens.SAFE_LIMITS["h"] if e in ("left", "right") else tokens.SAFE_LIMITS["v"]
-        step = tokens.SAFE_LIMITS["step"]
-        if a in (inputs.OK, inputs.RB):
-            self.edge = (self.edge + 1) % 4
-        elif a == inputs.LB:
-            self.edge = (self.edge - 1) % 4
+        st = self.app.settings
+        if a in (inputs.OK, inputs.RB, inputs.LB):
+            self.step = (self.step + (-1 if a == inputs.LB else 1)) % len(self.STEPS)
         elif a == inputs.BACK:
-            self.app.saved(self.app.settings.save())
+            self.app.saved(st.save())
             self.app.pop()
         elif a == inputs.X:
             self.reset()
         elif a in (inputs.UP, inputs.DOWN, inputs.LEFT, inputs.RIGHT):
-            inward = {"left": inputs.RIGHT, "right": inputs.LEFT, "top": inputs.DOWN,
-                      "bottom": inputs.UP}[e]
-            outward = {"left": inputs.LEFT, "right": inputs.RIGHT, "top": inputs.UP,
-                       "bottom": inputs.DOWN}[e]
-            old = safe[e]
-            if a == inward:
-                safe[e] = min(hi, safe[e] + step)
-            elif a == outward:
-                safe[e] = max(lo, safe[e] - step)
-            if safe[e] != old:
-                self.app.settings["video_margins"] = True   # a measurement of this set
+            cal = dict(st["calibration"])
+            dx = int(a == inputs.RIGHT) - int(a == inputs.LEFT)
+            dy = int(a == inputs.DOWN) - int(a == inputs.UP)
+            if self.step < 2:
+                x, y, sign = ("left", "top", 1) if self.step == 0 else ("right", "bottom", -1)
+                for edge, delta in ((x, dx), (y, dy)):
+                    cal[edge] += sign * delta * tokens.CAL_STEP
+            elif self.step == 2 and dy:
+                value = aspect.subtitle_bottom(st) - dy * tokens.CAL_STEP
+                cal["subtitle"] = max(cal["bottom"] + tokens.CAL_SUB_GAP, value)
+            elif self.step == 3:
+                cal["square"] += dx * 2
+            st["calibration"] = cal
 
     def update(self):
-        return False                  # it changes only on input
+        return False
 
     def draw(self, s):
-        sf = self.safe
+        st = self.app.settings
+        cal = st["calibration"]
         s.fill(C["bg"])
-        l, t, r, b = sf["left"], sf["top"], 640 - sf["right"], 480 - sf["bottom"]
-        draw.frame(s, C["track"], (l, t, r - l, b - t), 2)
-        L = 40
-        cur = self.EDGES[self.edge]
-        # ruler: a tick every 8 px outside the active edge, so the user can count what is cut off
-        for k in range(1, 6):
-            d = 8 * k
-            if cur == "left" and l - d >= 0:
-                draw.rect(s, C["text2"], (l - d, (t + b) // 2 - 12, 2, 24))
-            elif cur == "right" and r + d < 641:
-                draw.rect(s, C["text2"], (r + d - 2, (t + b) // 2 - 12, 2, 24))
-            elif cur == "top" and t - d >= 0:
-                draw.rect(s, C["text2"], ((l + r) // 2 - 12, t - d, 24, 2))
-            elif cur == "bottom" and b + d < 480:
-                draw.rect(s, C["text2"], ((l + r) // 2 - 12, b + d - 2, 24, 2))
-        for edge, pts in (("left", [(l, t, 4, L), (l, b - L, 4, L)]),
-                          ("right", [(r - 4, t, 4, L), (r - 4, b - L, 4, L)]),
-                          ("top", [(l, t, L, 4), (r - L, t, L, 4)]),
-                          ("bottom", [(l, b - 4, L, 4), (r - L, b - 4, L, 4)])):
-            col = C["focus"] if edge == cur else C["dim"]
-            for p in pts:
-                draw.rect(s, col, p)
-        cx = l + 24
-        draw.text(s, "Screen Margins", "title", C["text"], cx, t + 40)
-        draw.paragraph(s, "Move each bright edge until it just shows on the screen. "
-                          "Everything inside the brackets stays visible.",
-                       "body", C["text2"], cx, t + 92, r - l - 48, 3)
-        draw.text(s, "Edge: %s   %d px" % (cur.capitalize(), sf[cur]), "label", C["text"], cx, t + 180)
-        # Inside the frame, clear of the bottom brackets (the standard hint row sits on them here).
-        if not getattr(self, "hide_hints", False):   # not under its menu
-            draw.hints(s, [("dpad", "Move"), ("A", "Next Edge"), ("menu", "Options"),
-                           ("B", "Back")], cx, b - 56, r - l - 48)
+        l, t, w, h = aspect.video_rect(cal)
+        r, b = l + w, t + h
+        draw.frame(s, C["track"], (l + 2, t + 2, w - 4, h - 4), 2)
+        sf = self.safe
+        x, y = sf["left"] + 16, sf["top"] + 20
+        width = tokens.CANVAS_W - sf["right"] - x - 16
+        bottom = tokens.CANVAS_H - sf["bottom"]
+        draw.text(s, self.STEPS[self.step], "title", C["text"], x, y)
+        draw.text(s, f"{self.step + 1} / {len(self.STEPS)}", "label", C["text2"], x + width, y + 4,
+                  align="right")
+        hints_y = bottom - 48
+        if self.step < 2:
+            n = tokens.CAL_BRACKET
+            for i, (cx, cy, vx, vy) in enumerate(((l, t, l, t), (r - n, b - 4, r - 4, b - n))):
+                color = C["focus"] if i == self.step else C["dim"]
+                draw.rect(s, color, (cx, cy, n, 4))
+                draw.rect(s, color, (vx, vy, 4, n))
+            prompt = "Move the bright corner until you can see both lines."
+            value = ("Left  %d px      Top  %d px" % (cal["left"], cal["top"]) if not self.step
+                     else "Right  %d px      Bottom  %d px" % (cal["right"], cal["bottom"]))
+            draw.text(s, value, "label", C["text"], x, y + 124)
+        elif self.step == 2:
+            prompt = "Press Up or Down to move the subtitles."
+            hints_y = y + 100
+            size = round(tokens.SUB_SAMPLE_SIZE * aspect.subtitle_scale(st))
+            font = fonts.get("semi", size)
+            sample = font.render("Sample subtitles", True, C["text"])
+            sy = tokens.MODE_H - aspect.subtitle_bottom(st) - sample.get_height()
+            s.blit(sample, ((tokens.MODE_W - sample.get_width()) // 2, draw.even(sy)))
+        else:
+            prompt = "Press Left or Right until the circle looks round."
+            sw, sh = cal["square"], tokens.CAL_SQUARE
+            box = pygame.Rect(0, 0, sw, sh)
+            box.center = (l + w // 2, draw.even((y + 76 + hints_y) // 2))
+            draw.frame(s, C["text2"], box, 2)
+            pygame.draw.ellipse(s, C["focus"], box, 4)
+        draw.paragraph(s, prompt, "body", C["text2"], x, y + 44, width, 2)
+        if not getattr(self, "hide_hints", False):
+            draw.hints(s, [("dpad", "Adjust"), ("A", "Next"), ("menu", "Options"),
+                           ("B", "Back")], x, hints_y, width)
 
 
 class PlayingScreen(Screen):

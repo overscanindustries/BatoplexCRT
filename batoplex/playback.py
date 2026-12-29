@@ -23,7 +23,7 @@ import threading
 import time
 import uuid
 
-from . import aspect, config, inputs, log, tracks
+from . import aspect, config, inputs, log, tokens, tracks
 from .tokens import TOAST_HOLD
 from .model import Queue
 from .mpv import Cancelled, Mpv, safe_vo
@@ -103,31 +103,26 @@ NIGHT_AF = ("lavfi=[aresample=ochl=stereo:clev=1.0:slev=0.5:lfe_mix_level=0],"
             "lavfi=[alimiter=limit=-1dB:level=disabled]")
 
 
-def _sub_scale(settings):
-    try:
-        return float(settings["sub_scale"])
-    except (KeyError, TypeError, ValueError):
-        return config.DEFAULTS["sub_scale"]
-
-
 def video_args(binary, settings, input_conf, version, safe_mode=False, vo="x11"):
     v = version or (0, 0)
     # Sizes are mpv "scaled pixels" (720-line reference). 480 lines -> x 2/3.
-    safe = settings["safe"]          # live: follows calibration changes
-    bottom = int(safe["bottom"] * 1.5) + 12
-    side = int(safe["left"] * 1.5)
+    safe = settings["safe"]
+    bottom = int((safe["bottom"] + tokens.CAL_SUB_GAP) * 1.5)
+    sub_bottom = int(aspect.subtitle_bottom(settings) * 1.5)
+    side = int(max(safe["left"], safe["right"]) * 1.5)
     a = [
         binary, "--no-config", "--idle=yes", "--force-window=immediate",
         "--input-conf=" + input_conf,
         "--no-input-default-bindings", "--no-osc", "--msg-level=all=error",
         "--fs", "--keepaspect=yes", "--panscan=0", "--video-unscaled=no",
+        "--monitorpixelaspect=%.8f" % aspect.pixel_ratio(aspect.calibration(settings)),
         "--keep-open=yes", "--ytdl=no", "--title=Batoplex",
         "--hwdec=auto-safe", "--audio-channels=stereo",
         "--deinterlace=" + ("auto" if v >= (0, 38) else "no"),
         "--osd-font=Barlow SemiBold", "--osd-font-size=40", "--osd-bar-h=4",
         "--osd-margin-x=%d" % side, "--osd-margin-y=%d" % bottom,
-        "--sub-font=Barlow SemiBold", "--sub-font-size=%d" % int(50 * _sub_scale(settings)),
-        "--sub-border-size=3", "--sub-margin-y=%d" % bottom, "--sub-margin-x=%d" % side,
+        "--sub-font=Barlow SemiBold", "--sub-font-size=%d" % int(tokens.SUB_FONT_SIZE * aspect.subtitle_scale(settings)),
+        "--sub-border-size=3", "--sub-margin-y=%d" % sub_bottom, "--sub-margin-x=%d" % side,
         "--sub-auto=no", "--cursor-autohide=always", "--x11-bypass-compositor=yes",
     ]
     if v >= (0, 37):
@@ -397,14 +392,8 @@ class PlaybackController:
         self.pos_fresh = False               # time_s came from mpv (not set by us after a seek)
         self.tc_seek = None                  # transcode: {"t", "at"} a restart waits for taps
         self.reapply = False                 # direct restart: apply s.audio/s.sub on load
-        self.aspect = "letterbox"            # Aspect of this file (aspect.MODES)
-        self.vparams = None                  # mpv video-params of this file
-        self.crop = None                     # (w, h, x, y) bars cut by video-crop
-        self.cropjob = None                  # {"state", "at", "tries", "wait"} bar detection
-        # Bars found in this file as (x, y) parts of the frame; (0, 0) when it has none.
-        # Kept for the whole file: a quality change or a new Aspect does not look again.
-        self.bars = None
-        self.moved_at = None                 # when the picture of this load started to move
+        self.aspect = aspect.DEFAULT
+        self.vparams = None
 
     # ------------------------------------------------------------ inbox
     def _post(self, gen, fn):
@@ -573,7 +562,6 @@ class PlaybackController:
             if self.s is not s:
                 return
             self._report_tick()
-            self._crop_tick(s)
             self._end_pause_check(s)
             if self.session != PLAYING:
                 return
@@ -613,8 +601,6 @@ class PlaybackController:
         if name == "property-change":
             p, d = ev.get("name"), ev.get("data")
             if p == "time-pos" and d is not None:
-                if self.moved_at is None and float(d) > 0:
-                    self.moved_at = self.clock()
                 # prev_time: the previous position mpv reported, or None after a local seek
                 if self.tc_seek is not None:
                     return                   # a transcode seek waits: keep its target
@@ -646,7 +632,7 @@ class PlaybackController:
                 self.chapter = d
             elif p == "video-params" and isinstance(d, dict):
                 self.vparams = d
-                self._crop_sync(s)                   # a new stream size: the same bars
+                self._aspect_apply(s)
             elif p == "chapter-list":
                 self.chapter_list = [(float(c.get("time") or 0), c.get("title") or "")
                                      for c in (d or []) if isinstance(c, dict)]
@@ -1048,45 +1034,20 @@ class PlaybackController:
             return
         from .overlay import upnext_video_box
         if on:
-            x, y, w, h = upnext_video_box(self.settings["safe"])
-            r = {"left": x / 641.0, "top": y / 480.0,
-                 "right": 1 - (x + w) / 641.0, "bottom": 1 - (y + h) / 480.0}
+            rect = upnext_video_box(self.settings["safe"])
         else:
-            r = self._video_box()
-        self._set_video_box(s.mpv, r)
-        self._aspect_apply(s)                # all of the picture in the small box
+            rect = self._video_box()
+        self._set_video_box(s.mpv, rect)
+        self._aspect_apply(s)
 
     def _video_box(self):
-        """The video area as mpv margin ratios: inside the Screen Margins once the user set
-        them (the part of the tube that shows), else the whole screen."""
-        if not self._margins_on():
-            return {"left": 0, "top": 0, "right": 0, "bottom": 0}
-        safe = self.settings["safe"]
-        # The calibration brackets end at x = 640 - right, so the area is 640 - l - r wide.
-        return {"left": safe["left"] / 641.0, "top": safe["top"] / 480.0,
-                "right": (safe["right"] + 1) / 641.0, "bottom": safe["bottom"] / 480.0}
-
-    def _margins_on(self):
-        try:
-            return bool(self.settings["video_margins"])
-        except KeyError:
-            return False
+        return aspect.video_rect(aspect.calibration(self.settings))
 
     @staticmethod
-    def _set_video_box(m, r):
-        for k, v in r.items():
-            m.set("video-margin-ratio-" + k, round(v, 4))
+    def _set_video_box(m, rect):
+        for edge, ratio in aspect.margin_ratios(rect).items():
+            m.set("video-margin-ratio-" + edge, ratio)
 
-    def _area_aspect(self):
-        """Width / height of the video area (square pixels on the 4:3 tube)."""
-        if not self._margins_on():
-            return aspect.SCREEN
-        safe = self.settings["safe"]
-        w = 640.0 - safe["left"] - safe["right"]
-        h = 480.0 - safe["top"] - safe["bottom"]
-        return w / h if w > 0 and h > 0 else aspect.SCREEN
-
-    # ------------------------------------------------------------ aspect
     def _aspect_key(self, s):
         """Memory key: the show for an episode, else the item (a movie)."""
         it = s.full or s.item
@@ -1095,131 +1056,39 @@ class PlaybackController:
             return tracks.Memory.key(prof, it.server_id, it.show_id)
         return tracks.Memory.key(prof, it.server_id, "item:%s" % it.id) if it.id else None
 
-    def _aspect_reset(self, s, m):
-        """A new file: the saved Aspect, no crop; bar detection when the mode wants it."""
-        key = self._aspect_key(s)
-        saved = self.memory.get(key).get("aspect") if (self.memory is not None and key) else None
+    def _default_aspect(self):
         try:
-            default = self.settings["aspect"]
+            return aspect.valid(self.settings["aspect"])
         except KeyError:
-            default = "letterbox"
-        self.aspect = aspect.valid(saved or default)
-        self._crop_filter_off(m)
-        self.vparams, self.crop, self.cropjob, self.moved_at = None, None, None, None
-        if s.pi is not None and s.pi.url and m is not None:
-            m.set("video-crop", "")
-            m.set("panscan", 0.0)
-        self._crop_plan()
+            return aspect.DEFAULT
 
-    @staticmethod
-    def _crop_filter_off(m):
-        """The flag lives on the mpv object: _reset_facts (a same-mpv switch) cannot lose it."""
-        if m is not None and getattr(m, "bpx_crop_on", False):
-            m.cmd("vf", "remove", "@" + aspect.DETECT_LABEL)
-            m.bpx_crop_on = False
-
-    def _crop_plan(self):
-        """Look for bars once per file."""
-        if self.aspect != "letterbox" and self.bars is None and self.cropjob is None:
-            self.cropjob = {"state": "wait", "at": None, "tries": 0}
-
-    def _crop_sync(self, s):
-        """Cut the known bars for this stream size (not in Letterbox), then fit the picture."""
-        m = s.mpv
-        if m is None:
-            return
-        vp = self.vparams or {}
-        want = None
-        if self.aspect != "letterbox":
-            want = aspect.from_frac(self.bars, int(vp.get("w") or 0), int(vp.get("h") or 0))
-        if want != self.crop:
-            self.crop = want
-            m.set("video-crop", aspect.crop_arg(want))
-        self._aspect_apply(s)
+    def _aspect_reset(self, s, m):
+        key = self._aspect_key(s)
+        saved = self.memory.get(key).get("aspect") if self.memory and key else None
+        self.aspect = saved if saved in aspect.LABEL else self._default_aspect()
+        self.vparams = None
+        m.set("panscan", 0.0)
 
     def _aspect_apply(self, s):
-        m = s.mpv
-        if m is None:
+        if s.mpv is None:
             return
-        vp = self.vparams or {}
-        a = float(vp.get("aspect") or 0)
-        if a and self.crop and vp.get("w") and vp.get("h"):
-            cw, ch, _x, _y = self.crop
-            a = a * (cw / float(vp["w"])) / (ch / float(vp["h"]))
-        ps = 0.0 if self.shrunk else aspect.panscan(self.aspect, a, self._area_aspect())
-        m.set("panscan", ps)
+        source = float((self.vparams or {}).get("aspect") or 0)
+        _, _, w, h = self._video_box()
+        screen = w / h * aspect.pixel_ratio(aspect.calibration(self.settings))
+        value = 0.0 if self.shrunk else aspect.panscan(self.aspect, source, screen)
+        s.mpv.set("panscan", value)
 
     def set_aspect(self, mode):
-        """The Playback menu: a new Display Mode for this show or movie, at once."""
+        """Selecting the device default clears this show or movie's override."""
         s = self.s
         if s is None:
             return
         self.aspect = aspect.valid(mode)
         key = self._aspect_key(s)
         if self.memory is not None and key:
-            self.memory.set(key, "aspect", self.aspect)
-        if self.aspect == "letterbox" and s.mpv is not None:
-            self._crop_filter_off(s.mpv)
-            self.cropjob = None
-        self._crop_plan()
-        self._crop_sync(s)
-
-    def _crop_tick(self, s):
-        """Bar detection: wait until the picture moves, add cropdetect, read the box after
-        DETECT_RUN_S, remove the filter, cut the bars. A filter error ends it quietly."""
-        job, m = self.cropjob, s.mpv
-        if job is None or m is None or self.paused or self.shrunk or not self.loaded:
-            return
-        now = self.clock()
-        if job["state"] == "wait":
-            if job["at"] is None:
-                if not (self.time_s > 0 and self.pos_fresh) or self.moved_at is None:
-                    return
-                # DETECT_WAIT_S after the picture starts to move (no black start frames);
-                # at once for a new Aspect later in the file.
-                job["at"] = max(now, self.moved_at + aspect.DETECT_WAIT_S)
-            if now < job["at"]:
-                return
-            gen = self.gen
-
-            def added(err, _d, job=job):
-                if gen != self.gen or self.cropjob is not job:
-                    return
-                if err != "success":
-                    L.info("bar detection not available: %s", err)
-                    m.bpx_crop_on = False
-                    self.cropjob = None
-                    return
-                job["state"], job["at"] = "run", self.clock() + aspect.DETECT_RUN_S
-            job["state"] = "adding"
-            m.bpx_crop_on = True
-            m.cmd("vf", "add", aspect.DETECT_FILTER, cb=added)
-        elif job["state"] == "run" and now >= job["at"]:
-            gen = self.gen
-            vp = dict(self.vparams or {})
-
-            def got(err, meta, job=job, vp=vp):
-                if gen != self.gen or self.cropjob is not job or s.mpv is None:
-                    return
-                self._crop_filter_off(s.mpv)
-                c = aspect.crop_from_meta(meta if err == "success" else None,
-                                          int(vp.get("w") or 0), int(vp.get("h") or 0),
-                                          float(vp.get("aspect") or 0))
-                job["tries"] += 1
-                no_box = (err != "success" or not isinstance(meta, dict) or aspect.blank(meta)
-                          or "lavfi.cropdetect.x1" not in meta)
-                if c is None and no_box and job["tries"] < aspect.DETECT_TRIES:
-                    job["state"], job["at"] = "wait", self.clock() + aspect.DETECT_RETRY_S
-                    return
-                self.cropjob = None
-                if c is not None:
-                    self.bars = aspect.to_frac(c, int(vp["w"]), int(vp["h"]))
-                    L.info("bars found: %s", aspect.crop_arg(c))
-                elif not no_box:
-                    self.bars = (0.0, 0.0)           # a clear picture with no bars
-                self._crop_sync(s)
-            job["state"] = "reading"
-            m.cmd("get_property", "vf-metadata/" + aspect.DETECT_LABEL, cb=got)
+            override = self.aspect if self.aspect != self._default_aspect() else None
+            self.memory.set(key, "aspect", override)
+        self._aspect_apply(s)
 
     # ------------------------------------------------------------ tracks
     def _mem_key(self, s):
@@ -1351,15 +1220,21 @@ class PlaybackController:
         self.bar_row, self.bar_btn = "seek", 0
         self._sub_margin(False)
 
-    def _sub_margin(self, up):
-        """Lift text subtitles above the bar while it is open (mpv scaled pixels: x 1.5)."""
+    def _sub_margin(self, up, panel_top=None):
+        """Keep movable subtitles above the controls when there is space for two lines."""
         s = self.s
         if s is None or s.mpv is None:
             return
         from .overlay import BAR_H
         safe = self.settings["safe"]
-        base = int(safe["bottom"] * 1.5) + 12
-        want = int((BAR_H + safe["bottom"]) * 1.5) + 12 if up else base
+        bottom = aspect.subtitle_bottom(self.settings)
+        if up:
+            bottom = max(bottom, safe["bottom"] + BAR_H + tokens.CAL_SUB_GAP)
+        if panel_top is not None:
+            room = panel_top - safe["top"] - tokens.CAL_SUB_GAP
+            if room >= 2 * tokens.SUB_FONT_SIZE * aspect.subtitle_scale(self.settings) / 1.5:
+                bottom = max(bottom, tokens.MODE_H - panel_top + tokens.CAL_SUB_GAP)
+        want = int(bottom * 1.5)
         if getattr(self, "_margin", None) != want:
             self._margin = want
             s.mpv.set("sub-margin-y", want)
@@ -1551,7 +1426,7 @@ class PlaybackController:
                       "title": "Quality"}
 
     def _open_aspect(self):
-        """Display Mode: Letterbox, 14:9 and Zoom, the current one checked."""
+        """Display Mode with a check mark on the active mode."""
         i = [k for k, _l in aspect.MODES].index(self.aspect)
         self.pmenu = {"rows": list(aspect.MODES), "focus": i, "checked": i,
                       "title": "Display Mode"}
@@ -2109,6 +1984,7 @@ class PlaybackController:
             ov.hide(O.TOAST)
         self._render_banner(ov, O, s, safe, now)
         self._render_guide(ov, O)
+        panel_top = None
         # start card (a channel shows its banner instead)
         if self.card and self.session == STARTING and s.channel is None:
             title = (s.full or s.item).hero_title
@@ -2135,6 +2011,7 @@ class PlaybackController:
             top = max(top, fx - fit + 1)
             self.pmenu["top"] = top
             x, y, w, h = O.menu_rect(len(rows), safe)
+            panel_top = y
             title, chk = self.pmenu.get("title") or "Playback", self.pmenu.get("checked")
             ov.show(O.PANEL, x, y, w, h,
                     lambda surf, r=rows, f=fx, t=top, n=fit, ti=title, c=chk: O.draw_menu(
@@ -2143,6 +2020,7 @@ class PlaybackController:
         elif self.panel is not None and self.session == PLAYING:
             pm = self._panel_model(s)
             x, y, w, h = O.panel_rect(len(pm["rows"]), safe)
+            panel_top = y
             ov.show(O.PANEL, x, y, w, h, lambda surf, pm=pm: O.draw_panel(surf, pm),
                     sig=("panel", repr(pm), tuple(safe.values())))
         elif not self.card:
@@ -2161,6 +2039,9 @@ class PlaybackController:
         if self.session != PLAYING:
             ov.hide(O.BAR)
             return
+        if panel_top is None and (now < self.mini_until or self.scrub):
+            panel_top = O.mini_top(safe)
+        self._sub_margin(self.bar, panel_top)
         # bar or mini bar (same overlay id)
         if self.bar and not self.paused and now > self.bar_until and not self.scrub:
             self._hide_bar()

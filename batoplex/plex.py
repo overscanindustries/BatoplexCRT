@@ -362,25 +362,28 @@ PROFILE_EXTRA = ("add-transcode-target(type=videoProfile&context=streaming&proto
 
 
 def source_aspect(media):
-    """Display aspect of the first video stream: width x pixel aspect / height, else the
-    media's rounded aspectRatio, else 0. A transcode keeps the source's pixel aspect on a
-    picture it already scaled to square pixels (720x480 16:9 comes back 718x404 at
-    853:720), so the player sets this shape itself."""
+    """Use explicit pixel shape first, then Plex's display ratio, then frame dimensions.
+    A conversion can retain the old pixel shape after resizing to square pixels.
+    """
     media = media or {}
     part = (media.get("Part") or [{}])[0]
     v = next((s for s in part.get("Stream") or [] if s.get("streamType") == 1), None) or {}
     try:
+        display = max(0.0, float(media.get("aspectRatio") or 0))
+    except (TypeError, ValueError):
+        display = 0.0
+    try:
         w, h = int(v.get("width") or 0), int(v.get("height") or 0)
-        num, _, den = str(v.get("pixelAspectRatio") or "1:1").partition(":")
-        par = float(num) / float(den or 1)
-        if w > 0 and h > 0 and par > 0:
-            return w * par / h
+        if w > 0 and h > 0:
+            if not v.get("pixelAspectRatio"):
+                return display or w / h
+            num, _, den = str(v["pixelAspectRatio"]).partition(":")
+            par = float(num) / float(den or 1)
+            if par > 0:
+                return w * par / h
     except (TypeError, ValueError, ZeroDivisionError):
         pass
-    try:
-        return max(0.0, float(media.get("aspectRatio") or 0))
-    except (TypeError, ValueError):
-        return 0.0
+    return display
 
 
 def _host_kind(uri):

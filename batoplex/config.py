@@ -9,7 +9,7 @@ import tempfile
 import threading
 import uuid
 
-from . import log, tokens
+from . import aspect, log
 
 L = log.get("config")
 
@@ -115,7 +115,7 @@ def data_dir():
 
 
 DEFAULTS = {
-    "safe": dict(tokens.SAFE),
+    "calibration": dict(aspect.CALIBRATION),
     "flicker_filter": "normal",       # off | light | normal
     "server_url": "",                 # optional override, e.g. http://192.168.1.20:32400
     "mpv": "mpv",
@@ -142,12 +142,7 @@ DEFAULTS = {
     # (1.5 Mbps) | 720k.
     "quality_home": "original",
     "quality_remote": "auto",
-    # Aspect of a picture wider than 4:3, per device: letterbox | 14:9 | zoom.
-    # The Playback menu keeps a choice for each show or movie; this is the default.
-    "aspect": "letterbox",
-    # Video inside the Screen Margins: on when the user moves an edge, off on Reset. The
-    # default margins are a guess for the menus, not a measurement of the set.
-    "video_margins": False,
+    "aspect": aspect.DEFAULT,  # Device default for shows and movies without an override.
     # Night Audio, per device: quiet sounds up, loud sounds down, dialogue up.
     "night_audio": False,
     # Theme, per profile: stock | ribbon | midnight | hearth | console.
@@ -218,10 +213,19 @@ class Settings:
         self.on_profile = None               # called after each profile set (the app: theme)
         d = load_dict(self.path)
         if d:
+            # Retire the old combined menu and video margins and the old display modes.
+            self.removed.update({"safe", "video_margins"}.intersection(d))
+            if "aspect" in d and aspect.valid(d["aspect"]) != d["aspect"]:
+                self.removed.add("aspect")
+            for key in self.removed:
+                del d[key]
             self.v.update(d)
             self.saved = set(d)
         migrate_saver(self.v)
         migrate_old_pins(self.v)
+        self["calibration"] = self.v["calibration"]
+        if self.removed:
+            self.save()
 
     def set_default(self, k, val):
         """A default for this box only (a 240p screen: flicker filter Off). A value the user
@@ -252,6 +256,9 @@ class Settings:
         return self.v[k]                           # the owner keeps the top-level values
 
     def __setitem__(self, k, val):
+        if k == "calibration":
+            val = aspect.normalize(val)
+            self.v["safe"] = aspect.safe_area(val)
         if k in PROFILE_KEYS and self.profile != "default":
             self._prof(self.profile).setdefault("prefs", {})[k] = val
             return
@@ -269,6 +276,8 @@ class Settings:
         for k in self.removed:
             disk.pop(k, None)
         for k, v in self.v.items():
+            if k == "safe":  # Derived from calibration.
+                continue
             if k in self.defaults and v == self.defaults[k]:
                 disk.pop(k, None)
             else:

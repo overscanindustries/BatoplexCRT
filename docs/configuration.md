@@ -12,12 +12,26 @@ settings, and the focused row shows a line of help at the bottom. B goes back.
   Passout Protection, Rewind on Resume.
 - **Video & Audio:** quality for home and remote servers, the default Display Mode,
   Night Audio (quiet sounds up, loud sounds down, for video).
-- **TV Setup:** Screen Margins, Test Patterns, Flicker Filter, Start on Boot.
+- **TV Setup:** Screen Calibration, Test Patterns, Flicker Filter, Start on Boot.
 - **Account:** your server, other servers, Switch User, Sign Out.
 
 Each profile keeps its own Player Experience settings and theme. Menu Sounds is for the
 Hearth theme. In Test Patterns, Left/Right change the pattern and Up/Down change the variant.
-Menu has Flicker Filter and Show Name there, and Reset in Screen Margins.
+Menu has Flicker Filter and Show Name there.
+
+### Screen Calibration
+
+Batoplex uses the full display by default. Menus keep text and controls away from the edges.
+Use **TV Setup > Screen Calibration** if the television hides part of the picture or changes its shape.
+
+1. Move the top-left corner with the directional pad until both lines are visible.
+2. Press A to adjust the bottom-right corner.
+3. Press A to see the subtitle sample. Press Up or Down to move it.
+4. Press A to see the square. Press Left or Right until the circle looks round.
+5. Press B to save and return.
+
+Use the shoulder buttons to move between steps. Select **Menu > Reset** to restore the calibration defaults.
+The playback controls temporarily raise low subtitles. Subtitles that form part of the video cannot move separately.
 
 ## Side panel and More
 
@@ -60,8 +74,15 @@ Weather asks plex.tv for your approximate location (Automatic) and gets the fore
 
 Press Menu during playback:
 
-- **Display Mode:** Letterbox, 14:9 or Zoom for wide video, kept for each show or movie.
-  14:9 and Zoom also cut black bars that are part of the file. In Letterbox, 4:3 video always shows whole.
+- **Display Mode** changes the view for the current movie or series. Press A to select a mode.
+  Select the device default to remove the saved choice for your profile.
+  - **Full Picture** shows the complete frame.
+  - **Partial Zoom** removes half the picture width that Zoom to Fill removes.
+  - **Zoom to Fill** enlarges widescreen video to fill the calibrated area and crops the sides.
+
+  All modes preserve the proportions of the picture and keep 4:3 video whole.
+  Black bars in the video file remain part of the frame.
+  The update from Screen Margins resets calibration and old display preferences. It preserves audio and subtitle selections.
 - **Quality:** for this video only. With Automatic, Batoplex lowers the quality if a remote
   video keeps buffering.
 - **Sleep Timer:** 15 to 90 minutes, or the end of the episode, video or track. The Now

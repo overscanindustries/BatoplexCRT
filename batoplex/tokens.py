@@ -7,9 +7,13 @@ and on a 4 px grid so horizontal edges stay stable on a 480i picture.
 MODE_W, MODE_H = 641, 480          # framebuffer = X mode (641x480 interlaced)
 CANVAS_W, CANVAS_H = 640, 480      # logical canvas, placed at x 0; column 640 is spare
 
-# Default safe area. The calibration screen replaces these (settings.json).
+# Minimum margins for menu content, independent of video calibration.
 SAFE = {"left": 40, "right": 40, "top": 36, "bottom": 36}
-SAFE_LIMITS = {"h": (8, 72), "v": (16, 72), "step": 4}
+CAL_MAX, CAL_STEP = 72, 4
+CAL_SQUARE, CAL_BRACKET = 160, 40
+CAL_SUB_GAP, CAL_SUB_MAX = 8, 160
+# Barlow SemiBold at 24 px matches mpv's 50-unit text subtitles on 480-line output.
+SUB_FONT_SIZE, SUB_SAMPLE_SIZE = 50, 24
 
 
 # Palette roles. theme.apply() fills C in place; the end of this file fills

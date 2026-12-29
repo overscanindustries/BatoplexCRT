@@ -8,7 +8,7 @@ selected, then a forced stream in the audio language, then off. Plex data cannot
 import json
 import os
 
-from . import config, log
+from . import aspect, config, log
 from .model import Marker, Track
 
 L = log.get("tracks")
@@ -205,12 +205,20 @@ def mpv_id(t, tracks):
 # ---------------------------------------------------------------- memory
 
 class Memory:
-    """Per-show track choices on this box: data/track_prefs.json.
-    Key: profile/server/show. Movies are not stored (Plex keeps the part choice)."""
+    """Track and display choices by profile, server and show or movie."""
 
     def __init__(self, path):
         self.path = path
         self.data = config.load_dict(path, "track_prefs.json") or {}
+        changed = False
+        for key, rec in list(self.data.items()):
+            if isinstance(rec, dict) and "aspect" in rec and rec["aspect"] != aspect.valid(rec["aspect"]):
+                del rec["aspect"]
+                if not rec:
+                    del self.data[key]
+                changed = True
+        if changed:
+            self._save()
 
     @staticmethod
     def key(profile, server_id, show_id):
@@ -221,8 +229,16 @@ class Memory:
 
     def set(self, key, kind, pref):
         rec = dict(self.data.get(key) or {})
-        rec[kind] = pref
-        self.data[key] = rec
+        if kind == "aspect" and pref is None:
+            if kind not in rec:
+                return
+            del rec[kind]
+        else:
+            rec[kind] = pref
+        if rec:
+            self.data[key] = rec
+        else:
+            self.data.pop(key, None)
         self._save()
 
     def _save(self):

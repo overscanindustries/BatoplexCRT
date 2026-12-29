@@ -226,21 +226,68 @@ class TestPanelReturn(unittest.TestCase):
 
 
 class TestCalibrateVideo(unittest.TestCase):
-    def test_a_moved_edge_turns_video_margins_on_and_reset_off(self):
+    def test_display_modes_match_playback_and_cycle_in_place(self):
         app = fake_app()
-        app.saved = lambda r: None
+        app.saved = self.assertTrue
+        page = system.SettingsPage(app, "video", "Video & Audio")
+        self.assertEqual(system.choices("aspect"), system.aspect.MODES)
+        self.assertEqual([label for _, label in system.choices("aspect")],
+                         ["Full Picture", "Partial Zoom", "Zoom to Fill"])
+        page.focus_key = "aspect"
+        for expected in ("partial", "fill", "full"):
+            page.handle(inputs.OK)
+            self.assertEqual(app.settings["aspect"], expected)
+
+    def test_four_steps_save_and_reset(self):
+        app = fake_app()
+        app.saved = self.assertTrue
         app.pop = lambda: None
         scr = system.CalibrateScreen(app)
-        scr.handle(inputs.BACK)                           # open and leave: no measurement
-        self.assertFalse(app.settings["video_margins"])
-        app.settings["safe"] = dict(app.settings["safe"], left=8)
-        scr.handle(inputs.LEFT)                           # at the limit: nothing moves
-        self.assertFalse(app.settings["video_margins"])
-        scr.handle(inputs.RIGHT)
-        self.assertEqual(app.settings["safe"]["left"], 12)
-        self.assertTrue(app.settings["video_margins"])
-        scr.reset()
-        self.assertFalse(app.settings["video_margins"])
+        st = app.settings
+        for action in (inputs.RIGHT, inputs.DOWN, inputs.OK, inputs.LEFT, inputs.UP,
+                       inputs.RB, inputs.UP, inputs.OK, inputs.RIGHT, inputs.BACK):
+            scr.handle(action)
+        self.assertEqual(st["calibration"], dict(left=4, top=4, right=4, bottom=4,
+                                                 square=162, subtitle=48))
+        self.assertEqual(type(st)(st.path)["calibration"], st["calibration"])
+        self.assertEqual(st["safe"], system.tokens.SAFE)
+        scr.handle(inputs.LB)
+        self.assertEqual(scr.step, 2)
+        scr.menu_items()[0][1]()
+        self.assertEqual(st["calibration"], system.aspect.CALIBRATION)
+
+    def test_limits_and_safe_area(self):
+        pygame.init()
+        app = fake_app()
+        scr = system.CalibrateScreen(app)
+        for step, actions in enumerate(((inputs.RIGHT, inputs.DOWN), (inputs.LEFT, inputs.UP),
+                                        (inputs.DOWN,), (inputs.LEFT,))):
+            for a in actions * 50:
+                scr.handle(a)
+            self.assertEqual(scr.step, step)
+            scr.draw(app.canvas)
+            scr.handle(inputs.OK)
+        self.assertEqual(scr.step, 0)
+        self.assertEqual(app.settings["safe"], dict.fromkeys(system.tokens.SAFE, 72))
+        self.assertEqual(system.aspect.subtitle_bottom(app.settings), 80)
+
+    def test_legacy_settings_reset_preserves_unrelated_preferences(self):
+        import json
+        st = fake_app().settings
+        with open(st.path, "w") as f:
+            json.dump(dict(safe={"left": 72}, aspect="14:9", video_margins=True,
+                           night_audio=True), f)
+        st = type(st)(st.path)
+        self.assertEqual(st["safe"], system.tokens.SAFE)
+        self.assertEqual(st["aspect"], "full")
+        self.assertTrue(st["night_audio"])
+        st["aspect"] = "partial"
+        st.save()
+        with open(st.path) as f:
+            data = json.load(f)
+        self.assertNotIn("video_margins", data)
+        self.assertNotIn("safe", data)
+        self.assertEqual(type(st)(st.path)["aspect"], "partial")
 
 
 if __name__ == "__main__":

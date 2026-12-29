@@ -1487,31 +1487,22 @@ class TestAspect(Base):
         self.c.action(inputs.LEFT)
         self.assertIsNotNone(self.c.pmenu)
         self.assertIsNone(self.c.pmenu.get("title"))     # still the Playback menu
-        self.assertIn(("aspect", "Display Mode: Letterbox"), self.c.pmenu["rows"])
-        self.assertEqual(self.c.aspect, "letterbox")
+        self.assertIn(("aspect", "Display Mode: Full Picture"), self.c.pmenu["rows"])
+        self.assertEqual(self.c.aspect, "full")
         self.assertEqual(m.props["panscan"], 0.0)
         self.assertEqual(self.mem.get(tracks.Memory.key(None, None, "item:1")), {})
-        self.assertNotIn("vf", m.names())                # letterbox: no bar detection
+        self.assertNotIn("vf", m.names())                # No bar detection
 
-    def test_zoom_cuts_bars_in_a_4x3_file(self):
-        m = self.go(saved="zoom")
-        self.assertEqual(self.c.aspect, "zoom")
-        self.assertEqual(m.props["panscan"], 0.0)        # a 4:3 picture: nothing to fill yet
-        m.props["vf-metadata/bpxcrop"] = {"lavfi.cropdetect.x1": "0", "lavfi.cropdetect.x2": "639",
-                                          "lavfi.cropdetect.y1": "60", "lavfi.cropdetect.y2": "419"}
-        m.prop("time-pos", 21.0)
-        self.c.tick()                                    # the wait starts
-        self.clock.t += 2.5
-        self.c.tick()
-        self.assertIn(["vf", "add", playback.aspect.DETECT_FILTER], m.cmds)
-        self.c.tick()                                    # reply: run
-        self.clock.t += 3.5
-        self.c.tick()
-        self.c.tick()                                    # reply: the box
-        self.assertIn(["vf", "remove", "@bpxcrop"], m.cmds)
-        self.assertEqual(m.props["video-crop"], "640x360+0+60")
-        self.assertEqual(m.props["panscan"], 1.0)        # the 16:9 picture fills the tube
-        self.assertIsNone(self.c.cropjob)
+    def test_no_delayed_crop(self):
+        m = self.go(saved="fill")
+        for t in (1, 3, 6, 25):
+            m.prop("time-pos", 20.0 + t)
+            self.clock.t += t
+            self.c.tick()
+        self.assertEqual(self.c.aspect, "fill")
+        self.assertEqual(m.props["panscan"], 0)
+        self.assertNotIn("vf", m.names())
+        self.assertNotIn("video-crop", m.props)
 
     def test_a_opens_the_aspect_list(self):
         m = self.go()
@@ -1520,7 +1511,7 @@ class TestAspect(Base):
         self.to_row("aspect")
         self.c.action(inputs.OK)
         self.assertEqual(self.c.pmenu["title"], "Display Mode")
-        self.assertEqual(self.c.pmenu["checked"], 0)       # Letterbox
+        self.assertEqual(self.c.pmenu["checked"], 0)       # Full Picture
         self.c.action(inputs.BACK)                         # back, on the Display Mode row
         self.assertIsNone(self.c.pmenu.get("title"))
         self.assertEqual(self.c.pmenu["rows"][self.c.pmenu["focus"]][0], "aspect")
@@ -1529,128 +1520,120 @@ class TestAspect(Base):
         self.c.action(inputs.DOWN)
         self.c.action(inputs.OK)
         self.assertIsNone(self.c.pmenu)
-        self.assertEqual(self.c.aspect, "zoom")
+        self.assertEqual(self.c.aspect, "fill")
         self.assertEqual(m.props["panscan"], 1.0)
 
-    def detect(self, m):
-        m.props["vf-metadata/bpxcrop"] = {"lavfi.cropdetect.x1": "0", "lavfi.cropdetect.x2": "639",
-                                          "lavfi.cropdetect.y1": "60", "lavfi.cropdetect.y2": "419"}
-        m.prop("time-pos", 21.0)
-        self.c.tick()
-        self.clock.t += 2.5
-        self.c.tick()
-        self.c.tick()
-        self.clock.t += 3.5
-        self.c.tick()
-        self.c.tick()
-
-    def test_bars_are_kept_for_the_file(self):
-        m = self.go(saved="zoom")
-        self.detect(m)
-        self.assertEqual(m.props["video-crop"], "640x360+0+60")
-        adds = m.cmds.count(["vf", "add", playback.aspect.DETECT_FILTER])
-        self.c.set_aspect("letterbox")
-        self.assertEqual(m.props["video-crop"], "")
-        self.assertEqual(m.props["panscan"], 0.0)
-        self.c.set_aspect("zoom")                          # at once: no new look
-        self.assertEqual(m.props["video-crop"], "640x360+0+60")
-        self.assertEqual(m.props["panscan"], 1.0)
-        self.assertIsNone(self.c.cropjob)
-        # A quality change: the same file at a new size keeps the same bars.
+    def test_selecting_default_restores_inheritance_and_keeps_tracks(self):
+        m = self.go(saved="fill")
+        key = self.c._aspect_key(self.c.s)
+        self.mem.set(key, "sub", {"off": True})
+        self.c.settings = dict(SETTINGS, aspect="partial")
+        self.c.set_aspect("partial")
+        self.assertEqual(tracks.Memory(self.mem.path).get(key), {"sub": {"off": True}})
+        self.c.settings["aspect"] = "full"
         self.c._aspect_reset(self.c.s, m)
-        self.assertEqual(m.props["video-crop"], "")
-        m.prop("video-params", {"w": 320, "h": 240, "aspect": 4 / 3})
-        self.c.tick()
-        self.assertEqual(m.props["video-crop"], "320x180+0+30")
-        self.assertIsNone(self.c.cropjob)
-        self.assertEqual(m.cmds.count(["vf", "add", playback.aspect.DETECT_FILTER]), adds)
+        self.assertEqual(self.c.aspect, "full")
 
-    def test_a_change_in_play_looks_without_the_start_wait(self):
+    def test_legacy_display_modes_are_discarded_once(self):
+        self.go(saved="zoom")
+        key = self.c._aspect_key(self.c.s)
+        self.mem.set(key, "audio", {"lang": "eng"})
+        mem = tracks.Memory(self.mem.path)
+        self.assertEqual(mem.get(key), {"audio": {"lang": "eng"}})
+        mem.set(key, "aspect", "fill")
+        self.assertEqual(tracks.Memory(mem.path).get(key)["aspect"], "fill")
+
+    def test_default_uses_the_full_output_despite_menu_spacing(self):
+        self.go()
+        self.assertEqual(self.c._video_box(), (0, 0, 641, 480))
+
+    def test_pixel_shape_changes_partial_zoom_but_not_native_content(self):
+        m = self.go(saved="partial")
+        cal = dict(playback.aspect.CALIBRATION, square=144)
+        self.c.settings = dict(SETTINGS, calibration=cal)
+        m.prop("video-params", {"aspect": 16 / 9})
+        self.c.tick()
+        physical = (641 / 480) * (160 / 144)
+        self.assertAlmostEqual(m.props["panscan"], physical / (16 / 9 + physical))
+        for bottom in (40, 44):
+            cal["bottom"] = bottom
+            m.prop("video-params", {"aspect": 1.333333})
+            self.c.tick()
+            self.c.set_aspect("fill")
+            self.assertEqual(m.props["panscan"], 0.0)
+
+    def test_source_changes_recalculate_partial_zoom(self):
+        m = self.go(saved="partial")
+        for source in (16 / 9, 2.39, 4 / 3):
+            m.prop("video-params", {"aspect": source})
+            self.c.tick()
+            expected = playback.aspect.panscan("partial", source, 641 / 480)
+            self.assertAlmostEqual(m.props["panscan"], expected)
+
+    def test_display_menu_lifts_subtitles_and_restores_position(self):
+        from batoplex import overlay
         m = self.go()
-        m.prop("time-pos", 21.0)
+        self.to_row("aspect")
+        self.c.action(inputs.OK)
         self.c.tick()
-        self.c.set_aspect("zoom")                          # in the first seconds: wait
+        y = overlay.menu_rect(3, SETTINGS["safe"])[1]
+        self.assertGreater(m.props["sub-margin-y"], (480 - y) * 1.5)
+        self.c.action(inputs.OK)
         self.c.tick()
-        self.assertNotIn(["vf", "add", playback.aspect.DETECT_FILTER], m.cmds)
-        self.c.set_aspect("letterbox")
-        self.clock.t += 30
-        self.c.set_aspect("zoom")                          # later: at once
-        self.c.tick()
-        self.assertIn(["vf", "add", playback.aspect.DETECT_FILTER], m.cmds)
+        self.assertEqual(m.props["sub-margin-y"], 66)
 
-    def test_empty_metadata_is_not_kept_as_no_bars(self):
-        m = self.go(saved="zoom")
-        m.props["vf-metadata/bpxcrop"] = {}
-        m.prop("time-pos", 21.0)
-        self.c.tick()
-        self.clock.t += 2.5
-        self.c.tick()
-        self.c.tick()
-        self.clock.t += 3.5
-        self.c.tick()
-        self.c.tick()
-        self.assertIsNone(self.c.bars)
-        self.assertEqual(self.c.cropjob["state"], "wait")
-
-    def test_dark_scene_tries_again_and_filter_error_stops(self):
-        m = self.go(saved="14:9")
-        m.props["vf-metadata/bpxcrop"] = {"lavfi.cropdetect.x1": "639", "lavfi.cropdetect.x2": "0",
-                                          "lavfi.cropdetect.y1": "479", "lavfi.cropdetect.y2": "0"}
-        m.prop("time-pos", 21.0)
-        self.c.tick()
-        self.clock.t += 2.5
-        self.c.tick()
-        self.c.tick()
-        self.clock.t += 3.5
-        self.c.tick()
-        self.c.tick()
-        self.assertEqual(self.c.cropjob["state"], "wait")    # all black: later
-        self.assertEqual(m.props["video-crop"], "")
-        m.replies["vf"] = ("error", None)
-        self.clock.t += playback.aspect.DETECT_RETRY_S
-        self.c.tick()
-        self.c.tick()
-        self.assertIsNone(self.c.cropjob)                    # mpv refused the filter
+    def test_subtitles_follow_calibration_and_controls(self):
+        m = self.go()
+        cal = dict(playback.aspect.CALIBRATION, subtitle=92, square=128)
+        self.c.settings = dict(SETTINGS, calibration=cal)
+        args = playback.video_args("mpv", self.c.settings, "/x", (0, 41))
+        self.assertIn("--monitorpixelaspect=1.25000000", args)
+        self.assertIn("--sub-margin-y=138", args)
+        self.c._sub_margin(True)
+        self.assertGreater(m.props["sub-margin-y"], 138)
+        self.c._sub_margin(False)
+        self.assertEqual(m.props["sub-margin-y"], 138)
 
 
 class TestVideoMargins(UpNextBase):
-    SAFE = {"left": 16, "right": 36, "top": 28, "bottom": 56}
-
-    def go_with(self, on):
-        self.make(provider=EpProvider())
-        self.c.settings = StrictSettings(dict(SETTINGS, safe=self.SAFE, video_margins=on))
+    def test_show_override_follows_episodes_but_not_profiles(self):
+        mem = tracks.Memory(os.path.join(tempfile.mkdtemp(), "prefs.json"))
+        self.make(provider=EpProvider(), memory=mem)
         self.item = self.p.eps["s1"][0]
         m = self.start()
         self.c.tick()
-        return m
+        self.c.set_aspect("partial")
+        self.c.action(playback.NEXT)
+        self.c.tick()
+        self.assertEqual(self.c.aspect, "partial")
+        self.c.profile = "another"
+        self.c._aspect_reset(self.c.s, m)
+        self.assertEqual(self.c.aspect, "full")
 
-    def test_off_fills_the_screen(self):
-        m = self.go_with(False)
-        self.assertEqual(set(self.margins(m).values()), {0})
-
-    def test_on_puts_the_video_inside_the_margins_and_up_next_restores_them(self):
-        m = self.go_with(True)
-        want = {"video-margin-ratio-left": round(16 / 641.0, 4),
-                "video-margin-ratio-right": round(37 / 641.0, 4),
-                "video-margin-ratio-top": round(28 / 480.0, 4),
-                "video-margin-ratio-bottom": round(56 / 480.0, 4)}
-        self.assertEqual(self.margins(m), want)
+    def test_calibration_survives_up_next_and_keeps_4x3_whole(self):
+        self.make(provider=EpProvider())
+        cal = dict(playback.aspect.CALIBRATION, left=16, right=36, top=28, bottom=56)
+        self.c.settings = StrictSettings(dict(SETTINGS, calibration=cal))
+        self.item = self.p.eps["s1"][0]
+        m = self.start()
+        self.c.tick()
+        want = self.margins(m)
+        self.assertEqual(self.c._video_box(), (16, 28, 588, 396))
+        for edge in ("left", "right", "top", "bottom"):
+            size = 641 if edge in ("left", "right") else 480
+            self.assertEqual(int(want["video-margin-ratio-" + edge] * size),
+                             cal[edge] + int(edge == "right"))
+        self.c.set_aspect("fill")
+        m.prop("video-params", {"aspect": 4 / 3})
+        self.c.tick()
+        self.assertEqual(m.props["panscan"], 0)
         m.prop("time-pos", 59.0)
         m.prop("eof-reached", True)
         self.c.tick()
-        self.assertGreater(self.margins(m)["video-margin-ratio-right"], 0.3)   # small box
+        self.assertGreater(self.margins(m)["video-margin-ratio-right"], 0.3)
         self.clock.t += 15
-        self.c.tick()                                     # the next episode
-        self.assertEqual(self.margins(m), want)
-
-    def test_zoom_fills_an_area_wider_than_4x3(self):
-        m = self.go_with(True)
-        self.c.set_aspect("zoom")
-        m.prop("video-params", {"w": 1440, "h": 1080, "aspect": 4 / 3})
         self.c.tick()
-        self.assertEqual(m.props["panscan"], 1.0)          # 588x396 is 1.48:1
-        self.c.set_aspect("letterbox")
-        self.assertEqual(m.props["panscan"], 0.0)
+        self.assertEqual(self.margins(m), want)
 
 
 class TestSleepTimer(UpNextBase):
@@ -1695,30 +1678,7 @@ class TestSleepTimer(UpNextBase):
                              playback.video_args("mpv", SETTINGS, "/x", (0, 41))))
 
 
-class TestQaAspect(TestAspect):
-    def test_letterbox_cancels_a_waiting_detection(self):
-        m = self.go(saved="zoom")
-        self.assertIsNotNone(self.c.cropjob)
-        self.c.set_aspect("letterbox")
-        self.assertIsNone(self.c.cropjob)
-        m.prop("time-pos", 21.0)
-        self.clock.t += 10
-        self.c.tick()
-        self.assertNotIn("vf", m.names())
-
-    def test_no_frame_yet_tries_again(self):
-        m = self.go(saved="zoom")
-        m.replies["get_property"] = ("property unavailable", None)
-        m.prop("time-pos", 21.0)
-        self.c.tick()
-        self.clock.t += 2.5
-        self.c.tick()
-        self.c.tick()
-        self.clock.t += 3.5
-        self.c.tick()
-        self.c.tick()
-        self.assertEqual(self.c.cropjob["state"], "wait")
-
+class TestPlaybackMenuLayout(unittest.TestCase):
     def test_menu_fits_the_safe_area(self):
         from batoplex import overlay
         safe = {"left": 40, "right": 40, "top": 36, "bottom": 56}
@@ -1726,25 +1686,6 @@ class TestQaAspect(TestAspect):
         x, y, w, h = overlay.menu_rect(9, safe)
         self.assertGreaterEqual(y, safe["top"])
         self.assertLess(n, 9)
-
-
-class TestQaSleep(UpNextBase):
-    def test_crop_filter_is_removed_on_a_same_mpv_switch(self):
-        self.make(provider=EpProvider())
-        self.item = self.p.eps["s1"][0]
-        self.c.settings = dict(SETTINGS, aspect="zoom")
-        m = self.start()
-        self.c.tick()
-        m.prop("video-params", {"w": 640, "h": 480, "aspect": 4 / 3})
-        m.prop("time-pos", 21.0)
-        self.c.tick()
-        self.clock.t += 2.5
-        self.c.tick()
-        self.assertIn(["vf", "add", playback.aspect.DETECT_FILTER], m.cmds)
-        self.c.action(playback.NEXT)                   # next episode in the same mpv
-        self.c.tick()
-        self.assertIn(["vf", "remove", "@bpxcrop"], m.cmds)
-        self.assertFalse(m.bpx_crop_on)
 
 
 class TuneProvider(Provider):
