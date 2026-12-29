@@ -1515,7 +1515,7 @@ class App:
             return
         if self.visualizer.unavailable:
             if not saver:
-                self.toast("The visualizer is not available")
+                self.toast("Visualizer isn't available")
             return
         self.push(VisualizerScreen(self, saver=saver))
 
@@ -1537,8 +1537,8 @@ class App:
             ev = v.pop_event()
             if ev is None:
                 break
-            self.toast("The visualizer is not available" if ev == "unavailable"
-                       else "The visualizer stopped")
+            self.toast("Visualizer isn't available" if ev == "unavailable"
+                       else "Visualizer stopped unexpectedly")
 
     # ------------------------------------------------------------ screensaver
     def saver_delay_s(self):

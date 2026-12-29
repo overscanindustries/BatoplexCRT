@@ -11,6 +11,23 @@ os.environ.setdefault("BATOPLEX_HOME", tempfile.mkdtemp())
 from batoplex import visualizer  # noqa: E402
 
 
+class TestAutomaticVisualizer(unittest.TestCase):
+    def test_unavailable_engine_does_not_restart_the_idle_delay(self):
+        from unittest.mock import Mock
+        from batoplex.screens.visualizer import VisualizerScreen
+
+        app = Mock(idle_t=300)
+        app.saver_delay_s.return_value = 300
+        app.visualizer.start.return_value = False
+        app.visualizer.unavailable = True
+        app.visualizer.overlay_path = os.path.join(os.environ["BATOPLEX_HOME"], "missing-overlay")
+        app.top = VisualizerScreen(app, saver=True)
+        app.top.on_enter()
+        app.post.call_args.args[0]()
+        app.pop.assert_called_once()
+        self.assertEqual(app.idle_t, 0)
+
+
 class FakeProc:
     def __init__(self, args, **kw):
         self.args, self.kw = args, kw

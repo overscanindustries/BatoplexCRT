@@ -1,13 +1,18 @@
-# Third-party parts of the visualizer
+# Visualizer
 
-## projectM (libprojectM 4.1.8)
+The projectM library uses the [GNU Lesser General Public License, version 2.1 or later](projectM-LICENSE.txt).
+The player links the library statically. Each native release includes a separate source archive.
 
-- Licence: GNU LGPL 2.1 or later.
-- Source: https://github.com/projectM-visualizer/projectm, tag `v4.1.8`, commit `4967dc003e5206d7df3ff447287f7609c47d2343`.
-- `bpx-milkdrop` links libprojectM statically. Each release has `projectm-4.1.8-src.tar.gz`, the exact source of the build. To link your own projectM, build with `native/build.sh` (this repo is MIT, with full source).
+- [projectM v4.1.8](https://github.com/projectM-visualizer/projectm/tree/4967dc003e5206d7df3ff447287f7609c47d2343)
+- Commit `4967dc003e5206d7df3ff447287f7609c47d2343`
 
-## MilkDrop presets (`presets/`)
+## Rebuild with a modified library
 
-- Source: https://github.com/projectM-visualizer/presets-cream-of-the-crop. `presets/SOURCES.txt` lists each file and its path there.
-- The presets have no formal licence. The projectM team writes that the presets were released freely and are "safe to assume ... public domain", and that they remove a preset when its author asks. We do the same: open an issue and we remove it.
-- Two file names were shortened. `SOURCES.txt` gives the original names.
+1. Check out the matching Batoplex release in a new directory.
+2. Create `native/.cache`.
+3. Extract `projectm-4.1.8-src.tar.gz` into that directory.
+4. Make your changes in `native/.cache/projectm`.
+5. Run `sh native/build.sh` with Docker.
+6. Replace the installed `native/bpx-milkdrop` with the new executable.
+
+The bundled MilkDrop presets are original Batoplex files under the project MIT license.

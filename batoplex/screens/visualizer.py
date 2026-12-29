@@ -41,6 +41,9 @@ class VisualizerScreen(Screen):
         except OSError:
             pass
         if self.app.top is self:
+            if self.saver_mode and self.vis.unavailable:
+                # Let the ordinary saver start on the next idle check.
+                self.app.idle_t -= self.app.saver_delay_s() or 0
             self.app.pop()
 
     def handle(self, a):
