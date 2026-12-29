@@ -27,14 +27,33 @@ python3 -m batoplex --window
 Movies and episodes play. Music needs the tone files that `test/run.sh` makes. Port 32499
 keeps clear of a Plex server on the same machine, and `BATOPLEX_HOME` keeps your own sign-in.
 
+## Build an installer
+
+Use a clean checkout with Docker and Python 3.9 or later.
+
+```sh
+sh tools/build.sh
+```
+
+Find the installer, checksum and projectM source in `dist/`.
+The standard installer excludes the experimental AirPlay client and bridge.
+For a local build without the native visualizer, run `BATOPLEX_NO_NATIVE=1 sh tools/build.sh`.
+
+List every new installer file in `tools/bundle-files.txt`. Keep private configuration outside the checkout.
+The build rejects links and checks the archive against this list.
+GitHub builds from a clean checkout. A tag must match the application version.
+The release job uses the files that passed the tests. It creates a draft for review.
+
 ## Tests
 
 ```sh
 sh test/run.sh
 ```
 
-This builds the install bundle, runs the unit tests, and runs two Docker tests at 641x480
-under Xvfb:
+This builds the install bundle, runs the unit tests, and runs integration tests under Xvfb.
+
+- `test/platform_test.sh` checks 640×480 and 720×576 with a virtual controller.
+- `test/native_test.sh` checks all packaged presets on x86_64.
 
 - `test/e2e.sh` runs the app against a mock Plex server (`test/mock_plex.py`) with real mpv
   playback and progress reporting.

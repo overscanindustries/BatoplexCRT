@@ -8,7 +8,7 @@ You need SSH access to the Batocera PC (user `root`; the password is in
 
 ## Build from source
 
-The public source builds version 0.1.0. The new Ports artwork and four visualizer presets arrive in 0.1.1.
+The public source builds version 0.1.1. The installer includes the Ports artwork and four visualizer presets.
 
 Use a clean checkout with Docker and Python 3.9 or later. Run this command from the repository root.
 

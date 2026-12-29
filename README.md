@@ -17,7 +17,7 @@ Browse Plex with a controller. The 640×480 menus use thick lines and place text
 
 ## Features
 
-This preview covers the upcoming **0.1.1** release. The public source still builds **0.1.0**.
+The public source builds **0.1.1**.
 
 ### Movies and shows
 
