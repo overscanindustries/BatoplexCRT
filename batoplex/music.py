@@ -500,7 +500,7 @@ class MusicController:
         self.errors += 1
         if self.errors > len(RETRY_S):
             self.stop(report=False)
-            self.toast("Can't play this station")
+            self.toast("Station unavailable")
             return
         self.state, self.icy, self.cache_wait = "loading", "", False
         self.retry_at = self.clock() + RETRY_S[self.errors - 1]
@@ -521,16 +521,16 @@ class MusicController:
         self.sid += 1
         self._load(ni)
 
-    def _fail_session(self):
+    def _fail_session(self, msg="Can't play these tracks"):
         self.stop(report=False)
-        self.toast("Can't play this music")
+        self.toast(msg)
 
     def _event(self, ev):
         """An AudioPlayer event while music owns the player."""
         name = ev.get("event")
         if name == "lost":
             if self.active:
-                self._fail_session()
+                self._fail_session("Music playback stopped")
             return
         if self.live and self.retry_at is not None and name == "property-change" and \
                 ev.get("name") == "time-pos" and ev.get("data") is not None:
@@ -571,7 +571,8 @@ class MusicController:
                     L.info("radio: the stream stopped (%s)", reason)
                     self._drop()
                 return
-            if reason == "error" and self.state in ("loading", "playing"):
+            # During track lookup the player still reports events for the old file.
+            if reason == "error" and self.state == "playing":
                 L.info("music: a track failed to play")
                 self._error()
             elif reason == "eof" and self.state in ("playing", "paused"):

@@ -115,7 +115,7 @@ class TestFixedQueue(FixedBase):
         m = self.go(n=3, bad={"m1"})
         self.end(m)
         self.assertIn(["loadfile", "http://A/m2.mkv", "replace"], m.cmds)
-        self.assertEqual(list(self.c.notices), ["Can't play Item 1"])
+        self.assertEqual(list(self.c.notices), ["Skipping Item 1 (can't play)"])
         self.assertEqual(self.c.queue.index, 2)
         self.loaded()
         self.assertEqual(self.c.fixed_fails, 0)               # a load resets the count
@@ -126,7 +126,14 @@ class TestFixedQueue(FixedBase):
         self.assertEqual(self.c.session, playback.IDLE)
         r = self.c.pop_result()
         self.assertEqual([f["item_id"] for f in r["files"]], ["m0"])
+        self.assertEqual(list(self.c.notices), ["Skipping Item 1 (can't play)", "Can't play Item 2"])
         self.assertNotIn(("play_info", "m3"), self.p.calls)
+
+    def test_failed_last_item_is_reported(self):
+        m = self.go(n=2, bad={"m1"})
+        self.end(m)
+        self.assertEqual(self.c.session, playback.IDLE)
+        self.assertEqual(list(self.c.notices), ["Can't play Item 1"])
 
     def test_first_item_fails_to_start_the_next_one_spawns(self):
         self.make(provider=ItemProvider(bad={"m0"}))

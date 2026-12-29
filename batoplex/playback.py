@@ -46,7 +46,7 @@ KB_COMMIT_S = 0.4            # keyboard has no release event: seek after this qu
 BAR_HIDE_S = 5.0
 MINI_S = 2.0
 TOAST_S = TOAST_HOLD / 1000.0   # the UI toast hold
-ERROR_COPY = "Can't play this item."   # the cause goes to the log, not the screen
+ERROR_COPY = "Can't play this video"   # the cause goes to the log, not the screen
 CHAPTERLESS_JUMP_S = 300     # LT/RT when the file has no chapters
 REWIND_AFTER_PAUSE_S = 10    # Rewind on Resume applies after a pause at least this long
 # Transcode
@@ -359,6 +359,7 @@ class PlaybackController:
         self.paused_at = 0.0
         self.user_paused = False             # the pause came from the user (not keep-open)
         self.time_s = 0.0
+        self.confirmed_time_s = None          # no position from mpv for this file yet
         self.duration_s = 0.0
         self.loaded = False
         self.eof = False
@@ -501,11 +502,16 @@ class PlaybackController:
                   "chapter-list", "paused-for-cache", "video-params")
         self._load(s, m)
 
-    def _load(self, s, m):
+    def _load(self, s, m, preserve_confirmed=False):
         """Open the file of session s in mpv m (a new mpv, or the same one for Up Next)."""
         pi = s.pi
         self.card = True
         self.duration_s = pi.duration_ms / 1000.0
+        # Keep the server resume point until mpv confirms a position for this file.
+        if not preserve_confirmed:
+            self.resume_time_s = max(0.0, pi.start_s)
+            self.time_s = self.resume_time_s
+            self.pos_fresh = False
         if pi.headers:
             m.set("http-header-fields", ",".join("%s: %s" % kv for kv in pi.headers.items()))
         # A transcode keeps the source's pixel aspect on a picture it scaled to square
@@ -530,7 +536,7 @@ class PlaybackController:
         if not self.shrunk:                  # a restart under Up Next keeps the small box
             self._set_video_box(m, self._video_box())
         m.cmd("loadfile", pi.url, "replace")
-        L.info("play %s (%s) start=%.0fs %s%s", s.item.title, s.item.id, pi.start_s, pi.mode,
+        L.info("play video start=%.0fs %s%s", pi.start_s, pi.mode,
                " %s (%s)" % (pi.quality, pi.reason) if pi.mode == "transcode" else "")
 
     # ------------------------------------------------------------ per frame
@@ -548,7 +554,7 @@ class PlaybackController:
         m = s.mpv              # an event can replace it (a retry spawns a new mpv)
         if self.session == STARTING and not self.loaded:
             if self.clock() - self.started_at > START_TIMEOUT_S:
-                self._error("The video did not start.")
+                self._error("The video did not start.", copy="Video took too long to start")
                 return
             if m is not None and not m.alive:
                 self._lost(s)
@@ -606,6 +612,7 @@ class PlaybackController:
                     return                   # a transcode seek waits: keep its target
                 self.prev_time = self.time_s if self.pos_fresh else None
                 self.time_s, self.pos_fresh = float(d) + s.base_s, True
+                self.confirmed_time_s = self.time_s
             elif p == "paused-for-cache" and d is not None:
                 self._stall(s, bool(d))
             elif p == "duration" and d and s.pi is not None and s.pi.mode == "transcode":
@@ -981,7 +988,7 @@ class PlaybackController:
         prov, gen = self._item_prov(s, it), s.gen
         sess = str(uuid.uuid4())
         if self._fixed():
-            self.say("Next: %s" % it.title if d > 0 else "Previous: %s" % it.title)
+            self.say("Next: %s…" % it.title if d > 0 else "Previous: %s…" % it.title)
         else:
             self.say("Next episode…" if d > 0 else "Previous episode…")
 
@@ -990,7 +997,7 @@ class PlaybackController:
                        if cur and self.s is s and self.session == PLAYING else None)
 
         def failed(e):
-            self._post(gen, lambda cur: self.say("Can't play %s" % it.title) if cur else None)
+            self._post(gen, lambda cur: self.say("Can't load %s" % it.title) if cur else None)
         self.run(lambda: _play_info(_need(prov), it, True, {"session": sess}), got, failed)
         return True
 
@@ -1131,7 +1138,8 @@ class PlaybackController:
                      else None]
             calls = [c for c in calls if c]
             if calls:
-                self._restart(s, self._tc_opts(s), pre=lambda: [c() for c in calls])
+                self._restart(s, self._tc_opts(s), pre=lambda: [c() for c in calls],
+                              fail_msg="Can't change tracks")
             return
         # Memory or the forced rule changed what Plex had: tell Plex, so other clients agree.
         if why in ("memory", "forced"):
@@ -1203,10 +1211,10 @@ class PlaybackController:
         q = self.queue
         if q is not None and len(q.items) > 1:          # episodes: Previous / Next
             if q.prev is not None:
-                b.append(("prev", "Previous"))
+                b.append(("prev", "Previous" if q.fixed else "Previous Episode"))
             if q.next is not None:
                 b.append(("next", "Next" if q.fixed else "Next Episode"))
-        return b + [("subs", "Audio & Subtitles"), ("stop", "Stop")]
+        return b + [("subs", "Subtitles & Audio"), ("stop", "Stop")]
 
     def _show_bar(self, row=None):
         self.bar = True
@@ -1357,7 +1365,7 @@ class PlaybackController:
             cur = s.sub if kind == "sub" else s.audio
             opts = ([None] if kind == "sub" else []) + lst
             if not opts or (kind == "audio" and len(opts) < 2):
-                self.say("No subtitles" if kind == "sub" else "No other audio")
+                self.say("No subtitles" if kind == "sub" else "Only one audio track")
                 return
             i = next((k for k, t in enumerate(opts) if t is cur or (t and cur and t.id == cur.id)), -1)
             self.choose_track(kind, opts[(i + 1) % len(opts)])
@@ -1368,7 +1376,8 @@ class PlaybackController:
         def told(err, tr):
             if tr:
                 name = " ".join(x for x in (tr.get("lang") or "", tr.get("title") or "") if x)
-                self.say("%s: %s" % ("Subtitles" if kind == "sub" else "Audio", name or "On"))
+                self.say("%s: %s" % ("Subtitles" if kind == "sub" else "Audio",
+                                     name or ("On" if kind == "sub" else "Default")))
             else:
                 self.say("Subtitles: None" if kind == "sub" else "Audio: Off")
         m.cmd("get_property", "current-tracks/" + prop, cb=told)
@@ -1623,7 +1632,8 @@ class PlaybackController:
                 s.audio = t
             self.say("%s: %s" % ("Subtitles" if kind == "sub" else "Audio", tracks.label(t)))
             fn = self._stream_call(s, kind, t)
-            self._restart(s, self._tc_opts(s), pre=fn)
+            self._restart(s, self._tc_opts(s), pre=fn,
+                          fail_msg="Can't change subtitles" if kind == "sub" else "Can't change audio")
             key = self._mem_key(s)
             if self.memory is not None and key:
                 self.memory.set(key, kind, tracks.pref_of(t, kind))
@@ -1682,7 +1692,7 @@ class PlaybackController:
             self.time_s = self._clamp(self.time_s + d * CHAPTERLESS_JUMP_S)
             self.pos_fresh = False             # our value, not mpv's
             self.mini_until = self.clock() + MINI_S
-            self.say("No chapters: %s 5 min" % ("back" if d < 0 else "ahead"))
+            self.say("No chapters • -5 min" if d < 0 else "No chapters • +5 min")
         self._report_now()
 
     # ------------------------------------------------------------ transcode
@@ -1738,7 +1748,7 @@ class PlaybackController:
                 L.info("buffering %.0fs within %.0fs: switch to %s", STALL_LIMIT_S,
                        STALL_WINDOW_S, nxt)
                 self._restart(s, {"mode": "transcode", "quality": nxt, "auto": True},
-                              "Switched to " + nxt)
+                              "Lowered quality to " + nxt)
 
     def _tc_load(self, s, t):
         """The same transcode from a new offset."""
@@ -1801,7 +1811,7 @@ class PlaybackController:
         self._spawn(s)
         return True
 
-    def _restart(self, s, opts, toast=None, pre=None):
+    def _restart(self, s, opts, toast=None, pre=None, fail_msg="Can't change quality"):
         """The same file again at the current position, by new play_info options: the Quality
         row, rule 6, or a track change while it transcodes (the PUT goes first)."""
         prov, old, gen = s.provider, s.pi, s.gen
@@ -1833,8 +1843,8 @@ class PlaybackController:
             def tell(cur):
                 done()
                 if cur and self.s is s and n == s.restart_n:
-                    L.info("quality change failed: %s", e)
-                    self.say(_refusal(e) or "Can't change quality", 4.0)
+                    L.info("playback restart failed: %s", e)
+                    self.say(_refusal(e) or fail_msg, 4.0)
             self._post(gen, tell)
         self.run(work, got, failed)
 
@@ -1856,7 +1866,7 @@ class PlaybackController:
         self.switching = True
         self.reapply = pi.mode == "direct" and bool(pi.tracks)
         paused = self.paused
-        self._load(s, s.mpv)
+        self._load(s, s.mpv, preserve_confirmed=True)
         if paused:
             s.mpv.set("pause", True)         # _load un-pauses; the property change is dropped
         self.card = False
@@ -2073,13 +2083,15 @@ class PlaybackController:
         m = {"show": full.show_title if full.type == "episode" else full.title,
              "line": ep_code(full, sep=" ") if full.type == "episode" else "",
              "title": full.title if full.type == "episode" else "",
-             "count": count, "still": u["still"], "focus": u["focus"], "img": img}
+             "count": count, "starting": bool(u["go"] and not u["still"]),
+             "still": u["still"], "focus": u["focus"], "img": img}
         if u["still"]:
-            cur = s.full or s.item
-            m["show"] = cur.hero_title
-            m["line"] = ep_code(cur, sep=" ") if cur.type == "episode" else ""
+            m["show"] = full.hero_title
+            code = ep_code(full, sep=" ") if full.type == "episode" else ""
+            m["line"] = ("Next: " + code) if code else ""
         x, y, w, h = O.upnext_card_rect(safe, still=u["still"])
-        sig = ("upnext", nxt.id, count, u["still"], u["focus"], img is not None, tuple(safe.values()))
+        sig = ("upnext", nxt.id, count, u["still"], u["focus"], img is not None,
+               tuple(safe.values()), m["starting"])
         ov.show(O.PANEL, x, y, w, h, lambda surf, m=m: O.draw_upnext(surf, m), sig=sig)
         if u["focus"] == "video":
             for i, r in enumerate(O.upnext_frame_rects(safe)):
@@ -2103,7 +2115,7 @@ class PlaybackController:
         s = s or self.s
         if s is None or s.pi is None or _no_state(s) or s.channel is not None:
             return                            # an extra or a channel sends no timeline
-        t_ms = int((self.time_s if t_s is None else t_s) * 1000)
+        t_ms = int((self.confirmed_time_s if t_s is None else t_s) * 1000)
         d_ms = int((d_s if d_s is not None else (self.duration_s or s.pi.duration_ms / 1000.0)) * 1000)
         item, prov, sess = s.full or s.item, s.provider, s.plex_session
 
@@ -2118,7 +2130,7 @@ class PlaybackController:
         self.last_report = -1e9
 
     def _report_tick(self):
-        if not self.loaded or self.time_s <= 0:
+        if not self.loaded or self.confirmed_time_s is None or self.confirmed_time_s <= 0:
             return
         state = "paused" if self.paused else "playing"
         now = self.clock()
@@ -2140,11 +2152,17 @@ class PlaybackController:
                     "watched": False, "error": error, "never_loaded": True,
                     "user_stop": self.user_stop}
         dur = self.duration_s or (s.pi.duration_ms / 1000.0)
+        if self.confirmed_time_s is None:
+            # A loaded file can stop before the first position. No new watch time yet.
+            return {"item_id": s.item.id, "server_id": s.item.server_id,
+                    "position_ms": int(self.resume_time_s * 1000), "watched": False,
+                    "error": error, "_pos": self.resume_time_s, "_dur": dur}
         # mpv also reports eof when the stream drops: trust it only near the end.
-        eof = self.eof and (dur <= 0 or self.time_s / dur >= WATCHED_AT)
-        pos = dur if eof else self.time_s
+        t = self.confirmed_time_s
+        eof = self.eof and (dur <= 0 or t / dur >= WATCHED_AT)
+        pos = dur if eof else t
         mk = self._credits_marker(s)
-        credits = mk is not None and self.time_s >= mk.start_ms / 1000.0 - 1   # Plex: the end
+        credits = mk is not None and t >= mk.start_ms / 1000.0 - 1   # Plex: the end
         done = eof or credits or (dur > 0 and pos / dur >= WATCHED_AT)
         return {"item_id": s.item.id, "server_id": s.item.server_id,
                 "position_ms": 0 if done else int(pos * 1000),
@@ -2237,14 +2255,15 @@ class PlaybackController:
             return False
         if self.sleep is not None and self.sleep.at_end:
             return False                      # Sleep Timer: End of Video ends the list here
-        self.fixed_fails += 1
         bad = q.items[at] if 0 <= at < len(q.items) else s.item
+        self.fixed_fails += 1
         L.info("queue item %s failed (%d in a row): %s", bad.id, self.fixed_fails, err)
         j = at + 1
-        if self.fixed_fails >= 2 or j >= len(q.items):
-            return False
-        msg = "Can't play %s" % bad.title
+        stopping = self.fixed_fails >= 2 or j >= len(q.items)
+        msg = "Can't play %s" % bad.title if stopping else "Skipping %s (can't play)" % bad.title
         self.notices.append(msg)
+        if stopping:
+            return False
         m = s.mpv
         if self.loaded and m is not None and m.alive and self.session in (PLAYING, UP_NEXT):
             # mpv is fine (the next file of an Up Next failed, or this file broke while it
@@ -2409,7 +2428,8 @@ class PlaybackController:
             return
         t = self.live.tune(cid)
         if t is None:
-            self.say("Can't tune channel %s" % cid_number(self.live, cid))
+            num = cid_number(self.live, cid)
+            self.say("Can't tune channel %s" % num if num else "Can't tune this channel")
             self._banner(s.channel.cid, BANNER_CHANGE_S)
             return
         ch["target"] = cid
@@ -2510,6 +2530,15 @@ class PlaybackController:
                 if r[0].mode == "transcode":  # a newer press: tune that one, not this one
                     self.run(lambda: _quiet(lambda: prov.stop_transcode(sess)),
                              lambda _r: None, lambda _e: None)
+                # The user returned to this channel while its replacement loaded.
+                # Process an end or error that happened during the request.
+                if ch["want"] == s.channel.cid and ch.get("owed") in ("next", "skip"):
+                    owed, ch["owed"] = ch["owed"], None
+                    ch["want"] = None
+                    if owed == "next":
+                        self._channel_next(s)
+                    elif not self._channel_skip(s, RuntimeError("channel item ended")):
+                        self._finish(s, error="channel item ended")
                 return
         m = s.mpv
         if m is None or not m.alive:
@@ -2540,8 +2569,9 @@ class PlaybackController:
         L.info("channel tune failed: %s", e)
         if change:                            # The old channel stays
             self.ch["target"] = None
-            self.say("Server not available" if _down(e) else
-                     "Can't tune channel %s" % cid_number(self.live, t.cid))
+            num = cid_number(self.live, t.cid)
+            self.say("Server offline" if _down(e) else
+                     ("Can't tune channel %s" % num if num else "Can't tune this channel"))
             self._banner(s.channel.cid, BANNER_CHANGE_S)
             owed, self.ch["owed"] = self.ch.get("owed"), None
             if owed == "skip" and not self._channel_skip(s, e):

@@ -80,7 +80,7 @@ class TestRules(Base):
     def test_rule3_relay(self):
         plex.CONN_RANK[self.BASE] = 4
         pi = self.play()
-        self.assertEqual((pi.mode, pi.quality), ("transcode", "720 kbps"))
+        self.assertEqual((pi.mode, pi.quality), ("transcode", "720 kbps 320p"))
         q = self.decisions()[-1][1]
         self.assertEqual((q["maxVideoBitrate"], q["videoResolution"]), ("720", "576x320"))
 
@@ -103,7 +103,7 @@ class TestQualities(Base):
     def test_settings_list_and_old_values(self):
         self.assertEqual([t for _k, t in plex.quality_choices()],
                          ["Automatic", "Original", "8 Mbps 480p", "4 Mbps 480p", "2 Mbps 480p",
-                          "1.5 Mbps 480p", "720 kbps"])
+                          "1.5 Mbps 480p", "720 kbps 320p"])
         self.assertEqual((self.st["quality_home"], self.st["quality_remote"]), ("original", "auto"))
         self.st["quality_remote"] = "480p"                 # saved by version 1: 1.5 Mbps
         pi = self.play()
@@ -112,7 +112,7 @@ class TestQualities(Base):
     def test_fixed_targets(self):
         for qid, kbps, res, label in (("8000", "8000", "720x480", "8 Mbps 480p"),
                                       ("2000", "2000", "720x480", "2 Mbps 480p"),
-                                      ("720k", "720", "576x320", "720 kbps")):
+                                      ("720k", "720", "576x320", "720 kbps 320p")):
             self.st["quality_remote"] = qid
             pi = self.play()
             self.assertEqual((pi.quality, pi.reason, self.q()["maxVideoBitrate"],
@@ -133,7 +133,7 @@ class TestQualities(Base):
 
     def test_automatic_picks_the_highest_that_fits(self):
         for kbps, label in ((12000, "8 Mbps 480p"), (6000, "4 Mbps 480p"), (2500, "1.5 Mbps 480p"),
-                            (2900, "2 Mbps 480p"), (500, "720 kbps")):
+                            (2900, "2 Mbps 480p"), (500, "720 kbps 320p")):
             self.kbps = kbps
             self.assertEqual((self.play().quality, self.play().reason), (label, "bandwidth"), kbps)
 
@@ -241,14 +241,14 @@ class TestDecision(Base):
         self.decision = {"generalDecisionCode": 2000, "generalDecisionText": "no"}
         with self.assertRaises(plex.TranscodeRefused) as cm:
             self.play(mode="transcode")
-        self.assertEqual(str(cm.exception), "Den can't convert this video.")
+        self.assertEqual(str(cm.exception), "Den can't convert this video")
 
     def test_refused_for_bandwidth_plays_original(self):
         self.kbps = 1000
         self.decision = {"generalDecisionCode": 1001, "transcodeDecisionCode": 3000}
         pi = self.play()
         self.assertEqual(pi.mode, "direct")
-        self.assertIn("does not allow video conversion", pi.notice)
+        self.assertIn("server won't convert", pi.notice)
 
     def test_server_error_and_auth(self):
         self.decision = {"generalDecisionCode": 4005}

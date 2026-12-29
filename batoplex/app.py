@@ -1068,7 +1068,7 @@ class App:
         current item is item; its items go to their own servers."""
         from .screens.system import PlayingScreen
         if not self.playback.available:
-            self.toast("Playback is not available")
+            self.toast("Video player isn't available")
             return
         if self.music.active:                # A video ends the music session;
             self.music.stop(wait_s=1.5)      # its "stopped" goes out before the video starts
@@ -1077,7 +1077,7 @@ class App:
         self._theme_played = self._theme_want
         prov = self.provider_for(item) if queue is None else self.sources.strict(item.server_id)
         if prov is None:
-            self.toast("Can't play %s" % item.title)
+            self.toast("Server offline • Can't play %s" % item.title)
             return
         self.push(PlayingScreen(self, item))
         self.playback.play(item, prov, resume=resume, queue=queue)
@@ -1117,7 +1117,7 @@ class App:
         from .lineup import Surfer
         from .screens.system import PlayingScreen
         if not self.playback.available:
-            self.toast("Playback is not available")
+            self.toast("Video player isn't available")
             return
         if self.playing:
             return
@@ -1125,7 +1125,7 @@ class App:
         t = sf.tune(cid)
         prov = sf.provider(t) if t is not None else None
         if prov is None:
-            self.toast("This channel is not available" if t is None else "Server not available")
+            self.toast("Channel isn't available" if t is None else "Server offline")
             return
         if self.music.active:
             self.music.stop(wait_s=1.5)
@@ -1214,7 +1214,7 @@ class App:
             self.pop(res)
         if res.get("error") and not res.get("never_loaded"):
             L.info("playback stopped: %s", res["error"])
-            self.toast("Playback stopped unexpectedly")
+            self.toast("Video stopped unexpectedly")
             self.menu_sound("error")
         if self._quit_after_play:
             self.running = False
@@ -1248,11 +1248,11 @@ class App:
         def pick(c):
             self.sleep.set(c)
             self.music.sleep_changed()
-            self.toast("Sleep Timer Off" if c is None else
+            self.toast("Sleep Timer: Off" if c is None else
                        "Sleep Timer: %s" % choice_label(c, "End of Track"))
         rows = [(choice_label(c, "End of Track"), lambda c=c: pick(c))
                 for c in self.sleep.choices(end)]
-        self.open_menu(rows=rows, title="SLEEP TIMER", settings=False)
+        self.open_menu(rows=rows, title="Sleep Timer", settings=False)
         opts = self.sleep.choices(end)
         if self.sleep.mode in opts and hasattr(self.top, "focus"):
             self.top.focus = opts.index(self.sleep.mode)       # the menu opens on the current one

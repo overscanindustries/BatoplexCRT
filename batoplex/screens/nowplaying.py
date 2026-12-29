@@ -64,7 +64,8 @@ class NowPlayingScreen(Screen):
     def geo(self):
         sf = self.safe
         x0, x1, T, y1 = sf["left"], 640 - sf["right"], sf["top"], 480 - sf["bottom"]
-        btn_y = y1 - 8 - BTN_H
+        cap_y = y1 - 24                           # focused-button caption inside safe bottom
+        btn_y = cap_y - 8 - BTN_H
         prog_y = btn_y - 12 - 36                  # draw.seekbar: the bar, the times 12 below
         artist_y = prog_y - 20 - 24               # 12 px over the focused knob (8 px up)
         title_y = artist_y - 4 - 28
@@ -72,9 +73,9 @@ class NowPlayingScreen(Screen):
         size = max(0, min(ART_MAX, art_bottom - (T + 36))) // 4 * 4
         nb = len(self.buttons)
         total = nb * BTN_W + (nb - 1) * BTN_GAP
-        return dict(x0=x0, x1=x1, T=T, y1=y1, btn_y=btn_y, btn_x=320 - total // 2,
-                    prog_y=prog_y, artist_y=artist_y, title_y=title_y, art=size,
-                    art_x=320 - size // 2, art_y=art_bottom - size,
+        return dict(x0=x0, x1=x1, T=T, y1=y1, cap_y=cap_y, btn_y=btn_y,
+                    btn_x=320 - total // 2, prog_y=prog_y, artist_y=artist_y, title_y=title_y,
+                    art=size, art_x=320 - size // 2, art_y=art_bottom - size,
                     bar_x0=320 - total // 2, bar_x1=320 - total // 2 + total)
 
     def qgeo(self):
@@ -100,9 +101,10 @@ class NowPlayingScreen(Screen):
         rows = []
         sleep = getattr(self.app, "sleep", None)
         if sleep is not None:
-            rows.append(("Sleep Timer: %s" % sleep.label("End of Track"), self.app.open_sleep_menu))
+            end_lbl = "" if self.music.live else "End of Track"
+            rows.append(("Sleep Timer: %s" % sleep.label(end_lbl), self.app.open_sleep_menu))
         if self.music.live:
-            return rows + [("Stop", self.music.stop)]
+            return rows + [("Stop Radio", self.music.stop)]
         if t is not None and t.album_id and hasattr(self.app, "open_album_of"):
             rows.append(("Go to Album", lambda: self.app.open_album_of(t)))
         if t is not None and t.artist_id and hasattr(self.app, "open_artist_of"):
@@ -110,7 +112,7 @@ class NowPlayingScreen(Screen):
         if t is not None:
             from .actions import item_rows             # add to Playlist
             rows += item_rows(self, t)
-        rows.append(("Stop", self.music.stop))
+        rows.append(("Stop Music", self.music.stop))
         return rows
 
     def _queue_menu(self):
@@ -292,7 +294,8 @@ class NowPlayingScreen(Screen):
         n = "%d of %d" % (m.index + 1, len(m.items)) if t is not None else ""
         if m.live:
             n = "Radio"
-        self.topbar(s, "Now Playing" + (" • " + n if n else ""))
+        head = "Play Queue" if self.view == "queue" else "Now Playing"
+        self.topbar(s, head + (" • " + n if n else ""))
         if t is None:
             return
         if self.view == "queue":
@@ -322,7 +325,8 @@ class NowPlayingScreen(Screen):
         wait = m.state == "loading" or m.cache_wait
         if m.live:                                   # a live stream has no length
             if wait:
-                draw.text(s, "…", "tag", C["text2"], x0, py + 8, w=x1 - x0, align="center")
+                draw.text(s, "Connecting…", "small", C["text2"], x0, py + 4, w=x1 - x0,
+                          align="center")
             else:                                    # tag text2, accent mark
                 draw.live_tag(s, x0, py + 8, w=x1 - x0)
             self._draw_buttons(s, g, m)
@@ -331,6 +335,17 @@ class NowPlayingScreen(Screen):
         draw.seekbar(s, bx0, py, bx1 - bx0, None if wait else m.pos_s, m.dur_s,
                      focused=self.row == 0)
         self._draw_buttons(s, g, m)
+
+    def _btn_label(self, b, m):
+        if b == "playpause":
+            return "Pause" if m.state in ("playing", "loading") else "Play"
+        if b == "shuffle":
+            return "Shuffle On" if m.shuffle else "Shuffle Off"
+        if b == "repeat":
+            return {"off": "Repeat Off", "all": "Repeat All", "one": "Repeat One"}.get(
+                m.repeat, "Repeat")
+        return {"prev": "Previous", "next": "Next", "queue": "Play Queue",
+                "stations": "Stations", "visualizer": "Visualizer"}.get(b, "")
 
     def _draw_buttons(self, s, g, m):
         for i, b in enumerate(self.buttons):
@@ -344,6 +359,11 @@ class NowPlayingScreen(Screen):
                 name = "queue"
             draw.button(s, self.btn_rect(i, g), icon=lambda sf, x, y, col, name=name: icon(
                 sf, name, x, y, col), focused=self.row == 1 and i == self.btn, on=on)
+        if self.row == 1 and 0 <= self.btn < len(self.buttons):
+            cap = self._btn_label(self.buttons[self.btn], m)
+            if cap:
+                draw.text(s, cap, "small", C["text2"], g["x0"], g["cap_y"],
+                          w=g["x1"] - g["x0"], align="center")
 
     def _draw_queue(self, s, m, t):
         g = self.qgeo()

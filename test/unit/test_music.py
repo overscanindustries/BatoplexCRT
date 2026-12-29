@@ -164,6 +164,15 @@ class TestQueue(Base):
         self.ev("end-file", reason="error")
         self.assertEqual(self.c.state, "idle")
 
+    def test_old_track_error_does_not_skip_during_jump_lookup(self):
+        held = []
+        self.start()
+        self.c.run = lambda fn, done, fail: held.append((fn, done, fail))
+        self.c.jump(2)
+        self.assertEqual((self.c.index, self.c.state), (2, "loading"))
+        self.ev("end-file", reason="error")
+        self.assertEqual((self.c.index, self.c.errors), (2, 0))
+
     def test_add_on_last_track_sets_next(self):
         self.start(3)
         self.c.add(tracks(1))
@@ -284,7 +293,7 @@ class TestRadio(Base):
             opens += 1
             self.assertEqual(self.loads()[-1], ["https://r1.example/s", "replace"])
         self.ev("end-file", reason="error")
-        self.assertEqual((self.c.state, toasts), ("idle", ["Can't play this station"]))
+        self.assertEqual((self.c.state, toasts), ("idle", ["Station unavailable"]))
 
     def test_mirror_recovers_and_station_change_clears_retry(self):
         self.c.play_live(stations(2), 0)

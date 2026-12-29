@@ -281,6 +281,36 @@ class TestStart(Base):
 
 
 class TestEnd(Base):
+    def test_stop_before_first_position_keeps_resume_point(self):
+        self.make()
+        self.item.view_offset_ms = 20000
+        self.c.play(self.item, self.p)
+        self.c.tick()
+        m = self.mpvs[-1]
+        m.fire("file-loaded")
+        self.c.tick()
+        self.c.action(inputs.BACK)
+        self.assertEqual(self.c.pop_result()["position_ms"], 20000)
+
+    def test_rewind_before_first_position_keeps_confirmed_resume(self):
+        self.make()
+        self.c.settings = StrictSettings(dict(SETTINGS, rewind_on_resume_s=10))
+        self.c.play(self.item, self.p)
+        self.c.tick()
+        m = self.mpvs[-1]
+        m.fire("file-loaded")
+        self.c.tick()
+        self.c.action(playback.PLAYPAUSE)
+        self.clock.t += playback.REWIND_AFTER_PAUSE_S
+        self.c.action(playback.PLAYPAUSE)
+        self.assertIn(["seek", -10], m.cmds)
+        self.c.action(inputs.BACK)
+        self.c.action(inputs.BACK)
+        result = self.c.pop_result()
+        self.assertEqual(result["position_ms"], 20000)
+        self.assertFalse(result["watched"])
+        self.assertNotIn("scrobble", self.p.states())
+
     def test_b_stops_and_reports_once(self):
         self.make()
         m = self.start()
@@ -1860,6 +1890,22 @@ class TestChannelQa(Base):
         for _k in range(5):
             self.c.tick()
         self.assertEqual((self.c.ch["skips"], len(self.runner.jobs)), (1, 1))
+
+    def test_canceled_tune_processes_end_of_active_channel(self):
+        m = self.start()
+        self.runner.sync = False
+        self.c.action(inputs.UP)
+        self.clock.t += 0.3
+        self.c.tick()                                    # channel b is loading
+        m.prop("eof-reached", True)
+        self.c.tick()                                    # channel a ends while b is pending
+        self.c.action(inputs.DOWN)                       # return to channel a
+        for _ in range(50):
+            self.clock.t += 0.2
+            self.runner.run_all()
+            self.c.tick()
+        loads = [cmd[1] for cmd in m.cmds if cmd[0] == "loadfile"]
+        self.assertGreater(len(loads), 1, (loads, self.c.ch))
 
     def test_b_while_tuning_closes_the_banner_first(self):
         self.start()

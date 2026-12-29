@@ -371,7 +371,7 @@ MEASURE_TTL = 600          # a good result is kept 10 min
 MEASURE_FAIL_TTL = 60      # a failed probe is kept 1 min: no wait again on each start
 PROBE_BYTES = 4194304
 PROBE_S = 3.0
-QRELAY = {"bitrate": 720, "res": "576x320", "label": "720 kbps", "id": "720k"}
+QRELAY = {"bitrate": 720, "res": "576x320", "label": "720 kbps 320p", "id": "720k"}
 # Video Quality targets (Plex names), best first: stable setting id -> kbps. "480p" is the id
 # of 1.5 Mbps since version 1 (saved settings keep it). On a PAL screen (a 576-line desktop)
 # the 480p targets convert to 720x576 and their labels say 576p.
@@ -761,7 +761,7 @@ class PlexProvider:
         media = (m.get("Media") or [None])[0]
         if media:
             res = media.get("videoResolution", "")
-            res = (res.upper() + "P") if res.isdigit() else res.upper()
+            res = (res + "p") if res.isdigit() else res.upper()
             ar = media.get("aspectRatio")
             ar = "4:3" if ar and float(ar) < 1.5 else ("16:9" if ar and float(ar) < 1.9 else
                                                       ("%.2f:1" % float(ar) if ar else ""))
@@ -1505,9 +1505,9 @@ class PlexProvider:
             L.info("transcode refused: %s %s", e.code, e.text)
             if reason == "bandwidth":
                 # Only the speed asked for it: play the original, and say why.
-                pi.notice = "This server does not allow video conversion. Playing original quality."
+                pi.notice = "Playing Original (server won't convert)"
                 return pi, full
-            err = TranscodeRefused("%s can't convert this video." % (
+            err = TranscodeRefused("%s can't convert this video" % (
                 getattr(self, "server_name", "") or "The server"), e.code, e.text)
             err.screen = True                # this text is written for the screen
             raise err

@@ -105,6 +105,36 @@ class TestSourceAspect(TcBase):
 
 
 class TestSeek(TcBase):
+    def test_unconfirmed_seek_does_not_report_or_mark_watched(self):
+        p = TcProvider(auto_mode="transcode")
+        self.make(provider=p)
+        m = self.start()
+        m.prop("time-pos", 500.0)
+        self.c.tick()
+        self.c.action(inputs.RIGHT)
+        self.c.action(inputs.BACK)
+        result = self.c.pop_result()
+        self.assertEqual(result["position_ms"], 520000)
+        self.assertFalse(result["watched"])
+        self.assertNotIn("scrobble", p.names())
+        stopped = [c for c in p.calls if c[:2] == ("timeline", "stopped")]
+        self.assertEqual(stopped[-1][2], 520000)
+
+    def test_transcode_restart_keeps_last_confirmed_position(self):
+        p = TcProvider(auto_mode="transcode")
+        self.make(provider=p)
+        m = self.start()
+        m.prop("time-pos", 500.0)
+        self.c.tick()
+        self.c.action(inputs.RIGHT)
+        self.clock.t += playback.TC_SEEK_DEBOUNCE_S + 0.1
+        self.c.tick()                                    # requested restart at 550 s
+        self.c.action(inputs.BACK)                       # stop before mpv reports the new time
+        result = self.c.pop_result()
+        self.assertEqual(result["position_ms"], 520000)
+        self.assertFalse(result["watched"])
+        self.assertNotIn("scrobble", p.names())
+
     def test_taps_add_up_to_one_restart(self):
         self.make(provider=TcProvider(auto_mode="transcode"))
         m = self.start()
@@ -154,7 +184,7 @@ class TestQualityAndTracks(TcBase):
         self.c.action(inputs.OK)
         labels = [lbl for _k, lbl in self.c.pmenu["rows"]]
         self.assertEqual(labels, ["Original", "8 Mbps 480p", "4 Mbps 480p", "2 Mbps 480p",
-                                  "1.5 Mbps 480p", "720 kbps"])
+                                  "1.5 Mbps 480p", "720 kbps 320p"])
         self.assertEqual((self.c.pmenu["checked"], self.c.pmenu["focus"]), (0, 0))
         self.c.pmenu["focus"] = labels.index("4 Mbps 480p")
         self.c.action(inputs.OK)
@@ -244,7 +274,7 @@ class TestRules(TcBase):
         self.c.tick()
         self.c.tick()                                     # the new play info lands
         self.assertEqual(self.c.s.pi.mode, "transcode")
-        self.assertEqual(self.c.toast[0], "Switched to 1.5 Mbps 480p")
+        self.assertEqual(self.c.toast[0], "Lowered quality to 1.5 Mbps 480p")
         self.assertTrue(self.c.s.tc_tried)
 
     def stall(self, m, s=9):
@@ -259,8 +289,8 @@ class TestRules(TcBase):
         self.make(provider=p)
         m = self.start()
         self.stall(m)
-        self.assertEqual(self.c.s.pi.quality, "720 kbps")
-        self.assertEqual(self.c.toast[0], "Switched to 720 kbps")
+        self.assertEqual(self.c.s.pi.quality, "720 kbps 320p")
+        self.assertEqual(self.c.toast[0], "Lowered quality to 720 kbps 320p")
         n = len(p.calls)
         m.prop("paused-for-cache", False)
         m.fire("file-loaded")
@@ -278,7 +308,7 @@ class TestRules(TcBase):
         finally:
             plex._MEASURED.pop(p.base, None)
         self.assertEqual(self.c.s.pi.quality, "2 Mbps 480p")
-        self.assertEqual(self.c.toast[0], "Switched to 2 Mbps 480p")
+        self.assertEqual(self.c.toast[0], "Lowered quality to 2 Mbps 480p")
 
     def test_rule6_not_after_a_menu_choice(self):
         p = TcProvider()
@@ -303,7 +333,7 @@ class TestRules(TcBase):
         p.base = "https://remote.example:32400"
         plex._MEASURED[p.base] = (5000.0, 0.0)            # Automatic would pick 2 Mbps
         try:
-            self.assertEqual(playback._step_down("", p, 1000), "720 kbps")
+            self.assertEqual(playback._step_down("", p, 1000), "720 kbps 320p")
             self.assertIsNone(playback._step_down("", p, 700))
             self.assertEqual(playback._step_down("", p, 0), "2 Mbps 480p")
         finally:
@@ -453,6 +483,21 @@ class TestStop(TcBase):
         self.c.shutdown()
         self.assertEqual(p.names().count("stop"), 1)
         self.assertIn("stopped", p.names())
+
+    def test_track_restart_failure_uses_action_toast(self):
+        from batoplex.model import Track
+        p = TcProvider(auto_mode="transcode")
+        self.make(provider=p)
+        self.start()
+        p.play_info = lambda *a, **k: (_ for _ in ()).throw(plex.PlexError("HTTP 500"))
+        sub = Track(kind=3, id=55, index=2, language_code="en", codec="srt")
+        self.c.choose_track("sub", sub)
+        self.c.tick()
+        self.assertEqual(self.c.toast[0], "Can't change subtitles")
+        aud = Track(kind=2, id=22, index=1, language_code="en", codec="aac")
+        self.c.choose_track("audio", aud)
+        self.c.tick()
+        self.assertEqual(self.c.toast[0], "Can't change audio")
 
 
 if __name__ == "__main__":

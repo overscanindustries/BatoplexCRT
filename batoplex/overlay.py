@@ -556,6 +556,8 @@ def draw_upnext(surf, m, rec=None, ox=0, oy=0):
     if m.get("title"):
         rec.text(surf, m["title"], "label", C["text"], pad, y + 60, w=iw, ox=ox, oy=oy)
     if m.get("count") is not None:
-        rec.text(surf, "Starts in %d" % m["count"], "label", C["text"], pad, y + 92, w=iw,
+        rec.text(surf, "Starts in %ds" % m["count"], "label", C["text"], pad, y + 92, w=iw,
                  ox=ox, oy=oy)
+    elif m.get("starting"):
+        rec.text(surf, "Starting…", "label", C["text2"], pad, y + 92, w=iw, ox=ox, oy=oy)
     return rec
