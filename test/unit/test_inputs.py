@@ -157,7 +157,7 @@ class TestText(unittest.TestCase):
                      (pygame.K_q, "q"), (pygame.K_e, "e"), (pygame.K_SPACE, " "),
                      (pygame.K_5, "5"), (pygame.K_KP7, "7")):
             self.assertEqual(self.key(inp, k), ["char:" + c])
-        self.assertEqual(self.key(inp, pygame.K_a, "A", pygame.KMOD_LSHIFT), ["char:a"])
+        self.assertEqual(self.key(inp, pygame.K_a, "A", pygame.KMOD_LSHIFT), ["char:A"])
         self.assertEqual(self.key(inp, pygame.K_1, "!", pygame.KMOD_LSHIFT), ["char:!"])
         self.assertEqual(self.key(inp, pygame.K_QUOTE, "'"), ["char:'"])
         self.assertEqual(self.key(inp, pygame.K_RIGHTBRACKET, "]"), ["char:]"])

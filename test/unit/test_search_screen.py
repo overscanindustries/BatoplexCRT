@@ -114,11 +114,11 @@ class Base(unittest.TestCase):
 
 
 class TestKeys(Base):
-    def test_grid_moves_no_wrap_and_side_column(self):
-        self.press(inputs.LEFT, inputs.UP)
+    def test_grid_moves_horizontal_wrap_and_side_column(self):
+        self.press(inputs.UP)
         self.assertEqual((self.s.kr, self.s.kc), (0, 0))
-        self.press(*[inputs.RIGHT] * 20)
-        self.assertEqual(self.s.kc, 12)
+        self.press(inputs.LEFT)                    # wraps from col 0 to col 12 (Space)
+        self.assertEqual((self.s.kr, self.s.kc), (0, 12))
         self.press(inputs.OK)                      # Space: not typed at the start
         self.assertEqual(self.s.q, "")
         self.press(inputs.LEFT, inputs.OK, inputs.DOWN, inputs.OK)    # "l", then "x"

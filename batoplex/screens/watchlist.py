@@ -15,7 +15,7 @@ from .views import PAGE, GridView
 SORTS = ({"key": "added", "title": "Date Added", "dir": "desc"},
          {"key": "title", "title": "Title", "dir": "asc"},
          {"key": "release", "title": "Release Date", "dir": "desc"})
-FILTERS = (("all", "All"), ("movie", "Movies"), ("show", "TV Shows"))
+FILTERS = (("all", "All"), ("unplayed", "Unplayed"), ("movie", "Movies"), ("show", "TV Shows"))
 L = log.get("watchlist")
 
 
@@ -35,11 +35,29 @@ def watch_sort(items, sort, desc=None):
 
 
 def watch_filter(items, filt):
-    return [i for i in items if filt in (None, "all") or i.type == filt]
+    if filt in (None, "all"):
+        return list(items)
+    if filt == "unplayed":
+        return [i for i in items if not i.watched]
+    return [i for i in items if i.type == filt]
 
 
-def count_text(n):
-    return "%d Title%s" % (n, "" if n == 1 else "s")
+def count_text(n, unavail=0):
+    base = "%d Title%s" % (n, "" if n == 1 else "s")
+    return "%s • %d unavailable" % (base, unavail) if unavail > 0 else base
+
+
+def watch_letters(items):
+    """First-character counts for A-Z rail over in-memory Watchlist items."""
+    counts = {}
+    for it in items:
+        k = title_key(it.title)
+        ch = k[:1].upper() if k else "#"
+        if not ("A" <= ch <= "Z"):
+            ch = "#"
+        counts[ch] = counts.get(ch, 0) + 1
+    order = ["#"] + [chr(c) for c in range(ord("A"), ord("Z") + 1)]
+    return [(ch, counts[ch]) for ch in order if ch in counts]
 
 
 class WatchGrid(GridView):
@@ -63,6 +81,8 @@ class WatchGrid(GridView):
         if getattr(self.scr, "grid", None) is self:
             self.scr._compute()                      # the sort or filter of this query
         super().query(focus)
+        if self.by_title:
+            self.chars = watch_letters(self.scr.items)
         self.scr.view_changed()
 
     def open_filter_menu(self):
@@ -95,7 +115,9 @@ class WatchGrid(GridView):
             g = self.geo()
             clip = s.get_clip()
             s.set_clip((0, g["clip_top"], 641, g["y1"] - g["clip_top"]))
-            draw.text(s, count_text(self.total), "list", C["text2"], g["x1"],
+            wl = self.scr.wl
+            unavail = max(0, len(wl.view_titles()) - len(wl.shown())) if hasattr(wl, "view_titles") else 0
+            draw.text(s, count_text(self.total, unavail), "list", C["text2"], g["x1"],
                       self.top - self.scroll + 4, align="right")
             s.set_clip(clip)
 
@@ -117,7 +139,8 @@ class WatchlistScreen(Screen):
         self._compute(sort, view["filter"])
         self.grid = WatchGrid(self, None, self.safe["top"] + 32, chips=("sort", "filter"),
                               sort=sort, empty="No titles", error="Can't load your Watchlist",
-                              empty_line=self._empty_line)
+                              empty_line=self._empty_line,
+                              letters=lambda _f: watch_letters(self.items))
         self.grid.meta = {"sorts": [dict(x) for x in SORTS], "filters": []}
         self.grid.filters = {"type": view["filter"]}
         self.grid.filter_label = dict(FILTERS)[view["filter"]]
@@ -159,13 +182,38 @@ class WatchlistScreen(Screen):
             pass
 
     def refresh(self):
-        """The list or the lookups changed: the grid again, the focus on the same slot."""
-        self._compute()
+        """The list or the lookups changed: keep focus on the same item identity."""
         g = self.grid
+        cur = g.item()
+        cur_id = (cur.server_id, cur.id) if cur is not None else None
+        self._compute()
         n = len(self.items)
+        new_focus = max(0, min(g.focus, n - 1)) if n else 0
+        if cur_id is not None:
+            hit = next((i for i, it in enumerate(self.items)
+                        if (it.server_id, it.id) == cur_id), None)
+            if hit is not None:
+                new_focus = hit
         self._ready = False
-        g.query(focus=max(0, min(g.focus, n - 1)))
+        g.query(focus=new_focus)
         self._ready = True
+
+    def apply_files(self, files, exact=False, reload=True):
+        """Update watched/progress state on visible items immediately."""
+        if not files:
+            return
+        done = {(f.get("server_id"), f["item_id"]): f for f in files}
+        changed = False
+        for it in self.items:
+            f = done.get((it.server_id, it.id)) or done.get((None, it.id))
+            if f:
+                it.view_offset_ms = f["position_ms"]
+                it.watched = f["watched"] if exact else (f["watched"] or it.watched)
+                changed = True
+        if changed:
+            self.grid.dirty = True
+            if self.grid.filters.get("type") == "unplayed":
+                self.refresh()
 
     # ---------------------------------------------------------------- contracts
     def retry(self):

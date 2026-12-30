@@ -83,7 +83,7 @@ def app_with(items=(), visible=True, local=False):
         popped=0, opened=[], music=None, vqueue=[], lineup=None, stack=[])
     app.open_menu = lambda rows, title=None, settings=True: app.menus.append((title, rows))
     app.toast = lambda m, private=False: app.toasts.append(m)
-    app.open_panel = lambda focus=None: app.panels.append(focus)
+    app.open_panel = lambda focus=None, **kw: app.panels.append(focus)
     app.next_source = lambda d: app.sources_next.append(d)
     app.saved = lambda ok: ok
     app.pop = lambda *a: setattr(app, "popped", app.popped + 1)
@@ -253,7 +253,7 @@ class TestPin(unittest.TestCase):
         self.assertEqual([(r[0], r[2], r[3]) for r in m.rows()[3:5]],
                          [("head", "Other Sources", ""), ("watchpin", "Watchlist", "Pinned")])
         m.handle(inputs.DOWN)                        # from Movies to Watchlist
-        self.assertEqual([t for t, _f in m.menu_items()], ["Unpin", "Move Up"])
+        self.assertEqual([t for t, _f in m.menu_items()], ["Unpin", "Move Up", "Refresh"])
         m.handle(inputs.X)
         self.assertEqual(app.settings.pin_list(), [("A", 6)])
         self.assertEqual(m.rows()[4][3], "")

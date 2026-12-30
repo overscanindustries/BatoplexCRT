@@ -272,6 +272,8 @@ class HomeScreen(Screen):
     # ------------------------------------------------------------ input
     def handle(self, a):
         if self.error and a == inputs.OK:
+            if hasattr(self.app, "toast"):
+                self.app.toast("Connecting…")
             self.app.reconnect(self)
             return
         if a == inputs.BACK:
@@ -554,7 +556,8 @@ class HomeScreen(Screen):
             draw.text(s, title, "display", C["text"], g["x"], g["title_bottom"] - 52)
             return
         if room < 40:                              # the last step: heading, one line
-            draw.text(s, title, "heading", C["text"], g["x"], g["title_bottom"] - 28, w=w)
+            y = max(g["title_min_top"], g["title_bottom"] - 28)
+            draw.text(s, title, "heading", C["text"], g["x"], y, w=w)
             return
         lines = draw.wrap(title, "title", w, 2 if room >= 80 else 1)
         y = g["title_bottom"] - 40 * len(lines)
@@ -563,8 +566,29 @@ class HomeScreen(Screen):
             y += 40
 
     def _draw_label(self, s, g):
-        # The row name only: no label of the next row (it cluttered Home).
-        draw.text(s, self.row.title, "label", C["text"], g["x"], g["label_y"], w=300)
+        x0, x1, y = g["x"], 640 - self.safe["right"], g["label_y"]
+        if self.embedded and not self.backdrop:
+            # Detail page rows zone: show cues for returning to Details and moving between rows.
+            draw.text(s, self.row.title, "label", C["text"], x0, y, w=260)
+            cue_x = x1
+            if self.r + 1 < len(self.rows):
+                nxt = self.rows[self.r + 1].title
+                tw = draw.text(s, nxt, "small", C["dim"], cue_x, y + 2, w=150, align="right")
+                cue_x -= tw + 8 + tokens.CUE
+                draw.triangle(s, C["dim"], cue_x, y + 8, up=False)
+                cue_x -= 16
+            if self.r == 0:
+                tw = draw.text(s, "Details", "small", C["dim"], cue_x, y + 2, align="right")
+                draw.triangle(s, C["dim"], cue_x - tw - 8 - tokens.CUE, y + 8, up=True)
+            else:
+                prev = self.rows[self.r - 1].title
+                tw = draw.text(s, prev, "small", C["dim"], cue_x, y + 2, w=140, align="right")
+                draw.triangle(s, C["dim"], cue_x - tw - 8 - tokens.CUE, y + 8, up=True)
+            return
+        draw.text(s, self.row.title, "label", C["text"], x0, y, w=300)
+        if len(self.rows) > 1 and not self.embedded:
+            draw.text(s, "%d / %d" % (self.r + 1, len(self.rows)), "small", C["dim"],
+                      x1, y + 2, align="right")
 
     def _draw_row(self, s, g):
         row = self.row

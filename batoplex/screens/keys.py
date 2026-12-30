@@ -8,6 +8,7 @@ from .. import draw, inputs, lineup, tokens
 from ..tokens import C
 
 ROWS = ("abcdefghijkl", "mnopqrstuvwx", "yz0123456789")
+SYM_ROWS = ("ABCDEFGHIJKL", "MNOPQRSTUVWX", "YZ-':.&!?/()")
 SIDE = ("Space", "Delete", "Clear")
 
 
@@ -21,10 +22,18 @@ class KeyGrid:
         self.on_clear, self.on_retry = on_clear, on_retry
         self.kr, self.kc = 0, 0
         self.typing = False          # a real keyboard typed: no key shows focus
+        self.sym = False             # LB/RB toggles uppercase + punctuation symbols
+
+    def rows(self):
+        return SYM_ROWS if self.sym else ROWS
 
     def handle(self, a, can_leave):
         """A d-pad or OK action in the grid. Returns True when the focus leaves the grid
         downward (can_leave() is true); the screen then moves it below."""
+        if a in (inputs.LB, inputs.RB):
+            self.sym = not self.sym
+            self.typing = False
+            return False
         if self.typing:
             if a in (inputs.DOWN, inputs.OK):
                 if can_leave():
@@ -35,10 +44,10 @@ class KeyGrid:
             if a in (inputs.LEFT, inputs.RIGHT, inputs.UP):
                 self.typing = False
                 return False
-        if a == inputs.LEFT and self.kc > 0:
-            self.kc -= 1
-        elif a == inputs.RIGHT and self.kc < 12:
-            self.kc += 1
+        if a == inputs.LEFT:
+            self.kc = (self.kc - 1) % 13
+        elif a == inputs.RIGHT:
+            self.kc = (self.kc + 1) % 13
         elif a == inputs.UP and self.kr > 0:
             self.kr -= 1
         elif a == inputs.DOWN:
@@ -57,7 +66,7 @@ class KeyGrid:
                     if self.on_retry:
                         self.on_retry()
             else:
-                self.on_char(ROWS[self.kr][self.kc])
+                self.on_char(self.rows()[self.kr][self.kc])
         return False
 
 
@@ -71,6 +80,7 @@ def key_rect(g, r, c):
 def draw_keys(s, g, grid, show):
     """show: the grid has the focus (and no real keyboard typed). Raised keys,
     list text; the focused key in the focus fill."""
+    rows = grid.rows()
     for r in range(3):
         for c in range(13):
             rect = key_rect(g, r, c)
@@ -79,7 +89,7 @@ def draw_keys(s, g, grid, show):
                 draw.focus_fill(s, rect)
             else:
                 draw.rect(s, C["raised"], rect)
-            label = SIDE[r] if c == 12 else ROWS[r][c]
+            label = SIDE[r] if c == 12 else rows[r][c]
             draw.text(s, label, "list", C["ink"] if foc else C["text"], rect.x,
                       rect.y + (rect.h - 24) // 2, w=rect.w, align="center")
 

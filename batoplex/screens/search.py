@@ -32,9 +32,9 @@ class SearchScreen(Screen):
     def __init__(self, app):
         super().__init__(app)
         self.q = ""
-        self.zone = "keys"           # keys | results | recent
-        self.keys = KeyGrid(self._type, self._delete, lambda: self._set_query(""),
-                            self._retry_after_error)
+        self.zone = "keys"           # keys | results | recent | error
+        self.keys = KeyGrid(self._type, self._delete, lambda: self._set_query(""))
+        self._auto_results = False
         self.g = 0                   # focused result group
         self.win = {}                # group key -> first poster in view
         self.rf = 0                  # focused recent row
@@ -131,6 +131,11 @@ class SearchScreen(Screen):
         except OSError:
             pass
 
+    def _confirm_clear_recent(self):
+        from .system import ConfirmDialog
+        self.app.overlay(ConfirmDialog(self.app, self, "Clear recent searches?", "Clear",
+                                       self._clear_recent))
+
     def _clear_recent(self):
         self.app.settings.clear_recent_searches()
         try:
@@ -173,6 +178,9 @@ class SearchScreen(Screen):
         idx = next((i for i, it in enumerate(row.items) if (it.server_id, it.id) == old_id), None)
         row.focus = idx if idx is not None else 0
         self._clamp_window(row)
+        if self._auto_results and self.zone == "keys":
+            self._auto_results = False
+            self._enter_below()
 
     def apply_files(self, files, exact=False, reload=True):
         for f in files:
@@ -197,7 +205,7 @@ class SearchScreen(Screen):
 
     def menu_items(self):
         if self.zone == "recent":
-            return [("Clear Recent Searches", self._clear_recent)]
+            return [("Clear Recent Searches", self._confirm_clear_recent)]
         if self.zone != "results":
             return []
         it = self.item
@@ -215,11 +223,13 @@ class SearchScreen(Screen):
 
     # ------------------------------------------------------------ input
     def below(self):
-        """The zone under the keys: results, recent searches, or None."""
+        """The zone under the keys: results, recent searches, error retry, or None."""
         if self.rows:
             return "results"
         if not self.q and self.recent():
             return "recent"
+        if self.session.state == "error" and len(self.q.strip()) >= self.session.min_len:
+            return "error"
         return None
 
     def handle(self, a):
@@ -232,10 +242,13 @@ class SearchScreen(Screen):
             self._type(a[len(inputs.CHAR):])
             self.zone, self.typing = "keys", True
             return
-        if a in (inputs.BACKSPACE, inputs.X):
+        if a == inputs.BACKSPACE:
             self._delete()
             return
-        if a == inputs.Y:
+        if self.zone == "keys" and a == inputs.X:
+            self._delete()
+            return
+        if self.zone == "keys" and a == inputs.Y:
             self._type(" ")
             return
         if a == inputs.BACK:
@@ -245,6 +258,12 @@ class SearchScreen(Screen):
             self._keys(a)
         elif self.zone == "results":
             self._results(a)
+        elif self.zone == "error":
+            if a == inputs.UP:
+                self.zone = "keys"
+            elif a == inputs.OK:
+                self.session.retry()
+                self.zone = "keys"
         else:
             self._recent(a)
 
@@ -266,6 +285,8 @@ class SearchScreen(Screen):
             self._clamp_window(row)
         elif z == "recent":
             self.zone, self.rf = "recent", 0
+        elif z == "error":
+            self.zone = "error"
 
     def _results(self, a):
         row = self.group
@@ -305,7 +326,11 @@ class SearchScreen(Screen):
             self.rf += 1
         elif a == inputs.OK:
             self.zone = "keys"
+            self._auto_results = True
             self._set_query(lst[self.rf])
+            if self.rows:
+                self._auto_results = False
+                self._enter_below()
 
     def _clamp_window(self, row):
         w = self.win.get(row.key, 0)
@@ -379,7 +404,9 @@ class SearchScreen(Screen):
     # ------------------------------------------------------------ geometry
     def geo(self):
         sf = self.safe
-        x0, x1, T, y1 = sf["left"], 640 - sf["right"], sf["top"], 480 - sf["bottom"]
+        x0, x1, T = sf["left"], 640 - sf["right"], sf["top"]
+        show_hints = (480 - sf["bottom"] - T) >= 384
+        y1 = 480 - sf["bottom"] - (28 if show_hints else 0)
         # The keys 44 px under the safe top; with under 8 px left above the
         # label line they are 28 high on a 32 pitch.
         kh, kp = 32, 36
@@ -389,7 +416,8 @@ class SearchScreen(Screen):
             kh, kp = 28, 32
         pitch = 40 if x1 - x0 >= 548 else 36
         return dict(x0=x0, x1=x1, T=T, y1=y1, kh=kh, kp=kp, keys_top=top, pitch=pitch,
-                    side_x=x0 + 12 * pitch, label_y=label_y, poster_y=y1 - 176)
+                    side_x=x0 + 12 * pitch, label_y=label_y, poster_y=y1 - 176,
+                    show_hints=show_hints)
 
     def key_rect(self, r, c, g=None):
         return _key_rect(g or self.geo(), r, c)
@@ -410,9 +438,21 @@ class SearchScreen(Screen):
             self._draw_recent(s, g)
         else:
             self._draw_state(s, g)
+        if self.zone == "results":
+            hints = ([("A", "Open"), ("menu", "Options"), ("B", "Back")] if not self.is_pad
+                     else [("A", "Open"), ("LT", "Skip"), ("menu", "Options"), ("B", "Back")])
+        elif self.zone == "recent":
+            hints = [("A", "Search"), ("menu", "Clear"), ("B", "Back")]
+        elif self.zone == "error":
+            hints = [("A", "Retry"), ("B", "Back")]
+        else:
+            hints = ([("A", "Select"), ("X", "Delete"), ("Y", "Space"), ("B", "Back")]
+                     if self.is_pad else [("A", "Select"), ("B", "Back")])
+        if g["show_hints"]:
+            self.hintbar(s, hints)
 
     def _draw_field(self, s, g):
-        draw_field(s, g["x0"], g["x1"], g["T"], self.q, "Search")
+        draw_field(s, g["x0"], g["x1"], g["T"], self.q, "Search", scr=self)
 
     def _draw_keys(self, s, g):
         draw_keys(s, g, self.keys, self.zone == "keys" and not self.typing)
@@ -432,13 +472,18 @@ class SearchScreen(Screen):
     def _draw_label(self, s, g):
         row = self.group
         x0, x1, y = g["x0"], g["x1"], g["label_y"]
-        lw = draw.text(s, row.title, "label", C["text"], x0, y, w=200)
+        heading = "%s (%d)" % (row.title, len(row.items))
+        lw = draw.text(s, heading, "label", C["text"], x0, y, w=220)
         right = x1
         nxt = self.rows[self.g + 1] if self.g + 1 < len(self.rows) else None
         prev = self.rows[self.g - 1] if self.g > 0 else None
         other, up = (nxt, False) if nxt else (prev, True)
         fx = x0 + lw + 16
-        if other is not None:
+        if prev is not None and nxt is not None:
+            draw.triangle(s, C["dim"], right - 12, y + 12, up=False, size=8)
+            draw.triangle(s, C["dim"], right - 12, y + 2, up=True, size=8)
+            right -= 12 + 12
+        elif other is not None:
             ow = draw.width(other.title, "label")
             if right - 20 - ow - 16 - fx >= 160 or self.zone != "results":
                 tw = draw.text(s, other.title, "label", C["dim"], right, y, w=160, align="right")
@@ -504,7 +549,12 @@ class SearchScreen(Screen):
                           C["dim"], x0, y, w=g["x1"] - x0)
             return
         if st == "error":
-            head, line = "Can't reach the server", "Check connection and try again"
+            head, line = "Can't reach the server", self.retry_line
+            draw.state(s, x0, y, g["x1"] - x0, head, line)
+            if self.zone == "error":
+                draw.button(s, (x0, y + 72, draw.button_w("Retry"), tokens.CTRL_H),
+                            "Retry", focused=True)
+            return
         elif self.session.due is not None or st == "idle":
             return                         # typing: the old state would flash
         elif st == "searching":

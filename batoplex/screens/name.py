@@ -68,7 +68,8 @@ class NameScreen(Screen):
     def _type(self, c, grid=False):
         if c == " " and (not self.text or self.text.endswith(" ")):
             return                               # no leading or double spaces
-        self._set(self.text + (grid_char(self.text, c) if grid else c))
+        ch = c if (not grid or self.keys.sym) else grid_char(self.text, c)
+        self._set(self.text + ch)
 
     def _delete(self):
         self._set(self.text[:-1])
@@ -97,11 +98,13 @@ class NameScreen(Screen):
             self.app.quit()
             return
         if self.zone == "keys":
-            if self.keys.handle(a, lambda: bool(self.value)):
-                self.zone, self.btn, self.keys.typing = "buttons", 0, False
+            if self.keys.handle(a, lambda: True):
+                self.zone = "buttons"
+                self.btn = 0 if self.value else 1
+                self.keys.typing = False
             return
         if a in (inputs.LEFT, inputs.RIGHT):
-            self.btn = 0 if a == inputs.LEFT else 1
+            self.btn = (0 if a == inputs.LEFT else 1) if self.value else 1
         elif a == inputs.UP:
             self.zone = "keys"
         elif a == inputs.OK:

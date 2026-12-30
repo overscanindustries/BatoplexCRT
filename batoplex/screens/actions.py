@@ -255,7 +255,7 @@ def add_to_playlist(scr, it):
     gen = app.src_gen
 
     def done(pls):
-        if gen != app.src_gen:
+        if gen != app.src_gen or (getattr(app, "stack", None) and app.top is not scr):
             return
         pls = sorted((p for p in pls if not p.extra.get("smart")), key=lambda p: p.title.lower())
         rows = [("New Playlist", lambda: new_playlist(app, it, kind, pls))]
@@ -263,7 +263,7 @@ def add_to_playlist(scr, it):
         app.open_menu(rows, title="Add to Playlist", settings=False)
 
     def fail(e):
-        if gen != app.src_gen:
+        if gen != app.src_gen or (getattr(app, "stack", None) and app.top is not scr):
             return
         if isinstance(e, AuthError) and sid == getattr(app.sources, "home_id", None):
             app.auth_lost()

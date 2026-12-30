@@ -124,9 +124,10 @@ class EpisodeScreen(Screen):
         done = {(f.get("server_id"), f["item_id"]): f for f in files}
         for season_id, eps in self.eps.items():
             season = done.get((sid, season_id)) or done.get((None, season_id))
-            if exact and reload and season and season["watched"]:
+            if exact and reload and season:
+                w = bool(season["watched"])
                 for e in eps:
-                    e.watched, e.view_offset_ms = True, 0
+                    e.watched, e.view_offset_ms = w, 0
             for e in eps:
                 f = done.get((e.server_id, e.id)) or done.get((None, e.id))
                 if f:
@@ -155,7 +156,11 @@ class EpisodeScreen(Screen):
 
     def theme_ref(self):
         ep = self.episode
-        return (ep.theme if ep else None) or (self.show.theme if self.show else None)
+        ref = (ep.theme if ep else None) or (self.show.theme if self.show else None)
+        if ref:
+            self._last_theme = ref
+            return ref
+        return getattr(self, "_last_theme", None)
 
     @property
     def menu_title(self):
@@ -188,8 +193,13 @@ class EpisodeScreen(Screen):
         return rows
 
     def _mark_season(self, se, watched=True):
-        self.app.mark_watched(se, watched)
-        self.anim = True
+        from .system import ConfirmDialog
+        verb = "Mark Played" if watched else "Mark Unplayed"
+        q = "Mark %s as %s?" % (se.title or "season", "played" if watched else "unplayed")
+        def do():
+            self.app.mark_watched(se, watched)
+            self.anim = True
+        self.app.overlay(ConfirmDialog(self.app, self, q, verb, do))
 
     def follow(self, item_id, server_id=None):
         """Focus the episode that played last (autoplay may have moved to a later one)."""
@@ -357,7 +367,7 @@ class EpisodeScreen(Screen):
         if info:
             draw.text(s, info, "small", C["text2"], cx - 16 - 36, top, align="right")
         if self.error and not self.seasons:
-            draw.state(s, x, g["ly"], right - x, "Can't load this show", "Press A to try again")
+            draw.state(s, x, g["ly"], right - x, "Can't load this show", self.retry_line)
             return
         if self.late(self.loading and not self.seasons, "seasons"):
             draw.state(s, x, g["ly"], right - x, "Loading…")
@@ -382,7 +392,7 @@ class EpisodeScreen(Screen):
                 topi = fi - rows + 1
             self.top[se.id] = topi
         if eps is None and self.error and not self.loading:
-            draw.state(s, x, ly, lw, "Can't load this season", "Press A to try again")
+            draw.state(s, x, ly, lw, "Can't load this season", self.retry_line)
         elif eps is None:
             if self.late(True, "season"):
                 draw.state(s, x, ly, lw, "Loading…")
@@ -393,6 +403,7 @@ class EpisodeScreen(Screen):
             self.late(False, "season")
             topi = self.top.get(se.id, 0)
             fi = self.focus.get(se.id, 0)
+            self._nw = 40 if any((e.index or 0) >= 100 for e in eps) else 32
             for r, i in enumerate(range(topi, min(len(eps), topi + rows))):
                 self._row(s, eps[i], x, ly + r * PITCH, lw, i == fi and not self.in_tabs)
             draw.scrollbar(s, x + lw + 4, ly, rows * PITCH - (PITCH - ROW_H), topi, rows,
@@ -404,15 +415,19 @@ class EpisodeScreen(Screen):
             sw, sh = g["sw"], g["sh"]
             img = self.app.images.get(ep.still, sw, sh, tokens.GAIN["art"])
             draw.art(s, ep, (px, ly, sw, sh), img, lines=3)
-            yy = ly + sh + 12
+            yy = ly + sh + 10
+            th = draw.paragraph(s, ep.title, "label", C["text"], px, yy, pw, 2)
+            yy += th + 4
             bits = [ep_code(ep)] if ep_code(ep) else []
             if ep.view_offset_ms and not ep.watched:
                 bits.append("%s left" % fmt_dur(ep.duration_ms - ep.view_offset_ms))
             elif ep.duration_ms:
                 bits.append(fmt_dur(ep.duration_ms))
-            draw.text(s, " • ".join(bits), "label", C["text2"], px, yy, w=pw)
-            draw.paragraph(s, ep.summary, "small", C["text2"], px, yy + 32, pw,
-                           max(1, (g["hint_y"] - 12 - (yy + 32)) // 24))
+            draw.text(s, " • ".join(bits), "small", C["text2"], px, yy, w=pw)
+            sy = yy + 28
+            rem_lines = max(0, (g["hint_y"] - 12 - sy) // 24)
+            if rem_lines:
+                draw.paragraph(s, ep.summary, "small", C["text2"], px, sy, pw, rem_lines)
         if self.show_hints:
             hints = [("A", "Play"), ("X", "Details"), ("Y", "Played"), ("LB", "Seasons")] \
                 if self.is_pad else [("A", "Play"), ("menu", "Options"), ("B", "Back")]
@@ -424,7 +439,7 @@ class EpisodeScreen(Screen):
         if foc:
             draw.focus_fill(s, (x, y, lw, ROW_H))
         ink = C["ink"]
-        tx = x + tokens.INSET + 32
+        tx = x + tokens.INSET + getattr(self, "_nw", 32)
         state_x = x + lw - tokens.INSET - 8
         dur = fmt_dur(e.duration_ms) if e.duration_ms else ""
         dw = draw.width(dur, "small") + 12 if dur else 0

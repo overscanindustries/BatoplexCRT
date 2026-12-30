@@ -22,7 +22,8 @@ MUSIC = dict(cols=4, pw=112, ph=168, gap=16, pitch=180)
 PAGE = 48
 MAX_PAGES = 8
 SETTLE = 12                             # fields on a rail letter before the grid follows
-OVERLAY_FIELDS = 30                     # the big letter of a jump stays this long
+OVERLAY_FIELDS = 45
+FAIL_COOLDOWN_S = 15.0                     # the big letter of a jump stays this long
 RAIL_W, RAIL_PITCH = 20, 20
 BUTTONS = ("play", "shuffle")            # toolbar items drawn as buttons
 MUSIC_TYPES = ("artist", "album", "track")
@@ -75,7 +76,7 @@ class GridView:
     # ---------------------------------------------------------------- data
     @property
     def by_title(self):
-        return self.sort["key"] == "titleSort" and self.letters_fn is not None
+        return self.sort["key"] in ("titleSort", "title") and self.letters_fn is not None
 
     def sort_param(self):
         return self.sort["key"] + (":desc" if self.sort["dir"] == "desc" else "")
@@ -84,6 +85,7 @@ class GridView:
         """Start again: a sort or filter change, or a retry."""
         self.gen += 1
         self.pages, self.busy, self.total = {}, set(), None
+        self.failed_pages = {}
         self.chars, self.error = None, None
         self.focus = focus
         self.letter_i, self.settle = 0, 0
@@ -102,7 +104,7 @@ class GridView:
             def lost(_e):
                 self.meta_busy = False
             self.scr.run_bg(self.meta_fn, got, lost)
-        if self.by_title:
+        if self.by_title and self.fetch is not None:
             gen, f = self.gen, dict(self.filters)
 
             def done(chars):
@@ -123,6 +125,10 @@ class GridView:
             return
         if self.total is not None and page * PAGE >= self.total:
             return
+        import time as _t
+        failed_at = getattr(self, "failed_pages", {}).get(page)
+        if failed_at is not None and _t.monotonic() - failed_at < FAIL_COOLDOWN_S:
+            return
         self.busy.add(page)
         gen, sort, f = self.gen, self.sort_param(), dict(self.filters)
 
@@ -130,6 +136,7 @@ class GridView:
             if gen != self.gen:
                 return                               # an old sort or filter
             self.busy.discard(page)
+            getattr(self, "failed_pages", {}).pop(page, None)
             items, total = res
             self.pages[page] = items
             self.total = total
@@ -143,6 +150,8 @@ class GridView:
             if gen != self.gen:
                 return
             self.busy.discard(page)
+            self.failed_pages = getattr(self, "failed_pages", {})
+            self.failed_pages[page] = _t.monotonic()
             LOG.info("grid page %d failed: %s", page, e)
             if not self.pages:
                 self.error = str(e)
@@ -373,6 +382,10 @@ class GridView:
             it = self.item()
             if it is not None:
                 self.scr.open_grid_item(it)
+            elif self.focus // PAGE in getattr(self, "failed_pages", {}):
+                p = self.focus // PAGE
+                self.failed_pages.pop(p, None)
+                self._load(p)
         self._ensure()
         return None
 
@@ -468,12 +481,16 @@ class GridView:
 
     def focus_line(self):
         """"Title • Year" of the focused item while the focus is in the grid or the rail (the
-        topbar shows it in place of the library name), else None."""
+        topbar shows it in place of the library name), else None. When scrolled past the chip
+        bar with an active filter, append the active filter label so it stays visible."""
         it = self.item()
         if it is None or self.zone == "chips":
             return None
-        return it.title + (" • %s" % it.year if it.year and it.type not in ("collection", "artist")
+        line = it.title + (" • %s" % it.year if it.year and it.type not in ("collection", "artist")
                            else "")
+        if self.scroll > 0 and self.filters and self.filter_label and self.filter_label != "All":
+            line += " • " + self.filter_label
+        return line
 
     # ---------------------------------------------------------------- draw
     def geo(self):
@@ -482,7 +499,7 @@ class GridView:
         x0, x1 = sf["left"], 640 - sf["right"]
         y1 = 480 - sf["bottom"] - (28 if getattr(self.scr, "show_hints", False) else 0)
         clip_top = sf["top"] + 32                   # under the topbar line
-        room = x1 - x0 - RAIL_W - 12
+        room = x1 - x0 - (RAIL_W + 12 if self.by_title else 0)
         cols = L["cols"]
         pw, ph, pitch = L["pw"], L["ph"], L["pitch"]
         gap = (room - cols * pw) // (cols - 1)
@@ -545,10 +562,16 @@ class GridView:
         top = g["top_a"] - self.scroll
         w = g["x1"] - x0
         if self.error and not self.pages:
-            draw.state(s, x0, top, w, self.error_text, "Press A to try again")
+            draw.state(s, x0, top, w, self.error_text, self.scr.retry_line)
         elif self.total == 0:
             line = self.empty_line() if callable(self.empty_line) else self.empty_line
-            draw.state(s, x0, top, w, self.empty, line)
+            if not line and self.filters:
+                head = "No matching items"
+                line = ("Press Y to change or clear the filter" if self.scr.is_pad
+                        else "Open Filter to change or clear")
+            else:
+                head = self.empty
+            draw.state(s, x0, top, w, head, line)
         elif self.total is None:
             if self.scr.late(True, ("grid", id(self))):
                 draw.state(s, x0, top, w, "Loading…")

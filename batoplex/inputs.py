@@ -227,7 +227,7 @@ class Input:
         if e.key in TEXT_KEYS:
             if u and mod & pygame.KMOD_RALT:
                 return u                       # AltGr: "@" on a German keyboard
-            return u.lower() if (mod & pygame.KMOD_SHIFT and u) else TEXT_KEYS[e.key]
+            return u if u else TEXT_KEYS[e.key]
         if KEYS.get(e.key) in TEXT_KEEP:
             return None
         return u or None

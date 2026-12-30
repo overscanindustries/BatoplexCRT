@@ -303,6 +303,12 @@ class LibraryScreen(_LibraryBase):
     def _handle(self, a):
         self.dirty = True
         if a == inputs.BACK:
+            if self.in_tabs:
+                self.in_tabs = False
+                return
+            if self.tabs[self.tab] == "Categories" and self.cat_side == 1:
+                self.cat_side = 0
+                return
             if self.root:
                 self.app.open_panel()
             else:
@@ -367,18 +373,21 @@ class LibraryScreen(_LibraryBase):
                 self.fi = min(len(fields) - 1, n)
                 self.vi = 0
                 self.cat_settle = VALUES_SETTLE
-            elif a in (inputs.RIGHT, inputs.OK) and vals:
+            elif a == inputs.OK and vals == "error":
+                self.vals.pop(f["key"], None)
+                self._load_values(f)
+            elif a in (inputs.RIGHT, inputs.OK) and isinstance(vals, list) and vals:
                 self.cat_side = 1
             elif a == inputs.LEFT and self.root:
                 self.app.open_panel(via="left")
         else:
             if a == inputs.UP and self.vi == 0:
                 self.in_tabs = True
-            elif a in (inputs.UP, inputs.DOWN):
-                self.vi = max(0, min(len(vals or []) - 1, self.vi + (1 if a == inputs.DOWN else -1)))
+            elif a in (inputs.UP, inputs.DOWN) and isinstance(vals, list):
+                self.vi = max(0, min(len(vals) - 1, self.vi + (1 if a == inputs.DOWN else -1)))
             elif a == inputs.LEFT:
                 self.cat_side = 0
-            elif a == inputs.OK and vals:
+            elif a == inputs.OK and isinstance(vals, list) and vals:
                 k, t = vals[self.vi]
                 self.app.push(GridScreen(self.app, self.lib, "%s • %s" % (self.lib.title, t),
                                          filters={f["filter"]: k}))
@@ -423,7 +432,7 @@ class LibraryScreen(_LibraryBase):
             self.dirty = True
 
         def fail(_e):
-            self.vals.pop(f["key"], None)
+            self.vals[f["key"]] = "error"
             self.dirty = True
         self.run_bg(lambda: self.filter_values(f["key"]), done, fail)
 
@@ -466,7 +475,7 @@ class LibraryScreen(_LibraryBase):
         top = self._content_top()
         w = x1 - x0
         if self.fields is None and self.fields_failed:
-            draw.state(s, x0, top, w, "Can't load categories", "Press A to try again")
+            draw.state(s, x0, top, w, "Can't load categories", self.retry_line)
             return
         if self.fields is None:
             if self.late(True, "fields"):
@@ -490,6 +499,11 @@ class LibraryScreen(_LibraryBase):
         draw.scrollbar(s, x0 + FIELD_W - tokens.SCROLLBAR_W, top, view_h, self.cat_top, rows, n)
         vx = x0 + FIELD_W + 20
         vals = self.vals.get(self.fields[self.fi]["key"])
+        if vals == "error":
+            self.late(False, "values")
+            draw.state(s, vx + tokens.INSET, top + 8, x1 - vx - tokens.INSET,
+                       "Can't load options", self.retry_line)
+            return
         if vals is None:
             if self.late(self.fields[self.fi]["key"] in self.vals or bool(self.cat_settle),
                          "values"):

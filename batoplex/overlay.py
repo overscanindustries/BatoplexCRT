@@ -257,6 +257,9 @@ def icon(surf, name, x, y, col):
         else:
             pygame.draw.lines(surf, col, True, pts, 2)
             surf.fill(col, (x + 5, y + 2, 14, 2))
+    elif name == "episodes":     # three list bars
+        for k in (5, 11, 17):
+            surf.fill(col, (x + 3, y + k, 18, 2))
     elif name == "visualizer":   # four level bars of different heights
         for k, hgt in ((1, 10), (7, 20), (13, 14), (19, 6)):
             surf.fill(col, (x + k, y + 22 - hgt, 4, hgt))

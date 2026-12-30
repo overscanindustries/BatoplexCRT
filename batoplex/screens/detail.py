@@ -110,6 +110,7 @@ class DetailScreen(Screen):
                 b.append(("play", "play", " ".join(x for x in (
                     "Resume" if od.view_offset_ms and not od.watched else "Play",
                     ep_code(od, " ")) if x)))
+            b.append(("episodes", "episodes", "Episodes"))
         elif it.view_offset_ms and not it.watched:
             b.append(("resume", "play", "Resume from " + fmt_clock(it.view_offset_ms)))
             b.append(("restart", "restart", "Play from Start"))
@@ -160,14 +161,27 @@ class DetailScreen(Screen):
         if self.home is not None:
             self.home.theme_changed()
 
+    def focus_identity(self):
+        if self.zone == "rows" and self.home is not None:
+            return self.home.focus_identity()
+        btns = self.buttons()
+        self._sync_focus(btns)
+        return ("btn", btns[self.focus][0]) if btns else super().focus_identity()
+
     @property
     def menu_title(self):
+        if self.zone == "rows" and self.home is not None:
+            return self.home.menu_title
         return self.full.hero_title
 
     @property
     def menu_ok(self):
-        """Menu and Y work in the top zone only."""
-        return self.zone == "top"
+        if self.zone == "top":
+            return True
+        if self.zone == "rows" and self.home is not None:
+            it = self.home.item
+            return it is not None and it.type != "person"
+        return False
 
     def more_items(self, watch=False):
         """More (…): what the row does not show (Plex More menu). watch: the
@@ -179,10 +193,19 @@ class DetailScreen(Screen):
         trailer = self.trailer()
         if trailer is not None:
             rows.append(("Play Trailer", lambda: self.app.play(trailer, resume=False)))
+        if getattr(self, "_summary_cut", False):
+            rows.append(("Full Summary", self._show_summary))
         from .actions import item_rows
         return rows + item_rows(self, it, watch=watch)
 
+    def _show_summary(self):
+        from .system import ConfirmDialog
+        self.app.overlay(ConfirmDialog(
+            self.app, self, self.full.summary, "Close", lambda: None, no_label="Back", focus=0))
+
     def menu_items(self):
+        if self.zone == "rows" and self.home is not None:
+            return self.home.menu_items()
         it = self.full
         rows = []
         if it.view_offset_ms and not it.watched:
@@ -198,6 +221,15 @@ class DetailScreen(Screen):
                      if c.extra.get("subtype") == "trailer"), None)
 
     def _mark(self, watched):
+        if self.full.type == "show":
+            from .system import ConfirmDialog
+            verb = "Mark Played" if watched else "Mark Unplayed"
+            q = "Mark %s as %s?" % (self.full.title, "played" if watched else "unplayed")
+            def do():
+                self.app.mark_watched(self.full, watched)
+                self.anim = True
+            self.app.overlay(ConfirmDialog(self.app, self, q, verb, do))
+            return
         self.app.mark_watched(self.full, watched)
         self.anim = True
 
@@ -213,14 +245,14 @@ class DetailScreen(Screen):
     def handle(self, a):
         self.anim = True
         if self.zone == "rows":
-            if a == inputs.UP and self.home.r == 0:
+            if a == inputs.BACK or (a == inputs.UP and self.home.r == 0):
                 self._set_zone("top")
             elif a == inputs.OK:
                 it = self.home.item
                 if it is not None:
                     self.app.open_item(it)     # a person page, a title's page
-            elif a in (inputs.LEFT, inputs.RIGHT, inputs.UP, inputs.DOWN, inputs.BACK):
-                self.home.handle(a)                    # B leaves the page (stock Plex)
+            elif a in (inputs.LEFT, inputs.RIGHT, inputs.UP, inputs.DOWN):
+                self.home.handle(a)
             return
         btns = self.buttons()
         self._sync_focus(btns)
@@ -234,11 +266,15 @@ class DetailScreen(Screen):
         elif a == inputs.RIGHT and self.focus < len(btns) - 1:
             self.focus += 1
         elif a == inputs.Y:
-            self.app.mark_watched(self.full, not self.full.watched)
+            self._mark(not self.full.watched)
         elif a == inputs.OK:
             key = btns[self.focus][0]
             if key == "play" and self.full.type == "show":
                 self.app.play(self.full.extra["on_deck"], resume=True)
+            elif key == "episodes":
+                from .episodes import EpisodeScreen
+                self.app.push(EpisodeScreen(self.app, self.full.id, self.full.title,
+                                            show=self.full))
             elif key in ("resume", "play"):
                 self.app.play(self.full, resume=True)
             elif key == "restart":
@@ -340,7 +376,13 @@ class DetailScreen(Screen):
     def _draw_top(self, s, raised, track):
         it = self.full
         sf = self.safe
-        self.topbar(s, self.name, show_menu=True)
+        top_lbl = self.name
+        src = getattr(self.app, "sources", None)
+        if src is not None and src.server_count() > 1 and it.server_id and it.server_id != src.home_id:
+            sn = src.server_name(it.server_id)
+            if sn:
+                top_lbl = "%s • %s" % (top_lbl, sn)
+        self.topbar(s, top_lbl, show_menu=True)
         # Rhythm: flexible gap under the top bar, 4 px inside a group,
         # 20 px between groups, the lowest line 8 px above the safe bottom.
         x = sf["left"]
@@ -358,7 +400,8 @@ class DetailScreen(Screen):
         # buttons 20 px above the bottom group; the progress slot (16 px) under the buttons is
         # always kept, so the row does not move with progress
         bw, bh = DETAIL["btn"]
-        by = foot_top - 20 - PROGRESS_SLOT - bh
+        prog_slot = PROGRESS_SLOT if it.progress > 0 else 0
+        by = foot_top - 20 - prog_slot - bh
         # The focused label sits right of the row; when a label cannot fit there (four buttons
         # at wide margins) all labels move above the row, so they never cut off.
         btns = self.buttons()
@@ -393,6 +436,10 @@ class DetailScreen(Screen):
         else:
             y += 12
         n = max(0, min(SUMMARY_LINES, (limit - y) // 26))
+        self._summary_cut = False
+        if it.summary:
+            full_lines = draw.wrap(it.summary, "body", cw, 99)
+            self._summary_cut = len(full_lines) > n
         if n:
             draw.paragraph(s, it.summary, "body", C["text2"], cx, y, cw, n)
         # Icon buttons: Play or Resume is the primary; the focused one's label
@@ -482,10 +529,13 @@ def _mark(s, r, x, y):
     m = BADGE_MARK
     cx, cy = x + m // 2, y + m // 2
     if r.source == "rt" and r.kind == "audience":
-        cup = [(x + 1, y + 2), (x + m - 1, y + 2), (x + m - 5, y + m - 2), (x + 5, y + m - 2)]
         if r.state == "down":
-            pygame.draw.polygon(s, C["dim"], cup, 2)
+            # Tipped-over bucket silhouette so spilled vs. upright differs in shape, not just color.
+            cup_down = [(x + 2, y + 3), (x + 2, y + m - 3), (x + m - 2, y + m - 6),
+                        (x + m - 2, y + 6)]
+            pygame.draw.polygon(s, C["dim"], cup_down, 2)
         else:
+            cup = [(x + 1, y + 2), (x + m - 1, y + 2), (x + m - 5, y + m - 2), (x + 5, y + m - 2)]
             pygame.draw.polygon(s, C["accent"], cup)
     elif r.source == "rt":
         if r.state == "rotten":

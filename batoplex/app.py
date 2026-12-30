@@ -1063,7 +1063,7 @@ class App:
         """files: [{item_id, position_ms, watched}]. Playback results only ever set watched
         (exact=False); mark played/unplayed sets it either way (exact=True)."""
         # Update cached tiles even when the Watchlist screen is closed.
-        if reload and hasattr(self, "watchlist"):
+        if hasattr(self, "watchlist") and (reload or exact):
             self.watchlist.apply_files(files, exact)
         # Every screen in the stack that lists items takes the change (Home, Episodes, Detail).
         for scr in self.stack:
@@ -1355,6 +1355,8 @@ class App:
         mm = getattr(self.top, "music_mark", None)
         cw += mm(None, 0, measure=True) if mm else 0        # clear of the mark
         r = draw.toast_rect(t["msg"], self.settings["safe"], cw)
+        if getattr(self.top, "takes_text", False):   # keep clear of the text input field
+            r = (r[0], r[1] + 40, r[2], r[3])
         key = (t["msg"], r, mode, theme.version)
         if key != t["key"]:
             t["key"], t["layer"], t["rect"] = key, draw.toast_layer(t["msg"], r, mode), r
