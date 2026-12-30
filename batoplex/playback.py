@@ -396,7 +396,6 @@ class PlaybackController:
         self.aspect = aspect.DEFAULT
         self.vparams = None
         self.start_msg = "Starting…"
-        self._stop_arm = 0.0
 
     # ------------------------------------------------------------ inbox
     def _post(self, gen, fn):
@@ -1364,16 +1363,8 @@ class PlaybackController:
                 self.scrub = None                   # cancel active scrub
             elif self.bar:
                 self._hide_bar()
-            elif self.skip is not None:
-                self.skip = None
-            elif now < self.mini_until:
-                self.mini_until = 0.0
-            elif now < getattr(self, "_stop_arm", 0.0):
-                self._stop_arm = 0.0
-                self._stop(s)
             else:
-                self._stop_arm = now + 2.0
-                self.say("Press Back again to stop", 2.0)
+                self._stop(s)
         elif a in (inputs.QUIT, STOP):
             self._stop(s)
         elif a in (inputs.UP, inputs.DOWN):

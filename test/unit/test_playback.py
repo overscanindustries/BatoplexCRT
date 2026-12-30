@@ -209,9 +209,7 @@ class TestStart(Base):
         m.fire("client-message", args=["bp", "right"])
         self.c.tick()
         self.assertIn(["seek", 30], m.cmds)
-        m.fire("client-message", args=["bp", "back"])   # closes mini bar
-        m.fire("client-message", args=["bp", "back"])   # arms stop
-        m.fire("client-message", args=["bp", "back"])   # stops
+        m.fire("client-message", args=["bp", "back"])
         self.c.tick()
         self.assertEqual(self.c.session, playback.IDLE)
 
@@ -262,7 +260,6 @@ class TestStart(Base):
         self.mpvs[-1].fire("file-loaded")
         self.c.tick()
         self.c.action(inputs.BACK)
-        self.c.action(inputs.BACK)
         self.c.pop_result()
         self.c.play(Item("2", "movie", "Other", duration_ms=60000), self.p)
         self.c.tick()
@@ -295,7 +292,6 @@ class TestEnd(Base):
         m.fire("file-loaded")
         self.c.tick()
         self.c.action(inputs.BACK)
-        self.c.action(inputs.BACK)
         self.assertEqual(self.c.pop_result()["position_ms"], 20000)
 
     def test_rewind_before_first_position_keeps_confirmed_resume(self):
@@ -311,7 +307,6 @@ class TestEnd(Base):
         self.c.action(playback.PLAYPAUSE)
         self.assertIn(["seek", -10], m.cmds)
         self.c.action(inputs.BACK)               # closes bar
-        self.c.action(inputs.BACK)               # arms stop
         self.c.action(inputs.BACK)               # stops
         result = self.c.pop_result()
         self.assertEqual(result["position_ms"], 20000)
@@ -323,10 +318,7 @@ class TestEnd(Base):
         m = self.start()
         m.prop("time-pos", 30.0)
         self.c.tick()
-        self.c.action(inputs.BACK)                              # first B arms stop guard
-        self.assertEqual(self.c.session, playback.PLAYING)
-        self.assertEqual(self.c.toast[0], "Press Back again to stop")
-        self.c.action(inputs.BACK)                              # second B within 2s stops
+        self.c.action(inputs.BACK)                              # stock Plex: B stops
         self.assertEqual(self.c.session, playback.IDLE)
         r = self.c.pop_result()
         self.assertEqual(r["position_ms"], 30000)
@@ -360,7 +352,6 @@ class TestEnd(Base):
                 m.prop("eof-reached", True)
                 self.c.tick()
             else:
-                self.c.action(inputs.BACK)
                 self.c.action(inputs.BACK)
             r = self.c.pop_result()
             self.assertEqual(self.p.calls, [], end)
@@ -620,9 +611,7 @@ class TestControls(Base):
         self.c.action(inputs.BACK)                    # closes the bar, keeps playing
         self.assertFalse(self.c.bar)
         self.assertEqual(self.c.session, playback.PLAYING)
-        self.c.action(inputs.BACK)                    # arms double-press stop
-        self.assertEqual(self.c.session, playback.PLAYING)
-        self.c.action(inputs.BACK)                    # second B stops
+        self.c.action(inputs.BACK)
         self.assertEqual(self.c.session, playback.IDLE)
 
     def test_a_opens_bar_on_pause_then_pauses(self):
@@ -883,7 +872,6 @@ class TestUpNext(UpNextBase):
         self.c.tick()
         self.assertEqual(self.c.session, playback.PLAYING)
         self.c.action(inputs.BACK)
-        self.c.action(inputs.BACK)
         r = self.c.pop_result()
         self.assertEqual(r["item_id"], "e2")
         self.assertEqual([(f["item_id"], f["watched"]) for f in r["files"]],
@@ -1100,7 +1088,6 @@ class TestQaRound3(UpNextBase):
         self.assertEqual(self.c.session, playback.PLAYING)     # no Up Next at 10 %
         m.prop("time-pos", 20.0)
         self.c.tick()
-        self.c.action(inputs.BACK)
         self.c.action(inputs.BACK)
         self.assertFalse(self.c.pop_result()["watched"])
 
@@ -2167,15 +2154,14 @@ class TestPrefetchTranscode(TestPrefetch):
 
 
 class TestWorkstream5UX(UpNextBase):
-    def test_back_stop_guard_expires_after_two_seconds(self):
+    def test_back_cancels_active_scrub_then_stops(self):
         self.make()
         self.start()
+        self.c.scrub = {"dir": inputs.RIGHT, "src": "pad", "t0": 0.0,
+                        "next": 1.0, "target": 120.0, "last": 0.0}
         self.c.action(inputs.BACK)
         self.assertEqual(self.c.session, playback.PLAYING)
-        self.assertEqual(self.c.toast[0], "Press Back again to stop")
-        self.clock.t += 2.5
-        self.c.action(inputs.BACK)
-        self.assertEqual(self.c.session, playback.PLAYING)
+        self.assertIsNone(self.c.scrub)
         self.c.action(inputs.BACK)
         self.assertEqual(self.c.session, playback.IDLE)
 
