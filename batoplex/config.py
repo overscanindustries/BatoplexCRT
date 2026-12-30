@@ -152,8 +152,6 @@ DEFAULTS = {
     "night_audio": False,
     # Theme, per profile: stock | midnight | hearth.
     "theme": "stock",
-    "high_contrast": False,
-    "menu_sounds": False,             # Shown only on a theme with sounds
     # Pinned and hidden libraries per Plex Home profile: {"default": {"pins": [...],
     # "hidden": [...]}}; each entry is {"server": machineIdentifier, "section": id}.
     "profiles": {},
@@ -177,7 +175,7 @@ OLD_PIN_KEYS = ("library_order", "hidden_libraries")
 # Playback and Appearance belong to the Plex Home user. Screen settings stay per device.
 PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
                 "passout_protection_h", "rewind_on_resume_s", "theme_music", "theme_volume", "theme",
-                "high_contrast", "menu_sounds", "auto_sign_in")
+                "auto_sign_in")
 
 
 RETIRED_SAVERS = ("polygons", "tunnel")

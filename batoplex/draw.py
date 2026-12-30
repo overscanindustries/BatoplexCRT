@@ -100,7 +100,7 @@ def wrap(s, style, w, max_lines):
     f, _, upper = fonts.style(style)
     s = s.upper() if upper else s
     words, lines, cur = s.split(), [], ""
-    for i, wd in enumerate(words):
+    for wd in words:
         trial = (cur + " " + wd).strip()
         if f.size(trial)[0] <= w:
             cur = trial
@@ -117,14 +117,14 @@ def wrap(s, style, w, max_lines):
         lines[-1] = ellipsize(f, lines[-1] + " " + " ".join(words[consumed:]), w)
         if not lines[-1].endswith("\u2026"):
             lines[-1] = ellipsize(f, lines[-1] + "\u2026", w)
-    return lines[:max_lines]
+    return [ellipsize(f, ln, w) for ln in lines[:max_lines]]
 
 
 def paragraph(surf, s, style, color, x, y, w, max_lines):
     _, line, _ = fonts.style(style)
     lines = wrap(s, style, w, max_lines)
     for i, ln in enumerate(lines):
-        text(surf, ln, style, color, x, y + i * line)
+        text(surf, ln, style, color, x, y + i * line, w=w)
     return len(lines) * line
 
 
@@ -182,10 +182,10 @@ def glyph_draw(surf, glyph, x, y):
         for k in (6, 10, 14):
             surf.fill(C["bg"], (x + 6, y + k, 12, 2))
         return 24
-    if glyph == "updown":    # D-pad up/down
+    if glyph == "updown":    # D-pad up/down with 2 px center gap
         pygame.draw.circle(surf, C["text2"], (x + 12, y + 12), 12)
-        triangle(surf, C["bg"], x + 7, y + 4, up=True, size=10)
-        triangle(surf, C["bg"], x + 7, y + 14, up=False, size=10)
+        triangle(surf, C["bg"], x + 8, y + 4, up=True, size=8)
+        triangle(surf, C["bg"], x + 8, y + 14, up=False, size=8)
         return 24
     if glyph == "dpad":
         surf.fill(C["text2"], (x + 8, y, 8, 24))
@@ -251,11 +251,6 @@ def background(surf):
     surf.fill(C["bg"])
 
 
-def _hc():
-    from . import theme
-    return theme.high_contrast
-
-
 def focus_fill(surf, r):
     x, y, w, h = (int(v) for v in r)
     y, h = even(y), max(2, even(h))
@@ -279,12 +274,8 @@ def scrim(surf, r=None):
 
 
 def panel_fill(surf, r):
-    """A floating panel (dialog, menu, toast): raised, no frame; High Contrast adds a 2 px
-    text2 frame inside the edge."""
+    """A floating panel (dialog, menu, toast): raised, no frame."""
     rect(surf, C["raised"], r)
-    if _hc():
-        x, y, w, h = r
-        frame(surf, C["text2"], (x + 2, y + 2, w - 4, h - 4), 2)
 
 
 def button_w(label=None, icon=False):
@@ -580,16 +571,18 @@ def art(surf, item, r, img, lines=4):
         surf.blit(img, r.topleft)
         return
     surf.fill(C["track"], r)
-    lns = wrap(getattr(item, "title", "") or "", "list", r.w - 16, lines)
+    style = "small" if r.w <= 112 else "list"
+    lns = wrap(getattr(item, "title", "") or "", style, r.w - 16, lines)
     y = even(r.y + (r.h - 24 * len(lns)) // 2)
     for ln in lns:
-        text(surf, ln, "list", C["text2"], r.x + 8, y, w=r.w - 16, align="center")
+        text(surf, ln, style, C["text2"], r.x + 8, y, w=r.w - 16, align="center")
         y += 24
 
 
 def art_marks(surf, item, r):
-    """Unwatched movie or episode with no progress: a 20 px accent corner, top right. In
-    progress: a 28 px bottom scrim and a 4 px bar inset 8. Watched: no mark."""
+    """Unwatched movie or episode with no progress: a 20 px accent corner, top right, backed
+    by a 2 px bg keyline so it stays distinct on bright posters. In progress: a 28 px bottom
+    scrim and a 4 px bar inset 8. Watched: no mark."""
     r = pygame.Rect(r)
     frac = getattr(item, "progress", 0) or 0
     if frac > 0:
@@ -599,6 +592,8 @@ def art_marks(surf, item, r):
         progress(surf, r.x + ins, r.bottom - ins - tokens.PROGRESS_H, r.w - 2 * ins, frac)
     elif item.type in ("movie", "episode") and not item.watched:
         k = 20
+        pygame.draw.polygon(surf, C["bg"], [(r.right - k - 2, r.y), (r.right, r.y),
+                                            (r.right, r.y + k + 2)])
         pygame.draw.polygon(surf, C["accent"], [(r.right - k, r.y), (r.right, r.y),
                                                 (r.right, r.y + k)])
 
@@ -606,11 +601,11 @@ def art_marks(surf, item, r):
 def row_marks(surf, item, state_x, y, title_x, focused=False):
     """On a 40 px row at y: unwatched (no progress) = an 8 x 8 accent square
     in the state column; in progress = a 4 px bar at y+32, 160 px wide, from the title x.
-    Watched shows no mark (the title is dim). Focused: the marks in ink."""
+    Watched shows no mark (the title is dim). Focused: track + ink for strong contrast."""
     frac = getattr(item, "progress", 0) or 0
     if frac > 0:
         if focused:
-            progress(surf, title_x, y + 32, 160, frac, track=C["dim"], fill=C["ink"])
+            progress(surf, title_x, y + 32, 160, frac, track=C["track"], fill=C["ink"])
         else:
             progress(surf, title_x, y + 32, 160, frac)
     elif not item.watched:

@@ -196,8 +196,6 @@ CHOICES = {
                            (30, "30 Seconds")],
     "theme_music": [(False, "Off"), (True, "On")],
     "night_audio": [(False, "Off"), (True, "On")],
-    "high_contrast": [(False, "Off"), (True, "On")],
-    "menu_sounds": [(False, "Off"), (True, "On")],
     "auto_sign_in": [(False, "Off"), (True, "On")],
     "theme_volume": [(25, "Low"), (50, "Medium"), (75, "High")],
     "flicker_filter": [("normal", "Normal"), ("light", "Light"), ("off", "Off")],
@@ -220,7 +218,7 @@ def choices(key):
 HELP = {
     "cat:playback": "Intros, credits and what plays next",
     "cat:video": "Quality, display mode and night audio",
-    "cat:appearance": "Theme, contrast and menu sounds",
+    "cat:appearance": "Theme, button hints and show theme music",
     "cat:saver": "Choose the screen saver and start time",
     "cat:tvsetup": "Fit and tune the picture on this TV",
     "cat:account": "Server, users, startup and sign out",
@@ -229,8 +227,6 @@ HELP = {
     "theme_volume": "How loud the theme music plays",
     "auto_sign_in": "Skip user selection and PIN entry at startup",
     "theme": "Change the colors and look of the menus",
-    "high_contrast": "Higher contrast to make text easier to read",
-    "menu_sounds": "Play sounds as you move through the menus",
     "skip_intro": "Show a Skip Intro button, or skip intros for you",
     "skip_credits": "Show a Skip Credits button, or skip credits for you",
     "auto_play": "Play the next episode when this one ends",
@@ -276,9 +272,7 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
         out.append(ch("rewind_on_resume_s", "Rewind on Resume"))
     elif cat == "appearance":
         from .. import theme
-        out += [("action", "theme", "Theme", theme.cur.name), ch("high_contrast", "High Contrast")]
-        if theme.cur.sounds:
-            out.append(ch("menu_sounds", "Menu Sounds"))
+        out += [("action", "theme", "Theme", theme.cur.name)]
         out.append(ch("theme_music", "Theme Music"))
         if st["theme_music"]:
             out.append(ch("theme_volume", "Theme Music Volume"))
@@ -453,8 +447,6 @@ class SettingsPage(_SettingsList):
                 i = (i + 1) % len(opts)            # A steps through and wraps
             st[key] = opts[i]
             self.app.saved(st.save())
-            if key == "high_contrast":
-                self.app.apply_theme()
         elif kind == "boot":
             on = {inputs.LEFT: False, inputs.RIGHT: True}.get(a, not self.boot_on)
             def apply_boot():

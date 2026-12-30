@@ -30,7 +30,6 @@ echo '{"mpv_extra":["--vo=x11","--hwdec=no","--ao=null"]}' > /userdata/system/ba
 echo '{"server_token":"mock-token-123456","server_url":"http://127.0.0.1:32400","server_name":"Mock"}' \
     > /userdata/system/batoplex/data/auth.json
 ls -la /userdata/roms/ports /userdata/system/batoplex /userdata/system/batoplex/data > $OUT/tree.txt
-echo "hearth sounds: $(ls /userdata/system/batoplex/sounds/hearth/*.wav 2>/dev/null | wc -l)" >> $OUT/result.txt
 [ -f /userdata/system/batoplex/fonts/OFL-NotoSansJP.txt ] && [ -f /userdata/system/batoplex/fonts/NotoSansJP-Rain.ttf ] \
     && echo "rain font and license: yes" >> $OUT/result.txt || echo "rain font and license: no" >> $OUT/result.txt
 

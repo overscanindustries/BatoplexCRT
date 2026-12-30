@@ -427,7 +427,8 @@ class EpisodeScreen(Screen):
         draw.text(s, "%02d" % (e.index or 0), "list", ink if foc else C["dim"],
                   x + tokens.INSET, y + 8)
         tcol = ink if foc else (C["dim"] if e.watched else C["text"])
-        draw.text(s, e.title, "list", tcol, tx, y + 8, w=state_x - 12 - dw - tx)
+        ty = y + 6 if (e.progress or 0) > 0 else y + 8
+        draw.text(s, e.title, "list", tcol, tx, ty, w=state_x - 12 - dw - tx)
         if dur:
             draw.text(s, dur, "small", ink if foc else C["text2"], state_x - 12, y + 8,
                       align="right")

@@ -15,7 +15,7 @@ import subprocess
 import threading
 import time
 
-from . import config, log, sounds
+from . import config, log
 
 L = log.get("mpv")
 
@@ -181,7 +181,6 @@ class Mpv:
     def start(self, args, sock_path, cancel=None, timeout=8.0):
         """Spawn mpv with args (binary first, no --input-ipc-server) and connect.
         Checks the cancel event every 50 ms. Raises Cancelled or RuntimeError."""
-        sounds.close()                  # the menu sounds give the device back
         args, drop = supported(list(args) + ["--input-ipc-server=" + sock_path], self.known)
         if drop:
             L.info("%s lacks options, skipped: %s", self.name, " ".join(drop))

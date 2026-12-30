@@ -4,8 +4,7 @@ from dataclasses import dataclass
 
 # Floors. Contrast is WCAG; "lower of on-bg and on-raised".
 FLOORS = {"text": 7.0, "text2": 7.0, "dim": 4.5, "accent": 3.0, "ink_accent": 4.5,
-          "ink_focus": 7.0, "focus_accent": 1.5, "error": 3.0}
-FLOORS_HC = {"text": 12.0, "text2": 12.0, "dim": 9.0, "accent": 3.0}
+          "ink_focus": 7.0, "track_focus": 4.5, "focus_accent": 1.5, "error": 3.0}
 MAX_SAT = 0.80
 CH_MIN, CH_MAX = 16, 235
 
@@ -18,7 +17,6 @@ class Theme:
     key: str
     name: str
     palette: dict
-    sounds: str = None
 
 
 # Use a less saturated gold to keep the accent within the CRT color limits.
@@ -44,12 +42,11 @@ HEARTH = Theme("hearth", "Hearth", {
     "text": "#EBE3D5", "text2": "#D2BBA6", "dim": "#AB9682",
     "accent": "#DC804E", "focus": "#EBD7AD", "ink": "#201610",
     "ok": "#7CB868", "error": "#E0705C",
-}, sounds="hearth")
+})
 
 THEMES = {t.key: t for t in (STOCK, MIDNIGHT, HEARTH)}
 
 cur = STOCK
-high_contrast = False
 version = 0
 
 
@@ -93,15 +90,9 @@ def mix(a, b, t):
 
 # ------------------------------------------------------------ resolve and check
 
-def resolve(theme=None, hc=False):
-    """Copy the palette and apply High Contrast when selected."""
-    p = dict((theme or STOCK).palette)
-    if hc:
-        p["text2"] = p["text"]
-        p["dim"] = mix(p["dim"], p["text"], 0.60)
-        p["raised"] = p["bg"]
-        p["track"] = mix(p["track"], p["text"], 0.25)
-    return p
+def resolve(theme=None):
+    """Copy the theme palette."""
+    return dict((theme or STOCK).palette)
 
 
 def checks(p):
@@ -111,6 +102,7 @@ def checks(p):
     out = {k: low(k) for k in ("text", "text2", "dim", "accent", "error")}
     out["ink_accent"] = contrast(p["ink"], p["accent"])
     out["ink_focus"] = contrast(p["ink"], p["focus"])
+    out["track_focus"] = contrast(p["track"], p["focus"])
     out["focus_accent"] = contrast(p["focus"], p["accent"])
     out["sat"] = max(saturation(v) for v in p.values())
     out["ch_min"] = min(min(rgb(v)) for v in p.values())
@@ -118,11 +110,10 @@ def checks(p):
     return out
 
 
-def failures(p, hc=False):
+def failures(p):
     """The checks a resolved palette fails: [] when it passes every floor."""
     m = checks(p)
-    floors = dict(FLOORS, **(FLOORS_HC if hc else {}))
-    bad = ["%s %.2f < %.1f" % (k, m[k], f) for k, f in floors.items() if m[k] < f]
+    bad = ["%s %.2f < %.1f" % (k, m[k], f) for k, f in FLOORS.items() if m[k] < f]
     if m["sat"] > MAX_SAT:
         bad.append("saturation %.3f" % m["sat"])
     if m["ch_min"] < CH_MIN or m["ch_max"] > CH_MAX:
@@ -142,23 +133,19 @@ def _setting(settings, key, default):
     return default if v is None else v
 
 
-def colors(theme=None, hc=False):
+def colors(theme=None):
     """tokens.C contents: role -> (r, g, b)."""
-    p = resolve(theme, hc)
+    p = resolve(theme)
     return {k: rgb(v) for k, v in p.items()}
 
 
 def apply(settings=None):
     """Resolve the palette for the settings and change tokens in place. Every module keeps its
     `from .tokens import C`. Returns the new version."""
-    global cur, high_contrast, version
+    global cur, version
     from . import tokens
     cur = THEMES.get(_setting(settings, "theme", "stock"), STOCK)
-    high_contrast = bool(_setting(settings, "high_contrast", False))
     tokens.C.clear()
-    tokens.C.update(colors(cur, high_contrast))
-    tokens.SCRIM = tokens.SCRIM_HC if high_contrast else tokens.SCRIM_BASE
-    tokens.GAIN.clear()
-    tokens.GAIN.update(tokens.GAIN_HC if high_contrast else tokens.GAIN_BASE)
+    tokens.C.update(colors(cur))
     version += 1
     return version

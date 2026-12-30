@@ -574,6 +574,14 @@ def hhmm(m):
     return "%02d:%02d" % (m // 60, m % 60)
 
 
+def fmt_display_hm(m):
+    """Display 12-hour time for a minute-of-day value, e.g. 240 -> '4:00 AM'."""
+    h, mm = (m // 60) % 24, m % 60
+    ap = "AM" if h < 12 else "PM"
+    h12 = h % 12 or 12
+    return "%d:%02d %s" % (h12, mm, ap)
+
+
 def days_name(days):
     """"Every Day", "Weekends", "Mondays", or "Mon, Wed, Fri" for a set from the file."""
     key = tuple(d for d in schedule.DAYS if d in days) if days else None

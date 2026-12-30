@@ -12,19 +12,16 @@ class TestPalettes(unittest.TestCase):
     def test_every_theme_passes_its_floors(self):
         self.assertEqual(list(theme.THEMES), ["stock", "midnight", "hearth"])
         for key, th in theme.THEMES.items():
-            for hc in (False, True):
-                self.assertEqual(theme.failures(theme.resolve(th, hc), hc), [], (key, hc))
+            self.assertEqual(theme.failures(theme.resolve(th)), [], key)
 
     def test_set_test_fallbacks(self):
-        """Open decision 1: the set test picks the accent and the focus fill. One fallback at
-        a time passes; both fallbacks together put focus against accent at 1.40 (floor 1.5)."""
+        """One fallback at a time passes; both together put focus against accent at 1.40."""
         A, AF = theme.STOCK_ACCENT, theme.STOCK_ACCENT_FALLBACK
         F, FF = theme.STOCK_FOCUS, theme.STOCK_FOCUS_FALLBACK
         for acc, foc in ((A, F), (AF, F), (A, FF)):
             p = dict(theme.STOCK.palette, accent=acc, focus=foc)
-            for hc in (False, True):
-                q = theme.resolve(theme.Theme("t", "T", p), hc)
-                self.assertEqual(theme.failures(q, hc), [], (acc, foc, hc))
+            q = theme.resolve(theme.Theme("t", "T", p))
+            self.assertEqual(theme.failures(q), [], (acc, foc))
         q = theme.resolve(theme.Theme("t", "T", dict(theme.STOCK.palette, accent=AF, focus=FF)))
         self.assertEqual([f.split()[0] for f in theme.failures(q)], ["focus_accent"])
 
@@ -37,11 +34,10 @@ class TestPalettes(unittest.TestCase):
         self.assertAlmostEqual(theme.contrast("#777777", "#777777"), 1.0)
         self.assertEqual(theme.mix("#000000", "#FFFFFF", 0.5), "#808080")
 
-    def test_high_contrast_transform(self):
-        p = theme.resolve(theme.STOCK, hc=True)
-        self.assertEqual(p["text2"], p["text"])
-        self.assertEqual(p["raised"], p["bg"])
-        self.assertGreaterEqual(theme.checks(p)["dim"], 9.0)
+    def test_colours_are_the_roles_only(self):
+        self.assertEqual(set(tokens.C), set(theme.ROLES))
+        for k in ("title_l", "title_m", "meta"):
+            self.assertNotIn(k, tokens.TYPE)
 
 
 class TestApply(unittest.TestCase):
@@ -51,16 +47,12 @@ class TestApply(unittest.TestCase):
     def test_apply_changes_tokens_in_place(self):
         c = tokens.C
         v = theme.version
-        theme.apply({"theme": "stock", "high_contrast": True})
+        theme.apply({"theme": "midnight"})
         self.assertIs(tokens.C, c)
         self.assertEqual(theme.version, v + 1)
-        self.assertEqual(c["text2"], c["text"])
-        self.assertEqual(tokens.SCRIM, tokens.SCRIM_HC)
-        self.assertEqual(tokens.GAIN["unfocused"], 0.60)
+        self.assertEqual(c["bg"], theme.rgb(theme.MIDNIGHT.palette["bg"]))
         theme.apply({"theme": "stock"})
         self.assertEqual(c["bg"], theme.rgb(theme.STOCK.palette["bg"]))
-        self.assertEqual(tokens.SCRIM, tokens.SCRIM_BASE)
-        self.assertEqual(tokens.GAIN, tokens.GAIN_BASE)
 
     def test_unknown_theme_and_missing_keys_fall_back_to_stock(self):
         theme.apply({"theme": "gone"})
@@ -95,7 +87,7 @@ class TestProfileApply(unittest.TestCase):
         app.settings = config.Settings(os.path.join(tempfile.mkdtemp(), "settings.json"))
         app.settings["theme"] = "hearth"                       # the owner
         app.settings.profile = "uuid-kid"
-        app.settings["theme"], app.settings["high_contrast"] = "midnight", True
+        app.settings["theme"] = "midnight"
         app.settings.profile = "default"
         app.settings.on_profile = app.apply_theme
         prof = {"uuid": "uuid-kid", "token": "t"} if profile else {}
@@ -150,15 +142,15 @@ class TestProfileApply(unittest.TestCase):
     def test_two_profiles_keep_two_themes(self):
         app = self.app()
         app.settings.profile = "uuid-kid"
-        self.assertEqual((theme.cur.key, theme.high_contrast), ("midnight", True))
+        self.assertEqual(theme.cur.key, "midnight")
         app.settings.profile = "default"
-        self.assertEqual((theme.cur.key, theme.high_contrast), ("hearth", False))
+        self.assertEqual(theme.cur.key, "hearth")
 
     def test_launch_picker_uses_the_owner_theme(self):
         app = self.app(profile=True)
         app.start()
         self.assertEqual(type(app.replaced[-1]).__name__, "ProfileScreen")
-        self.assertEqual((theme.cur.key, theme.high_contrast), ("hearth", False))
+        self.assertEqual(theme.cur.key, "hearth")
         app.settings.profile = app.profile_key()               # the chosen profile enters
         self.assertEqual(theme.cur.key, "midnight")
 
@@ -202,12 +194,6 @@ class Secrets:
 
     def set(self, **kw):
         self.v.update(kw)
-
-    def test_colours_are_the_roles_only(self):
-        """Landing 2: the old names (accent_dim, info) and the type aliases are gone."""
-        self.assertEqual(set(tokens.C), set(theme.ROLES))
-        for k in ("title_l", "title_m", "meta"):
-            self.assertNotIn(k, tokens.TYPE)
 
 
 if __name__ == "__main__":

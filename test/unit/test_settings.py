@@ -20,8 +20,8 @@ from test_bands import Bench, fake_app  # noqa: E402
 # The keys of the old single Settings list (Exit stays on the list).
 OLD_KEYS = {"skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
             "passout_protection_h", "rewind_on_resume_s", "night_audio", "theme_music",
-            "theme_volume", "quality_home", "quality_remote", "theme", "menu_sounds",
-            "high_contrast", "margins", "patterns", "flicker_filter", "aspect", "saver", "boot",
+            "theme_volume", "quality_home", "quality_remote", "theme",
+            "margins", "patterns", "flicker_filter", "aspect", "saver", "boot",
             "server", "servers", "user", "auto_sign_in", "signout"}
 
 
@@ -50,12 +50,6 @@ def all_rows(app):
 
 
 class TestPages(unittest.TestCase):
-    def setUp(self):
-        import dataclasses
-        p = mock.patch.object(theme, "cur", dataclasses.replace(theme.cur, sounds="x"))
-        p.start()
-        self.addCleanup(p.stop)
-
     def test_every_old_key_on_exactly_one_page(self):
         pages = all_rows(full_app())
         keys = [r[1] for rows in pages.values() for r in rows if r[0] != "gap"]
@@ -139,12 +133,8 @@ class TestPages(unittest.TestCase):
 
         self.assertEqual(keys("playback"), ["skip_intro", "skip_credits", "auto_play",
                                             "rewind_on_resume_s"])
-        self.assertEqual(keys("appearance"), ["theme", "high_contrast", "menu_sounds",
-                                              "theme_music"])
+        self.assertEqual(keys("appearance"), ["theme", "theme_music"])
         self.assertEqual(keys("account"), ["signout"])
-        import dataclasses
-        with mock.patch.object(theme, "cur", dataclasses.replace(theme.cur, sounds=None)):
-            self.assertNotIn("menu_sounds", keys("appearance"))
 
     def test_page_choice_and_back(self):
         app = full_app()

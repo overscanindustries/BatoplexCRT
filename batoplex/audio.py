@@ -12,7 +12,7 @@ import os
 import threading
 import time
 
-from . import log, loudness, sounds
+from . import log, loudness
 from .mpv import Mpv
 
 L = log.get("audio")
@@ -81,7 +81,6 @@ class AudioPlayer:
             return
         if self.playing == url:
             return
-        sounds.close()                      # before mpv opens the device
         self.owner = "theme"
         self.want = (url, headers or {}, volume)
         if self.m is None:
@@ -156,7 +155,6 @@ class AudioPlayer:
         across servers."""
         if self.failed:
             return False
-        sounds.close()
         if self.owner == "theme" or self.playing:
             self.want, self.fade_s, self.stop_after_fade = None, 0.0, False
             if self.m is not None:

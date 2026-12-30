@@ -139,7 +139,6 @@ batoplex/screens/visualizer.py
 batoplex/screens/watchlist.py
 batoplex/search.py
 batoplex/sleep.py
-batoplex/sounds.py
 batoplex/sources.py
 batoplex/stationdir.py
 batoplex/theme.py
@@ -178,8 +177,4 @@ native/presets/Pieturp-staring-into-the-sun1.milk
 native/presets/Rovastar - Trippy S..milk
 native/presets/yin - 327 - Pastel fantasies (freeform funk).milk
 native/projectM-LICENSE.txt
-sounds/hearth/back.wav
-sounds/hearth/error.wav
-sounds/hearth/move.wav
-sounds/hearth/select.wav
 tools/probe.sh -> probe.sh

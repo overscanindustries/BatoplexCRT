@@ -23,8 +23,6 @@ FRAME_FATAL_S = 10.0            # ... and only when the run has lasted this long
 FAIL_LOG_GAP = 5.0              # s between short log lines in a run of frame faults
 SAVE_FAIL_GAP = 5.0             # s between two save-failed toasts
 MEDIA_KEYS = ("playpause", "play", "pause", "next", "prev", "stop")
-MENU_SOUNDS = {"up": "move", "down": "move", "left": "move", "right": "move", "ok": "select",
-               "back": "back"}
 
 L = log.get("app")
 
@@ -367,12 +365,11 @@ class App:
 
     # ------------------------------------------------------------ theme
     def apply_theme(self, owner=False):
-        """Apply the theme and High Contrast of the profile (owner: the account
-        owner's, for the pickers), then let screens drop art kept at the old gain
-        and draw again."""
+        """Apply the theme of the profile (owner: the account owner's, for the pickers),
+        then let screens drop art kept at the old gain and draw again."""
         from . import theme as ui_theme
         st = self.settings
-        src = {k: st.owner(k) for k in ("theme", "high_contrast")} if owner else st
+        src = {"theme": st.owner("theme")} if owner else st
         ui_theme.apply(src)
         for scr in getattr(self, "stack", ()):
             hook = getattr(scr, "theme_changed", None)
@@ -1230,7 +1227,6 @@ class App:
         if res.get("error") and not res.get("never_loaded"):
             L.info("playback stopped: %s", res["error"])
             self.toast("Video stopped unexpectedly")
-            self.menu_sound("error")
         if self._quit_after_play:
             self.running = False
 
@@ -1272,17 +1268,6 @@ class App:
         if self.sleep.mode in opts and hasattr(self.top, "focus"):
             self.top.focus = opts.index(self.sleep.mode)       # the menu opens on the current one
             self.top.top = max(0, self.top.focus - self.top.visible_rows() + 1)
-
-    def menu_sound(self, event):
-        """A Hearth menu sound when the profile has Menu Sounds on and no
-        video, music or theme music runs."""
-        from . import sounds, theme
-        busy = (self.playing or self.music.active or self.audio.playing is not None
-                or self.audio.starting or self.visualizer.state == "running")
-        if sounds.wanted(self.settings, theme.cur.sounds, busy):
-            sounds.play(theme.cur.sounds, event)
-        elif sounds.is_open() and not sounds.wanted(self.settings, theme.cur.sounds, False):
-            sounds.close()                   # Menu Sounds off or a theme with none: free the device
 
     def saved(self, ok):
         """The result of a save the user asked for: a failed one shows a toast, at most once
@@ -1777,8 +1762,6 @@ class App:
                 self._glob = True
                 return False
             a = "ok"
-        if a in MENU_SOUNDS:
-            self.menu_sound(MENU_SOUNDS[a])
         if a == "menu":                         # Options, else the screen
             top = self.top
             if top.open_options():

@@ -21,7 +21,6 @@ SUB_FONT_SIZE, SUB_SAMPLE_SIZE = 50, 24
 C = {}
 
 GAIN_BASE = {"art": 0.92, "unfocused": 0.72, "backdrop": 0.80, "backdrop_detail": 0.50}
-GAIN_HC = dict(GAIN_BASE, unfocused=0.60, backdrop=0.50)
 GAIN = dict(GAIN_BASE)
 
 # (font file key, size, line box, uppercase).
@@ -86,8 +85,7 @@ ROW_TWO_H, ROW_TWO_PITCH = 56, 60
 HEAD_H = 36
 GROUP_GAP = 16          # the space between two groups with no heading
 SCROLLBAR_W, CUE = 4, 12
-SCRIM_BASE, SCRIM_HC = 176, 224
-SCRIM = SCRIM_BASE             # theme.apply() sets it (High Contrast: 224)
+SCRIM = 176
 OVERLAY_ALPHA = 230
 DIALOG_W, MENU_W = 360, 320
 PANEL_EDGE, PANEL_ROW_W = 256, 240

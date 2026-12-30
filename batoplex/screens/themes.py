@@ -86,7 +86,7 @@ class ThemeScreen(Screen):
         y = y0 + h + tokens.PROGRESS_H + gap
         draw.text(s, "The Last Orbit", "title", C["text"], x0, y, w=w)
         y += title_h
-        draw.text(s, "1986   •   Sci-Fi   •   1h 45m", "small", C["text2"], x0, y, w=w)
+        draw.text(s, "1986 • Sci-Fi • 1h 45m", "small", C["text2"], x0, y, w=w)
         y += meta_h + gap
         x = x0
         for name in ("play", "restart", "more"):

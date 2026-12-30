@@ -445,9 +445,11 @@ class Saver:
         text(s, title[1], 26, YELLOW, 132 + ox, 58 + oy)
 
     def _clock(self, s, ox, oy):
-        now = time.localtime()
-        clock = time.strftime("%I:%M:%S %p", now).lstrip("0")
-        date = time.strftime("%a %b ", now).upper() + str(now.tm_mday)
+        from datetime import datetime
+        from .. import lineup
+        now = datetime.now(lineup.box_zone())
+        clock = now.strftime("%I:%M:%S %p").lstrip("0")
+        date = now.strftime("%a %b ").upper() + str(now.day)
         text(s, clock, 24, WHITE, 618 + ox, 34 + oy, align="right")
         text(s, date, 24, WHITE, 618 + ox, 60 + oy, align="right")
 
@@ -610,14 +612,16 @@ class Saver:
         s.set_clip(clip)
 
     def _crawl_text(self):
+        from datetime import datetime
+        from .. import lineup
         parts = []
         if self.place and self.place.get("name"):
             parts.append("Conditions at %s" % self.place["name"])
         if getattr(self, "fetched", 0):
-            parts.append("Updated %s" % time.strftime("%I:%M %p",
-                                                      time.localtime(self.fetched)).lstrip("0"))
+            dt = datetime.fromtimestamp(self.fetched, lineup.box_zone())
+            parts.append("Updated %s" % lineup.fmt_hm_12(dt))
         parts.append("Weather data by Open-Meteo.com")
-        return "   •   ".join(parts)
+        return " • ".join(parts)
 
 
 def _wrap(t, n):

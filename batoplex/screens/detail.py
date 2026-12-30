@@ -292,9 +292,8 @@ class DetailScreen(Screen):
 
     def tint(self, back):
         """The mean colour of the backdrop, S capped at 45 %, V 14 %; with it
-        raised = tint + 16 and track = tint + 48. None: no art, or High Contrast."""
-        from .. import theme
-        if back is None or theme.high_contrast:
+        raised = tint + 16 and track = tint + 48. None when no art."""
+        if back is None:
             return None
         key = id(back)
         if getattr(self, "_tint_key", None) != key:

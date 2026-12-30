@@ -103,17 +103,24 @@ def box_zone(files=ZONE_FILES):
 _clock_zone = []
 
 
+def fmt_hm_12(dt):
+    """Format a datetime or struct_time in 12-hour clock without leading zero, e.g. '7:45 PM'."""
+    if hasattr(dt, "strftime"):
+        return dt.strftime("%I:%M %p").lstrip("0")
+    return time.strftime("%I:%M %p", dt).lstrip("0")
+
+
 def clock_hm():
-    """The on-screen clock, "HH:MM" in the box zone (as the guide and the schedules). The
-    zone is read once; with no zone name on the box, the system local time."""
+    """The on-screen clock, 12-hour 'H:MM AM/PM' in the box zone (as the guide and schedules).
+    The zone is read once; with no zone name on the box, the system local time."""
     if not _clock_zone:
         name = read_zone()
         _clock_zone.append(schedule.zone(name) if name else None)
     tz = _clock_zone[0]
     if tz is None:
-        return time.strftime("%H:%M")
+        return fmt_hm_12(time.localtime())
     from datetime import datetime
-    return datetime.now(tz).strftime("%H:%M")
+    return fmt_hm_12(datetime.now(tz))
 
 
 # ---------------------------------------------------------------- freeze timing
@@ -1146,7 +1153,7 @@ def prog_meta(e, sep=" • "):
 
 def hhmm(t, tz):
     from datetime import datetime
-    return datetime.fromtimestamp(t, tz).strftime("%H:%M")
+    return fmt_hm_12(datetime.fromtimestamp(t, tz))
 
 
 def mins_left(s):
