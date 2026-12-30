@@ -421,14 +421,8 @@ class SettingsScreen(_SettingsList):
         self.boot_ok = boot.available()           # Batocera with the Ports launcher only
 
     def rows(self):
-        multi = self.app.home_users_n() > 1
-        prof = (self.app.secrets.get("profile") or {}).get("title") or "Owner"
-        scope = {"playback": "For %s" % prof, "appearance": "For %s" % prof,
-                 "video": "For this TV", "saver": "For this TV", "tvsetup": "For this TV",
-                 "account": "Account & TV"}
-        out = [("cat", "cat:" + c, title,
-                draw.with_chevron(scope[c] if multi else "")) for c, title in CATEGORIES]
-        return out + [("action", "exit", "Exit Batoplex", "")]
+        return [("cat", "cat:" + c, title, draw.CHEVRON) for c, title in CATEGORIES] + [
+            ("action", "exit", "Exit Batoplex", "")]
 
     def close(self):
         self.app.saved(self.app.settings.save())

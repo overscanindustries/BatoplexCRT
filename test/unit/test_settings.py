@@ -83,7 +83,7 @@ class TestPages(unittest.TestCase):
         self.assertEqual([r[2] for r in scr.rows()],
                          ["Playback", "Video & Audio", "Appearance", "Screen Saver",
                           "TV Setup", "Account & System", "Exit Batoplex"])
-        self.assertTrue(all(r[3].endswith(draw.CHEVRON) for r in scr.rows()[:-1]))
+        self.assertTrue(all(r[3] == draw.CHEVRON for r in scr.rows()[:-1]))
         self.assertEqual(scr.rows()[-1][3], "")
         pos, _top, total = draw.list_layout(scr.rows(), 0, 316, 0)
         self.assertEqual(len(pos), 7)
