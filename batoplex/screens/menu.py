@@ -78,8 +78,9 @@ class MenuScreen(Overlay):
             self.app.pop()
         elif a == inputs.OK:
             fn = self.rows[self.focus][1]
-            self.app.pop()
-            fn()
+            if fn is not None:
+                self.app.pop()
+                fn()
         elif a == inputs.QUIT:
             self.app.quit()
 
@@ -96,5 +97,6 @@ class MenuScreen(Overlay):
         self.draw_under(s)
         marks = {i: (lambda sf, x, y, col: icon(sf, "check", x, y, col))
                  for i in self.current}
+        disabled = {i for i, r in enumerate(self.rows) if r[1] is None}
         draw.menu_panel(s, self.rect(), self.title, [r[0] for r in self.rows], self.focus,
-                        top=self.top, fit=self.visible_rows(), marks=marks)
+                        top=self.top, fit=self.visible_rows(), marks=marks, disabled=disabled)

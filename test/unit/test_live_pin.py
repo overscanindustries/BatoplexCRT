@@ -264,11 +264,11 @@ class TestMoreLive(unittest.TestCase):
             ("livepin", "Channels", ""), ("gap", "", ""),
             ("head", "Channels & Radio", ""), ("live", "Manage Channels", "")])
         m.handle(inputs.DOWN)                       # from Movies to Channels
-        self.assertEqual([t for t, _f in m.menu_items()], ["Pin"])
+        self.assertEqual([t for t, _f in m.menu_items()], ["Pin", "Refresh"])
         m.handle(inputs.X)
         self.assertEqual(app.settings.pin_list(), [("A", 6), ("livetv", 0)])
         self.assertEqual(m.rows()[4][3], "Pinned")
-        self.assertEqual([t for t, _f in m.menu_items()], ["Unpin", "Move Up"])
+        self.assertEqual([t for t, _f in m.menu_items()], ["Unpin", "Move Up", "Refresh"])
         dict(m.menu_items())["Move Up"]()
         self.assertEqual(app.settings.pin_list(), [("livetv", 0), ("A", 6)])
         m.handle(inputs.OK)

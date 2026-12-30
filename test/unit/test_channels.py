@@ -371,16 +371,19 @@ class TestPropose(unittest.TestCase):
     def test_every_qualifying_source_no_ceiling(self):
         out = C.propose(self.libs(), self.PL)
         names = {o["channel"]["name"]: o for o in out}
-        # the 48 h floor: Twin Peaks (40 h), Alien (4 x 110 min), the short playlist are out;
-        # Firefly (14 episodes) and Back to the Future (3) miss their kind's minimum
-        for n in ("TWIN PEAKS", "ALIEN", "SHORT", "FIREFLY", "BACK TO THE", "HOME VIDEOS", "SONGS"):
+        # Small-library per-kind minimums govern propose() without the 48h theme cap:
+        # Twin Peaks (48 eps >= 20), Alien (4 items >= 4), Short playlist (200 min >= 180) qualify;
+        # Firefly (14 episodes), Back to the Future (3), Home Videos (4), Songs (audio) stay out.
+        for n in ("FIREFLY", "BACK TO THE", "HOME VIDEOS", "SONGS"):
             self.assertNotIn(n, names)
-        self.assertEqual(sorted(o["kind"] for o in out).count("show"), 5)
+        for n in ("TWIN PEAKS", "ALIEN", "SHORT"):
+            self.assertIn(n, names)
+        self.assertEqual(sorted(o["kind"] for o in out).count("show"), 6)
         # Comedy 5 of 7 shows and Drama movies 200 of 300 are over 60 % of their library
         self.assertEqual(sorted((o["channel"]["source"]["genre"], o["what"]) for o in out
                                 if o["kind"] == "genre"), [("Action", "movies"), ("Drama", "shows")])
         self.assertEqual([o["channel"]["number"] for o in out], list(range(2, 2 + len(out))))
-        self.assertTrue(all(o["score"] == o["minutes"] >= C.POOL_MIN_MINUTES for o in out))
+        self.assertTrue(all(o["score"] == o["minutes"] > 0 for o in out))
         self.assertTrue(all(len(n) <= 16 for n in names))
         self.assertEqual(names["TV SHOWS"]["channel"]["order"], "blocks")
         self.assertEqual(names["MOVIES"]["channel"]["order"], "shuffle")

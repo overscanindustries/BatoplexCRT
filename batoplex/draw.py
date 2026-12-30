@@ -737,7 +737,7 @@ def menu_fit(safe, most=7):
 
 
 def menu_panel(surf, r, title, labels, focus, top=0, fit=None, rec=None, ox=0, oy=0,
-               marks=None):
+               marks=None, disabled=None):
     """Raised; a 44 header with the title in tag at x+24, y+16; rows of
     draw.row in the padded area (x+8, width w-16); a 4 px scrollbar on the right when more
     rows exist. marks: {row index: mark callable} (the chosen value's check)."""
@@ -752,9 +752,10 @@ def menu_panel(surf, r, title, labels, focus, top=0, fit=None, rec=None, ox=0, o
     rw = w - 2 * pad - (12 if scrollable else 0)
     ry = y + 44
     last = min(len(labels), top + fit)
+    dis = disabled or ()
     for i in range(top, last):
-        row(surf, (x + pad, ry, rw), labels[i], focused=i == focus, rec=rec, ox=ox,
-            oy=oy, mark=(marks or {}).get(i))
+        row(surf, (x + pad, ry, rw), labels[i], focused=i == focus, enabled=i not in dis,
+            rec=rec, ox=ox, oy=oy, mark=(marks or {}).get(i))
         ry += tokens.ROW_PITCH
     if scrollable:
         sh = fit * tokens.ROW_PITCH - (tokens.ROW_PITCH - tokens.ROW_H)

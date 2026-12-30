@@ -46,8 +46,9 @@ class SetupScreen(Screen):
     name = "LIVETV_SETUP"
     ok_on_press = True            # menu is Save here, OK acts at once
 
-    def __init__(self, app):
+    def __init__(self, app, pop_under=False):
         super().__init__(app)
+        self.pop_under = pop_under
         self.state = "intro"                 # intro | scan | result | empty
         self.props, self.on, self.on0 = [], [], []
         self.used = set()                    # numbers of the channels already in the file
@@ -126,6 +127,8 @@ class SetupScreen(Screen):
         if cid:                                   # a channel exists now: the guide on it
             self.app.live_setup_done()
             self.app.pop()
+            if self.pop_under:
+                self.app.pop()
             from .guide import GuideScreen
             self.app.push(GuideScreen(self.app, focus=cid))
 
@@ -147,6 +150,10 @@ class SetupScreen(Screen):
             if gen != self.gen or self.state != "scan":
                 return
             self.used, self.props = res
+            if self.props and not any(p["default"] for p in self.props):
+                # Small library fallback: auto-enable top proposed channels when themes yield 0.
+                n_auto = min(6, len(self.props))
+                self.props = [dict(p, default=(i < n_auto)) for i, p in enumerate(self.props)]
             self.on = [p["default"] for p in self.props]
             self.on0 = list(self.on)
             self.focus, self.ptop = 0, 0
@@ -176,6 +183,8 @@ class SetupScreen(Screen):
         self.app.lineup.refresh()
         from .guide import GuideScreen
         self.app.pop()
+        if self.pop_under:
+            self.app.pop()
         self.app.push(GuideScreen(self.app, focus=ids[0] if ids else None))
 
     def update(self):
@@ -199,7 +208,7 @@ class SetupScreen(Screen):
         elif self.state == "empty":
             self.late(False, "scan")
             draw.state(s, x, y0, full, "No channels to make",
-                       "Choose a show, playlist or library instead")
+                       "Needs at least 10 movies or 20 episodes • Use Add a Channel instead")
             self.hintbar(s, [("A", "Add a Channel"), ("B", "Back")])
         else:
             self.late(False, "scan")
@@ -798,14 +807,46 @@ class ManageScreen(Screen):
         return self.channel_rows(r[1]) if r[0] == "ch" else []
 
     def channel_rows(self, c):
-        rows = [("Rename", lambda: rename(self.app, c.name, lambda n: self.set_name(c.id, n)))]
+        rows = [("Rename", lambda: rename(self.app, c.name, lambda n: self.set_name(c.id, n))),
+                ("Change Number", lambda: self.pick_number(c))]
+        if not c.blocks and c.source is not None:
+            opts = channels.order_choices(c.source["type"], channels.source_lib_type(c.source))
+            if len(opts) > 1:
+                rows.append(("Play Order", lambda: self.pick_order(c, opts)))
+            rows.append(("Change Source",
+                         lambda: self.app.push(AddScreen(self.app,
+                                                         pick=lambda e: self.set_source(c.id, e)))))
         if len(self.rules.channels) > 1:
             rows.append(("Move", lambda: self.move_start(c.id)))
-        if not c.file_only:
+        if c.file_only:
+            rows.append(("Schedule (edited in file)", None))
+        else:
             rows.append(("Schedule", lambda: self.app.push(ScheduleScreen(self.app, c.id))))
         rows.append(("Turn On" if c.off else "Turn Off", lambda: self.set_off(c.id, not c.off)))
         rows.append(("Delete Channel", lambda: self.ask_delete(c)))
         return rows
+
+    def pick_number(self, c):
+        used = {x.number for x in self.rules.channels if x.id != c.id}
+        nums = [n for n in range(channels.FIRST_NUMBER, channels.LAST_NUMBER + 1) if n not in used]
+        cur = nums.index(c.number) if c.number in nums else 0
+        rows = [("Channel %s" % lineup.num(n),
+                 lambda n=n: edit(self, lambda st: channels.save_channel(
+                     {"id": c.id, "number": n}, st))) for n in nums]
+        self.app.open_menu(rows, title="Channel Number", settings=False, current=cur)
+
+    def pick_order(self, c, opts):
+        cur = opts.index(c.order) if c.order in opts else 0
+        rows = [(channels.ORDER_NAMES[o],
+                 lambda o=o: edit(self, lambda st: channels.save_channel(
+                     {"id": c.id, "order": o}, st))) for o in opts]
+        self.app.open_menu(rows, title="Play Order", settings=False, current=cur)
+
+    def set_source(self, cid, entry):
+        src = dict(entry["source"])
+        order = channels.order_choices(src["type"],
+                                       channels.source_lib_type(src, entry.get("lib_type")))[0]
+        edit(self, lambda st: channels.save_channel({"id": cid, "source": src, "order": order}, st))
 
     # -- edits
     def toggle_home(self):
@@ -849,7 +890,7 @@ class ManageScreen(Screen):
         ok, _ = edit(self, channels.clear)
         if ok:
             self.fkey = ("add",)
-            scr = SetupScreen(self.app)
+            scr = SetupScreen(self.app, pop_under=True)
             self.app.push(scr)
             scr._scan()
 
@@ -966,8 +1007,21 @@ class ScheduleScreen(Screen):
         if not self.ch.blocks:
             return out + [("head", "All Day"), ("all",)]
         order = sorted(range(len(self.ch.blocks)),
-                       key=lambda k: (self.ch.blocks[k]["start"], k))
+                       key=lambda k: ((self.ch.blocks[k]["start"] - 240) % 1440, k))
         return out + [("head", plural(len(order), "Time Blocks"))] + [("blk", k) for k in order]
+
+    def _end_time(self, idx):
+        """Computed end minute for block idx (next clashing block's start), or None."""
+        b = self.ch.blocks[idx]
+        s0 = b["start"]
+        best = None
+        for j, other in enumerate(self.ch.blocks):
+            if j == idx or not channels.blocks_clash(b["days"], other["days"]):
+                continue
+            delta = (other["start"] - s0) % 1440
+            if delta and (best is None or delta < best[0]):
+                best = (delta, other["start"])
+        return best[1] if best is not None else None
 
     def focused(self):
         rows = self.rows()
@@ -1043,8 +1097,13 @@ class ScheduleScreen(Screen):
                              channels.KIND_NAMES.get(src["type"], ""), focused=False)
             else:
                 b = self.ch.blocks[r[1]]
-                draw.row_two(s, (x, y, w), "%s  %s" % (channels.hhmm(b["start"]),
-                                                       src_title(b["source"], self.cat)),
+                st_str = channels.fmt_display_hm(b["start"])
+                if b.get("once"):
+                    rng = "%s • One Movie" % st_str
+                else:
+                    end_m = self._end_time(r[1])
+                    rng = "%s – %s" % (st_str, channels.fmt_display_hm(end_m)) if end_m is not None else st_str
+                draw.row_two(s, (x, y, w), "%s  %s" % (rng, src_title(b["source"], self.cat)),
                              "%s • %s" % (channels.days_name(b["days"]),
                                           channels.KIND_NAMES.get(b["source"]["type"], "")),
                              focused=foc)
@@ -1094,7 +1153,7 @@ class BlockScreen(Screen):
         out = [("start",), ("days",), ("what",)]
         if len(self.orders()) > 1:
             out.append(("order",))
-        if self.lib_type == "movie":
+        if self.lib_type == "movie" or self.b["source"].get("type") == "playlist":
             out.append(("once",))
         if self.index is not None:
             out.append(("delete",))
@@ -1128,7 +1187,7 @@ class BlockScreen(Screen):
                 from .system import ConfirmDialog
                 self.app.overlay(ConfirmDialog(
                     self.app, self.app.top,
-                    "Delete %s time block?" % channels.hhmm(self.b["start"]),
+                    "Delete %s time block?" % channels.fmt_display_hm(self.b["start"]),
                     "Delete", self.delete))
             else:
                 self.adjust(k, 1)
@@ -1153,6 +1212,7 @@ class BlockScreen(Screen):
                 m = channels.free_start(bl, b["days"], skip=self.index, start=b["start"], d=1)
                 if m is not None:
                     b["start"] = m
+                    self.app.toast("Start moved to %s (slot in use)" % channels.fmt_display_hm(m))
         elif k == "order":
             o = self.orders()
             b["order"] = o[(o.index(b["order"]) + d) % len(o)] if b.get("order") in o else o[0]
@@ -1199,7 +1259,7 @@ class BlockScreen(Screen):
         def paint(r, x, y, w, foc):
             k = r[0]
             if k == "start":
-                draw.row(s, (x, y, w), "Starts", channels.hhmm(b["start"]), focused=foc)
+                draw.row(s, (x, y, w), "Starts", channels.fmt_display_hm(b["start"]), focused=foc)
             elif k == "days":
                 draw.row(s, (x, y, w), "Days", channels.days_name(b["days"]), focused=foc)
             elif k == "what":

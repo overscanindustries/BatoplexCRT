@@ -968,7 +968,7 @@ def propose(libraries, playlists=(), existing=()):
 
     def add(kind, src, title, count, what, order, minutes):
         k = source_key(src)
-        if k not in have and minutes >= POOL_MIN_MINUTES:
+        if k not in have:
             have.add(k)
             cand.append((kind, src, title, count, what, order, int(minutes)))
 

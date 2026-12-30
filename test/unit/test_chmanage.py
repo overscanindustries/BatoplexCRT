@@ -349,5 +349,39 @@ class TestCountText(unittest.TestCase):
                          "12 movies • 24h")
 
 
+class TestWorkstream6Manage(Base):
+    def test_schedule_broadcast_day_sort_and_clash_toast(self):
+        write([{"id": "cccccc", "number": 4, "name": "C", "blocks": [
+            {"start": "01:00", "source": {"type": "library", "section": 1}},
+            {"start": "20:00", "source": {"type": "library", "section": 1}},
+            {"start": "06:00", "source": {"type": "library", "section": 1}}]}])
+        sched = chsetup.ScheduleScreen(self.app, "cccccc")
+        blks = [r[1] for r in sched.rows() if r[0] == "blk"]
+        # Broadcast day starts at 4:00 AM: 06:00, 20:00, then 01:00 next morning
+        self.assertEqual([sched.ch.blocks[k]["start"] for k in blks], [360, 1200, 60])
+        # Clash toast when changing days onto an occupied start slot
+        write([{"id": "dddddd", "number": 5, "name": "D", "blocks": [
+            {"start": "20:00", "days": ["mon", "tue", "wed", "thu", "fri"],
+             "source": {"type": "library", "section": 1}},
+            {"start": "20:00", "days": ["sat", "sun"],
+             "source": {"type": "library", "section": 1}}]}])
+        sched2 = chsetup.ScheduleScreen(self.app, "dddddd")
+        blk = chsetup.BlockScreen(self.app, sched2, 1, dict(sched2.ch.blocks[1]), {})
+        blk.adjust("days", -1)
+        self.assertTrue(any("slot in use" in t for t in self.app.toasts))
+
+    def test_manage_file_only_has_disabled_schedule_row_and_number_order_rows(self):
+        write([{"id": "eeeeee", "number": 2, "name": "E", "ratings": ["PG"],
+                "source": {"type": "show", "id": "1", "title": "Show"}}])
+        mgr = chsetup.ManageScreen(self.app)
+        rows = mgr.channel_rows(mgr.rules.channels[0])
+        labels = [lbl for lbl, _ in rows]
+        self.assertIn("Change Number", labels)
+        self.assertIn("Play Order", labels)
+        self.assertIn("Change Source", labels)
+        self.assertIn("Schedule (edited in file)", labels)
+        self.assertIsNone(dict(rows)["Schedule (edited in file)"])
+
+
 if __name__ == "__main__":
     unittest.main()

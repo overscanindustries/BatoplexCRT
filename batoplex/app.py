@@ -1257,6 +1257,10 @@ class App:
         self._local_queue = False
         if isinstance(self.top, PlayingScreen):
             self.pop(res)
+        if res.get("guide") and not self._quit_after_play:
+            from .screens.guide import GuideScreen
+            if not isinstance(self.top, GuideScreen):
+                self.open_guide(focus=res.get("channel"))
         if res.get("error") and not res.get("never_loaded"):
             L.info("playback stopped: %s", res["error"])
             self.toast("Video stopped unexpectedly")

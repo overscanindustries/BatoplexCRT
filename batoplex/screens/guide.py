@@ -34,8 +34,8 @@ def geo(safe):
     foot = 480 - safe["bottom"] - 24
     rows_y = top + 172
     n = max(1, (foot - 8 - rows_y + 4) // 40)
-    gx = left + 140
-    gw = w - 140
+    gx = left + 148
+    gw = w - 148
     return {"left": left, "top": top, "w": w, "title_y": top + 28, "meta_y": top + 56,
             "sum_y": top + 84, "ruler_y": top + 144, "rows_y": rows_y, "n": n, "foot": foot,
             "gx": gx, "gw": gw, "span": gw // PX_MIN * 60}
@@ -127,6 +127,9 @@ class GuideScreen(Screen):
                 # A vertical move must select a time that the guide still shows.
                 if self.ft >= self.win + g["span"]:
                     self.ft = start
+        elif a == inputs.LB:
+            self.ft = now
+            self.win = floor_half(now)
         elif a == inputs.OK:
             c, tape, air = self.focused()
             if air is None:
@@ -273,7 +276,9 @@ class GuideScreen(Screen):
         if self.top + g["n"] < len(rows):
             draw.triangle(s, C["text2"], L0 + 120, g["ruler_y"] + 6, up=False, size=12)
         live = air is not None and air.start <= now < air.end
-        self.hintbar(s, ([("A", "Watch")] if live else []) + [("menu", "Options"), ("B", "Back")])
+        away = self.win > floor_half(now) or self.ft > now + 60
+        hints = ([("A", "Watch")] if live else []) + ([("LB", "Now")] if away else [])
+        self.hintbar(s, hints + [("menu", "Options"), ("B", "Back")])
         self._log()
 
     def _log(self):
@@ -292,15 +297,18 @@ class GuideScreen(Screen):
 
     def _row(self, s, g, y, ch, tape, focus, fair, last, now):
         L0 = g["left"]
+        cw = g["gx"] - L0 - 4
         if focus:
-            draw.rect(s, C["raised"], (L0, y, 136, 36))
-            draw.current_bar(s, (L0, y, 136, 36))
+            draw.rect(s, C["raised"], (L0, y, cw, 36))
+            draw.current_bar(s, (L0, y, cw, 36))
         offline = self.lu.status.get(ch.id) == lineup.OFFLINE
         n = lineup.num(ch.number)
-        nw = draw.text(s, n, "list", C["text"] if last else C["text2"], L0 + 8, y + 6)
-        nx = L0 + 8 + max(32, nw + 8)
+        n_style = "small" if len(n) >= 3 else "list"
+        nw = draw.text(s, n, n_style, C["text"] if last else C["text2"], L0 + 8,
+                       y + (8 if n_style == "small" else 6))
+        nx = L0 + 8 + max(32, nw + 6)
         draw.text(s, ch.name, "list", C["dim"] if offline else C["text"], nx, y + 6,
-                  w=L0 + 136 - 4 - nx)
+                  w=L0 + cw - 4 - nx)
         if tape is None:
             draw.text(s, "Loading…", "small", C["text2"], g["gx"] + 8, y + 6)
             return
@@ -323,6 +331,8 @@ class GuideScreen(Screen):
             if w >= 40:
                 draw.text(s, lineup.prog_title(a.unit.children[0]), "list", col, x0 + 8, y + 6,
                           w=w - 16)
+            elif w >= 16:
+                draw.text(s, "…", "list", col, x0 + 4, y + 6, w=w - 8)
 
 
 # ---------------------------------------------------------------- the guide over the picture
@@ -348,7 +358,7 @@ class PictureGuide(GuideScreen):
         """Geometry on the overlay surface (y from top_y())."""
         sf = self.safe
         w = 640 - sf["left"] - sf["right"]
-        gx, gw = sf["left"] + 140, w - 140
+        gx, gw = sf["left"] + 148, w - 148
         return {"left": sf["left"], "w": w, "title_y": 12, "meta_y": 44, "ruler_y": 76,
                 "rows_y": 104, "n": PIC_ROWS, "foot": PIC_H - 24, "gx": gx, "gw": gw,
                 "span": gw // PX_MIN * 60}
@@ -364,7 +374,8 @@ class PictureGuide(GuideScreen):
             if air.start <= now < air.end:
                 return ("tune", c.id)
             return ("toast", "Starts at %s" % lineup.hhmm(air.start, self.lu._tz()))
-        if a in (inputs.UP, inputs.DOWN, inputs.LT, inputs.RT, inputs.LEFT, inputs.RIGHT):
+        if a in (inputs.UP, inputs.DOWN, inputs.LT, inputs.RT, inputs.LEFT, inputs.RIGHT,
+                 inputs.LB):
             GuideScreen.handle(self, a)
         return None
 
@@ -421,4 +432,6 @@ class PictureGuide(GuideScreen):
         if self.top + g["n"] < len(rows):
             draw.triangle(s, C["text2"], L0 + 120, g["ruler_y"] + 6, up=False, size=12)
         live = air is not None and air.start <= now < air.end
-        draw.hints(s, ([("A", "Watch")] if live else []) + [("B", "Back")], L0, g["foot"], W)
+        away = self.win > floor_half(now) or self.ft > now + 60
+        hints = ([("A", "Watch")] if live else []) + ([("LB", "Now")] if away else [])
+        draw.hints(s, hints + [("B", "Back")], L0, g["foot"], W)

@@ -13,6 +13,9 @@ _lock = threading.Lock()
 def get(key, size):
     k = (key, size)
     with _lock:
+        if not pygame.font.get_init():
+            pygame.font.init()
+            _cache.clear()
         f = _cache.get(k)
         if f is None:
             path = os.path.join(config.FONT_DIR, tokens.FONT_FILES[key])

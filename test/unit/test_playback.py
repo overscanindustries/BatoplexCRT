@@ -2243,3 +2243,31 @@ class TestWorkstream5UX(UpNextBase):
         self.assertFalse(st.warn_due())
         st.set("end")
         self.assertEqual(st.badge(), "Sleep: End")
+
+    def test_live_tv_playpause_and_options_menu(self):
+        self.make()
+        sf = FakeSurfer()
+        sf.prov = self.p
+        self.c.guide_view = lambda cid: None
+        self.c.play_channel(sf.tune("a"), self.p, sf)
+        self.c.tick()
+        m = self.mpvs[-1]
+        m.fire("file-loaded")
+        self.c.tick()
+        # PLAYPAUSE pauses live TV and shows banner, never VOD bar
+        self.c.action(playback.PLAYPAUSE)
+        self.c.tick()
+        self.assertTrue(self.c.paused)
+        self.assertFalse(self.c.bar)
+        self.assertTrue(self.c._banner_on())
+        # Live TV Options menu exposes Mini-Guide, Full Guide, Catch Up to Live, hides Last Channel
+        self.c.action(inputs.MENU)
+        keys = [k for k, _ in self.c.pmenu["rows"]]
+        self.assertIn("mini_guide", keys)
+        self.assertIn("guide", keys)
+        self.assertIn("live", keys)
+        self.assertNotIn("last", keys)
+        # Left/Right on live TV toasts "Live TV can't seek"
+        self.c.action(inputs.BACK)
+        self.c.action(inputs.RIGHT)
+        self.assertEqual(self.c.toast[0], "Live TV can't seek")

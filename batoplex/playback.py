@@ -1451,7 +1451,16 @@ class PlaybackController:
 
     # ------------------------------------------------------------ playback menu (Start)
     def _pmenu_rows(self, s):
-        rows = [("guide", "Guide"), ("last", "Last Channel")] if s.channel is not None else []
+        rows = []
+        if s.channel is not None:
+            if self.guide_view is not None and (self.ov is None or not self.ov.text_mode):
+                rows.append(("mini_guide", "Mini-Guide"))
+            rows.append(("guide", "Full Guide"))
+            if self.ch is not None and self.ch.get("paused"):
+                rows.append(("live", "Catch Up to Live"))
+            cur_cid = (self.ch["want"] or self.ch["target"] or s.channel.cid) if self.ch else s.channel.cid
+            if self.live is not None and self.live.last(cur_cid) is not None:
+                rows.append(("last", "Last Channel"))
         if s.pi is not None and s.pi.tracks:
             rows += [("subs", "Subtitles: %s" % tracks.label(s.sub)),
                      ("audio", "Audio: %s" % (tracks.label(s.audio) if s.audio else "Default"))]
@@ -1655,11 +1664,23 @@ class PlaybackController:
                 self._open_quality(s)
             elif key in ("next", "prev"):
                 self._jump(s, 1 if key == "next" else -1)
+            elif key == "mini_guide":
+                if self.guide_view is not None and self.ch is not None:
+                    self.ch["gv"] = self.guide_view(s.channel.cid)
+                    self.ch["banner"] = None
             elif key == "guide":
                 self.ch["guide"] = True
                 self._stop(s)
+            elif key == "live":
+                t = self.live.tune(s.channel.cid) if self.live is not None else None
+                if t is not None:
+                    self.paused = False
+                    self.ch["paused"] = False
+                    self._banner(s.channel.cid, BANNER_CHANGE_S)
+                    self._channel_fetch(s, t, change=True)
             elif key == "last":
-                self._channel_want(s, self.live.last(s.channel.cid))
+                cur_cid = self.ch["want"] or self.ch["target"] or s.channel.cid
+                self._channel_want(s, self.live.last(cur_cid))
             elif key == "stop":
                 self._stop(s)
 
@@ -2164,6 +2185,8 @@ class PlaybackController:
                     msg = getattr(s, "restart_msg", None) or "Switching quality…"
                 elif s.stall_at is not None and now - s.stall_at >= 1.0:
                     msg = "Buffering…"
+                elif s.channel is not None and self.paused and self.loaded and not self._banner_on():
+                    msg = "Paused"
         if msg:
             x, y, w, h = O.toast_rect(msg, safe)
             ov.show(O.TOAST, x, y, w, h, lambda surf, msg=msg: O.draw_toast(surf, msg), sig=msg)
@@ -2526,8 +2549,11 @@ class PlaybackController:
             self.ch["banner"], self.ch["until"] = cid, self.clock() + secs
 
     def _banner_on(self):
-        return self.ch is not None and self.ch["banner"] is not None \
-            and self.clock() < self.ch["until"]
+        if self.ch is None or self.ch["banner"] is None:
+            return False
+        if self.paused and self.loaded:
+            return True
+        return self.clock() < self.ch["until"]
 
     def _channel_want(self, s, cid):
         """Up/Down/LB: the banner of the target at once (from the tape, no request); the load
@@ -2551,7 +2577,7 @@ class PlaybackController:
             self._channel_want(s, self.live.step(cur, self.ch["dir"]))
             return True
         if a == inputs.LB and not rep:
-            self._channel_want(s, self.live.last(s.channel.cid))
+            self._channel_want(s, self.live.last(cur))
             return True
         if self.session == STARTING:
             if a == inputs.BACK and not rep and self._banner_on():
@@ -2572,8 +2598,13 @@ class PlaybackController:
                 self._stop(s)
         elif a in (inputs.LEFT, inputs.RIGHT):
             self._banner(s.channel.cid, BANNER_A_S)   # live: no seek
+            self.say("Live TV can't seek")
         elif a in (inputs.LT, inputs.RT):
             pass
+        elif a in (PLAYPAUSE, PLAY, PAUSE):
+            if a == PLAYPAUSE or self.paused != (a == PAUSE):
+                self._toggle_pause(s, s.mpv)
+            self._banner(s.channel.cid, BANNER_A_S)
         elif a == inputs.OK:
             if self._banner_on() and self.ch["banner"] == s.channel.cid:
                 self._toggle_pause(s, s.mpv)
@@ -2840,13 +2871,16 @@ class PlaybackController:
             ov.hide(O.BANNER)
             return
         cid = ch["banner"]
-        if cid == s.channel.cid and ch["want"] is None:
+        tuning = ch["want"] is not None or ch["target"] is not None
+        if cid == s.channel.cid and not tuning:
             m = self.live.banner(cid, s.channel, pos_s=self.time_s if self.loaded else None,
                                  dur_s=self.duration_s or None)
             if m is not None and self.paused and self.loaded:
                 m = dict(m, left="Paused")    # behind the clock until the next change
         else:
             m = self.live.banner(cid)
+            if m is not None and tuning:
+                m = dict(m, left="Tuning…")
         if m is None:
             ov.hide(O.BANNER)
             return
