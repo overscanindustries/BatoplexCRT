@@ -33,7 +33,7 @@ class SignOutErrorScreen(Screen):
         draw.text(s, "Check device storage and try again.", "body", C["text2"], x, y + 148, w=w)
         draw.text(s, "To revoke access, remove Batoplex at", "body", C["text2"], x, y + 208, w=w)
         draw.text(s, "plex.tv/devices", "heading", C["text"], x, y + 240, w=w)
-        self.hintbar(s, [("A", "Retry"), ("B", "Exit")])
+        self.hintbar(s, [("A", "Retry"), ("B", "Exit")], essential=True)
 
 
 class SignInScreen(Screen):
@@ -122,7 +122,7 @@ class SignInScreen(Screen):
                 draw.text(s, self.status, "body", C["text2"], x, T + 104, w=w)
             hints = ([("A", "Retry"), ("X", "Sign Out"), ("B", "Exit")] if self.is_pad
                      else [("A", "Retry"), ("menu", "Options"), ("B", "Exit")])
-            self.hintbar(s, hints)
+            self.hintbar(s, hints, essential=True)
             return
         compact = (hint_y - T) < 372
         draw.text(s, "Sign in to Plex", "title", C["text"], x, T + (32 if compact else 44), w=w)
@@ -143,7 +143,7 @@ class SignInScreen(Screen):
             draw.error_line(s, self.error, x, st_y, w)
         else:
             draw.text(s, self.status, "small", C["text2"], x, st_y, w=w)
-        self.hintbar(s, [("B", "Exit")])
+        self.hintbar(s, [("B", "Exit")], essential=True)
 
 
 def fit_lines(text, style, w, n):
@@ -264,7 +264,7 @@ HELP = {
     "theme_volume": "How loud the theme music plays",
     "auto_sign_in": "Skip user selection and PIN entry at startup",
     "theme": "Change the colors and look of the menus",
-    "button_hints": "Show controller hints on browse screens",
+    "button_hints": "Show optional button hints throughout the app",
     "skip_intro": "Show a Skip Intro button, or skip intros for you",
     "skip_credits": "Show a Skip Credits button, or skip credits for you",
     "auto_play": "Play the next episode when this one ends",
@@ -349,6 +349,7 @@ class _SettingsList(Screen):
     """A Settings list with the help line of the focused row under it. The
     focus follows the row's key, so rows that come and go leave it on its row."""
     title = "Settings"
+    has_help_line = True
 
     def __init__(self, app):
         super().__init__(app)
@@ -759,10 +760,9 @@ class CalibrateScreen(Screen):
             draw.frame(s, C["text2"], box, 2)
             pygame.draw.ellipse(s, C["focus"], box, 4)
         draw.paragraph(s, prompt, "body", C["text2"], x, y + 44, width, 2)
-        if not getattr(self, "hide_hints", False):
-            ok_lbl = "Done" if self.step == len(self.STEPS) - 1 else "Next"
-            draw.hints(s, [("dpad", "Adjust"), ("A", ok_lbl), ("menu", "Options"),
-                           ("B", "Back")], x, hints_y, width)
+        ok_lbl = "Done" if self.step == len(self.STEPS) - 1 else "Next"
+        self.hintbar(s, [("dpad", "Adjust"), ("A", ok_lbl), ("menu", "Options"),
+                         ("B", "Back")], bounds=(x, hints_y, width), essential=True)
 
 
 class PlayingScreen(Screen):

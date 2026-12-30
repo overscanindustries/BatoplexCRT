@@ -452,17 +452,18 @@ def card_rect(safe):
     return x, y, w, CARD_H
 
 
-def draw_card(surf, title, rec=None, ox=0, oy=0, sub="Starting…"):
-    """Title, status line and the one thing B does now (a hint)."""
+def draw_card(surf, title, rec=None, ox=0, oy=0, sub="Starting…", show_hints=True):
+    """Show the title, status and optional cancel prompt."""
     rec = rec or Recorder()
     w, h = surf.get_size()
     pad = tokens.INSET
     draw.panel_fill(surf, (0, 0, w, h))
     rec.text(surf, title, "heading", C["text"], pad, 16, w=w - 2 * pad, ox=ox, oy=oy)
-    hw = 24 + 8 + draw.width("Cancel", "small")
-    rec.text(surf, sub or "Starting…", "body", C["text2"], pad, 56, w=w - 2 * pad - hw - 16,
+    hw = 24 + 8 + draw.width("Cancel", "small") if show_hints else 0
+    rec.text(surf, sub or "Starting…", "body", C["text2"], pad, 56, w=w - 2 * pad - (hw + 16 if show_hints else 0),
              ox=ox, oy=oy)
-    draw.hints(surf, [("B", "Cancel")], w - pad - hw, 56, hw, rec=rec, ox=ox, oy=oy)
+    if show_hints:
+        draw.hints(surf, [("B", "Cancel")], w - pad - hw, 56, hw, rec=rec, ox=ox, oy=oy)
     return rec
 
 
@@ -517,7 +518,7 @@ def upnext_video_box(safe):
     return left, _even(safe["top"]), vw, _even(vw * 3 // 4)
 
 
-def upnext_card_rect(safe, still=False):
+def upnext_card_rect(safe, still=False, show_hints=True):
     """Right of the small video, its top at the safe top; the height from the content."""
     x, y, vw, _vh = upnext_video_box(safe)
     cx = x + vw + UPNEXT_GAP
@@ -527,7 +528,7 @@ def upnext_card_rect(safe, still=False):
         h = 16 + 28 * len(draw.wrap(STILL_Q, "heading", iw, 2)) + 8 + 72 + 12 + \
             2 * tokens.CTRL_H + tokens.BTN_GAP
     else:
-        h = 40 + _even(iw * THUMB_RATIO) + 12 + 92 + 24 + 24
+        h = 40 + _even(iw * THUMB_RATIO) + 12 + 92 + 24 + (24 if show_hints else 0)
     return cx, y, w, _even(h + UPNEXT_PAD)
 
 
@@ -598,6 +599,7 @@ def draw_upnext(surf, m, rec=None, ox=0, oy=0):
                  ox=ox, oy=oy)
     elif m.get("starting"):
         rec.text(surf, "Starting…", "label", C["text2"], pad, y + 92, w=iw, ox=ox, oy=oy)
-    hint = "A Play • B Stop" if m.get("eof") else "A Play • ◀ Credits • B Stop"
-    rec.text(surf, hint, "small", C["text2"], pad, y + 118, w=iw, ox=ox, oy=oy)
+    if m.get("show_hints", True):
+        hint = "A Play • B Stop" if m.get("eof") else "A Play • ◀ Credits • B Stop"
+        rec.text(surf, hint, "small", C["text2"], pad, y + 118, w=iw, ox=ox, oy=oy)
     return rec

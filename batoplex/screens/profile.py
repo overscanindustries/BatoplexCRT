@@ -165,14 +165,14 @@ class ProfileScreen(Screen):
         if self.users is None:
             if self.late(True):
                 draw.text(s, "Loading…", "body", C["text2"], x0, T + 132)
-            self.hintbar(s, [("B", back_lbl)])
+            self.hintbar(s, [("B", back_lbl)], essential=self.at_launch)
             return
         self.late(False)
         if self.error and not self.users:
             draw.error_line(s, self.error, x0, T + 132, x1 - x0, style="body")
             hints = [("A", "Retry")] + ([("menu", "Options")] if self.at_launch else []) + [
                 ("B", back_lbl)]
-            self.hintbar(s, hints)
+            self.hintbar(s, hints, essential=self.at_launch)
             return
         n_view = max(1, (x1 - x0 + PITCH - TILE) // PITCH)
         if self.focus < self.first:
@@ -221,7 +221,7 @@ class ProfileScreen(Screen):
                       T + 92, w=x1 - x0)
         hints = [("A", "Select")] + ([("menu", "Options")] if self.at_launch else []) + [
             ("B", back_lbl)]
-        self.hintbar(s, hints)
+        self.hintbar(s, hints, essential=self.at_launch)
 
 
 class PinScreen(Screen):
@@ -314,4 +314,4 @@ class PinScreen(Screen):
             r = (kx + (i % 3) * 80, ky + (i // 3) * 44, 72, tokens.CTRL_H)
             draw.button(s, r, "Delete" if k == "del" else k, focused=i == self.key)
         hints = [("A", "Select")] + ([("X", "Delete")] if self.is_pad else []) + [("B", "Cancel")]
-        self.hintbar(s, hints)
+        self.hintbar(s, hints, essential=True)

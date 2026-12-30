@@ -17,6 +17,12 @@ Open **Settings** from the side panel or from any item menu (**Menu** or hold **
 
 Each profile keeps its own **Playback** and **Appearance** settings (labeled in Settings when multiple Plex Home users exist). Turning on **Auto Play** reveals **Show Up Next** and **Auto Play Countdown**. **Display Mode** sets the default framing for videos that don't have a per-title choice.
 
+### Button Hints
+
+Use **Settings > Appearance > Button Hints** to show or hide optional button prompts throughout the app. Each profile starts with hints off. The setting does not change the controls.
+
+Sign-in instructions, screen calibration steps, and confirmation buttons stay visible. Settings descriptions and playback status also stay visible.
+
 ### Screen Calibration
 
 Batoplex uses the full display by default. Menus keep text and controls away from the edges.

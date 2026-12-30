@@ -44,7 +44,7 @@ Modern Plex apps assume widescreen HDTVs — 1-pixel borders shimmer at 480i, fi
 
 ### Themes, audio & screen savers
 
-- **Themes & Button Hints** — Three high-contrast CRT themes (`Stock`, `Midnight`, and `Hearth`), standardized 12-hour clocks, and optional **Button Hints** on browse screens.
+- **Themes & Button Hints** — Three high-contrast CRT themes (`Stock`, `Midnight`, and `Hearth`), standardized 12-hour clocks, and optional **Button Hints** throughout the app.
 - **Night Audio & Sleep Timer** — Compress sudden volume spikes and lift dialogue for late-night watching (toggleable live from the playback menu), and stop playback after a set duration or at the end of an episode, video, or track.
 - **11 [Screen Savers](docs/configuration.md#screen-saver)** — Includes a customizable **Aquarium**, a live local **Weather** forecast with music, **Library Art**, **Bounce**, **Digital Rain**, **Fireplace**, and **Starfield**. Preview full screen or **Shuffle** your favorites.
 

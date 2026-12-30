@@ -157,6 +157,18 @@ class TestGeometry(unittest.TestCase):
                         self.assertTrue(sr.contains(r), "%s outside safe %s" % (r, sr))
                     self.assertNotIn(tuple(C["dim"]), rec.colors)
 
+    def test_optional_playback_prompts(self):
+        safe = SAFES[0]
+        for enabled in (False, True):
+            start = pygame.Surface(overlay.card_rect(safe)[2:])
+            rec = overlay.draw_card(start, "Movie", show_hints=enabled)
+            self.assertIn("Starting…", rec.texts)
+            self.assertEqual("Cancel" in rec.texts, enabled)
+            card = pygame.Surface(overlay.upnext_card_rect(safe, show_hints=enabled)[2:])
+            rec = overlay.draw_upnext(card, {"show_hints": enabled, "count": 5})
+            self.assertIn("Starts in 5s", rec.texts)
+            self.assertEqual(any("B Stop" in t for t in rec.texts), enabled)
+
     def test_upnext_card_height_follows_its_content(self):
         hs = []
         for safe in SAFES:

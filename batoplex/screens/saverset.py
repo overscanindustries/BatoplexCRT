@@ -99,6 +99,7 @@ def box_rect(scr, list_w):
 
 
 class _SaverPage(Screen):
+    has_help_line = True
     LIST_W = 320
 
     def __init__(self, app):

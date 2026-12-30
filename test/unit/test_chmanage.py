@@ -38,7 +38,7 @@ class Lineup:
 
 class App:
     def __init__(self):
-        self.settings = {"safe": {"left": 40, "top": 36, "right": 40, "bottom": 36}}
+        self.settings = {"button_hints": False, "safe": {"left": 40, "top": 36, "right": 40, "bottom": 36}}
         self.lineup = Lineup()
         self.toasts, self.stack, self.menus = [], [], []
 

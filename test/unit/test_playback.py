@@ -15,7 +15,7 @@ class StrictSettings(dict):
     get = property(lambda self: (_ for _ in ()).throw(AttributeError("Settings has no get")))
 
 
-SETTINGS = StrictSettings({"mpv": "mpv", "safe": {"left": 40, "right": 40, "top": 36, "bottom": 36},
+SETTINGS = StrictSettings({"mpv": "mpv", "button_hints": False, "safe": {"left": 40, "right": 40, "top": 36, "bottom": 36},
                            "sub_scale": 1.0, "mpv_extra": [], "flicker_filter": "normal",
                            "rewind_on_resume_s": 0, "auto_play": True, "up_next": "credits",
                            "autoplay_countdown_s": 15, "passout_protection_h": 2,

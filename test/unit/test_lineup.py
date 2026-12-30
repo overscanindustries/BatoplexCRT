@@ -42,7 +42,7 @@ class TestGuideFocus(unittest.TestCase):
         with patch("time.time", return_value=now):
             app.settings.live_recent.return_value = []
             guide = GuideScreen(app, focus="A")
-            app.settings = {"safe": tokens.SAFE}
+            app.settings = {"button_hints": False, "safe": tokens.SAFE}
             guide.rows = lambda: [channel("A", 10800), channel("B", 1800)]
             for action in (inputs.RIGHT, inputs.LEFT, inputs.DOWN):
                 guide.handle(action)

@@ -1,7 +1,7 @@
 """Search: an on-screen key grid, live results by type, recent searches.
 
 The chain is anchored to the safe bottom: poster row, label line, keys. The field sits under
-the top edge; the gap under it is the flexible one. No hint bar (stock shows none).
+the top edge; the gap under it is the flexible one.
 """
 import pygame
 
@@ -405,7 +405,7 @@ class SearchScreen(Screen):
     def geo(self):
         sf = self.safe
         x0, x1, T = sf["left"], 640 - sf["right"], sf["top"]
-        show_hints = (480 - sf["bottom"] - T) >= 384
+        show_hints = self.show_hints and (480 - sf["bottom"] - T) >= 384
         y1 = 480 - sf["bottom"] - (28 if show_hints else 0)
         # The keys 44 px under the safe top; with under 8 px left above the
         # label line they are 28 high on a 32 pitch.

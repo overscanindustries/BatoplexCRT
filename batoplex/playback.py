@@ -2204,10 +2204,11 @@ class PlaybackController:
         if self.card and self.session == STARTING and s.channel is None:
             title = (s.full or s.item).hero_title
             sub = getattr(self, "start_msg", "Starting…")
+            show_hints = self.settings["button_hints"]
             x, y, w, h = O.card_rect(safe)
             ov.show(O.PANEL, x, y, w, h,
-                    lambda surf, t=title, sub=sub: O.draw_card(surf, t, sub=sub),
-                    sig=("card", title, sub))
+                    lambda surf, t=title, sub=sub: O.draw_card(surf, t, sub=sub, show_hints=show_hints),
+                    sig=("card", title, sub, show_hints))
         elif self.session == UP_NEXT and self.upnext is not None:
             if self.upnext.get("silent"):
                 ov.hide(O.PANEL)              # a fixed queue: the next item starts, no card
@@ -2305,9 +2306,10 @@ class PlaybackController:
             m["line"] = ("Next: " + code) if code else ""
             rem_m = max(1, int((PASSOUT_ANSWER_S - (now - u["opened"]) + 59) // 60))
             m["still_left"] = "Stopping in %d min" % rem_m
-        x, y, w, h = O.upnext_card_rect(safe, still=u["still"])
+        m["show_hints"] = self.settings["button_hints"]
+        x, y, w, h = O.upnext_card_rect(safe, still=u["still"], show_hints=m["show_hints"])
         sig = ("upnext", nxt.id, count, u["still"], rem_m, u["focus"], img is not None,
-               bool(u.get("paused")), bool(self.eof), tuple(safe.values()), m["starting"])
+               bool(u.get("paused")), bool(self.eof), tuple(safe.values()), m["starting"], m["show_hints"])
         ov.show(O.PANEL, x, y, w, h, lambda surf, m=m: O.draw_upnext(surf, m), sig=sig)
         if u["focus"] == "video":
             for i, r in enumerate(O.upnext_frame_rects(safe)):

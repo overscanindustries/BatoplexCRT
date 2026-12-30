@@ -104,12 +104,12 @@ class VisualizerScreen(Screen):
                 first = not self._hint_shown and not self.saver_mode
                 self._key, self._shown, self._hint_shown = k, True, True
                 self._preset_v = self.vis.preset_version
-                if first:
-                    title, line = self.lines()
+                if first and self.show_hints:
+                    title, _ = self.lines()
                     hint = ("◀▶ Preset • LT/RT Track • A Pause • X Lock • B Back"
                             if self.vis.engine == "projectm"
                             else "LT/RT Track • A Pause • B Back")
-                    self.show_banner(title, hint if not line else "%s" % hint)
+                    self.show_banner(title, hint)
                 else:
                     self.show_title()
             elif self.vis.preset_version != self._preset_v:

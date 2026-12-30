@@ -485,7 +485,7 @@ class PlaylistScreen(AlbumScreen):
     def geo(self):
         """Move mode keeps the hint line under the list free: one row less."""
         g = super().geo()
-        if self.moving is not None:
+        if self.moving is not None and self.show_hints:
             g["n"] = max(1, g["n"] - 1)
         return g
 
@@ -496,8 +496,8 @@ class PlaylistScreen(AlbumScreen):
         super().draw(s)
         if self.moving is not None:              # move has a hint bar
             g = self.geo()
-            draw.hints(s, [("updown", "Move"), ("A", "Place"), ("B", "Cancel")],
-                       g["lx"], g["y1"] - 24, g["lw"])
+            self.hintbar(s, [("updown", "Move"), ("A", "Place"), ("B", "Cancel")],
+                         bounds=(g["lx"], g["y1"] - 24, g["lw"]))
 
     def _num_w(self):
         return max(20, draw.width(str(max(1, len(self.tracks))), "small"))

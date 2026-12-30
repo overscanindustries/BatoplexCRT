@@ -79,6 +79,7 @@ class TestNowPlaying(unittest.TestCase):
         self.app.push(self.s)
 
     def test_layout(self):
+        self.app.settings["button_hints"] = True
         for safe, art, art_xy, btn_y in ((SAFE[0], 140, (250, 72), 348),
                                          (SAFE[1], 100, (270, 92), 328)):
             self.app.settings["safe"] = safe
@@ -88,6 +89,31 @@ class TestNowPlaying(unittest.TestCase):
             self.assertGreaterEqual(g["art_y"], g["T"] + 36)
             self.assertLessEqual(g["hint_y"] + 24, 480 - safe["bottom"])
             self.s.draw(pygame.Surface((641, 480)))
+
+    def test_music_and_queue_hints(self):
+        from unittest.mock import patch
+        for enabled in (False, True):
+            self.app.settings["button_hints"] = enabled
+            for view in ("player", "queue"):
+                self.s.view = view
+                with patch.object(npm.draw, "hints") as hints:
+                    self.s.draw(pygame.Surface((641, 480)))
+                    self.assertEqual(hints.called, enabled)
+
+    def test_visualizer_keeps_track_info_when_hints_are_off(self):
+        from unittest.mock import Mock
+        from batoplex.screens.visualizer import VisualizerScreen
+        self.app.visualizer = Mock(state="running", engine="showcqt", preset_version=0)
+        for enabled in (False, True):
+            self.app.settings["button_hints"] = enabled
+            screen = VisualizerScreen(self.app)
+            screen.show_banner = Mock()
+            screen.update()
+            title, line = screen.show_banner.call_args.args
+            self.assertEqual(title, self.app.music.track.title)
+            self.assertEqual("B Back" in line, enabled)
+            if not enabled:
+                self.assertIn(self.app.music.track.artist, line)
 
     def test_keys(self):
         m = self.app.music
