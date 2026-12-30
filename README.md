@@ -57,7 +57,7 @@ Modern Plex apps assume widescreen HDTVs — 1-pixel borders shimmer at 480i, fi
 
 **Requirements:** **Batocera 43 (`x86_64`)**, a Plex Media Server, and a controller, keyboard, or media remote. Built for **480i** on a 4:3 TV (scales to **576i** on PAL sets; **240p** is not supported).
 
-Look for **0.1.1 beta** on the [Releases page](https://github.com/overscanindustries/BatoplexCRT/releases). Download the installer and its checksum together. You can also [build from source](docs/install.md#build-from-source).
+Look for **1.0 beta** on the [Releases page](https://github.com/overscanindustries/BatoplexCRT/releases). Download the installer and its checksum together. You can also [build from source](docs/install.md#build-from-source).
 
 1. Follow the [installation guide](docs/install.md) to verify and install the archive.
 2. Open **Ports > Batoplex** in EmulationStation.

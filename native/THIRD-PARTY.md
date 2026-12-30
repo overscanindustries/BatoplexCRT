@@ -1,6 +1,6 @@
 # Optional projectM visualizer
 
-The 0.1.1 beta uses the mpv spectrum. It includes no projectM binary or MilkDrop presets.
+The 1.0 beta uses the mpv spectrum. It includes no projectM binary or MilkDrop presets.
 
 The optional player links [projectM v4.1.8](https://github.com/projectM-visualizer/projectm/tree/4967dc003e5206d7df3ff447287f7609c47d2343) statically.
 The library uses the [GNU Lesser General Public License, version 2.1 or later](projectM-LICENSE.txt).

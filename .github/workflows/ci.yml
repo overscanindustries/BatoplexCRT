@@ -68,4 +68,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           sha256sum -c batoplex-*.tar.gz.sha256
-          gh release create "$GITHUB_REF_NAME" batoplex-*.tar.gz *.sha256 --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --prerelease --draft
+          version=${GITHUB_REF_NAME#v}
+          gh release create "$GITHUB_REF_NAME" batoplex-*.tar.gz *.sha256 --verify-tag --title "BatoplexCRT ${version%.0} beta" --generate-notes --prerelease --draft

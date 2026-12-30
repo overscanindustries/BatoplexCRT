@@ -6,7 +6,7 @@ You'll need SSH access to your Batocera PC (`root`; find or change the password 
 
 ## Build from source
 
-The standard **0.1.1 beta** installer includes the Ports artwork and the mpv spectrum visualizer.
+The standard **1.0 beta** installer includes the Ports artwork and the mpv spectrum visualizer.
 
 From a clean checkout with Python 3.9+, run:
 
@@ -14,20 +14,20 @@ From a clean checkout with Python 3.9+, run:
 sh tools/build.sh
 ```
 
-This creates the installer archive (`batoplex-<version>.tar.gz`) and its checksum (`batoplex-<version>.tar.gz.sha256`) in `dist/`.
+This creates the installer archive (`batoplex-1.0.0.tar.gz`) and its checksum (`batoplex-1.0.0.tar.gz.sha256`) in `dist/`.
 
 ## Verify the archive
 
-Download `batoplex-0.1.1.tar.gz` and `batoplex-0.1.1.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases). Skip this step for a local build.
+Download `batoplex-1.0.0.tar.gz` and `batoplex-1.0.0.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases). Skip this step for a local build.
 
-Open a terminal in the directory that contains both files. For a local build, use `dist/`. Replace `<version>` with `0.1.1` in each command.
+Open a terminal in the directory that contains both files. For a local build, use `dist/`.
 
 ```sh
 # macOS
-shasum -a 256 -c batoplex-<version>.tar.gz.sha256
+shasum -a 256 -c batoplex-1.0.0.tar.gz.sha256
 
 # Linux
-sha256sum -c batoplex-<version>.tar.gz.sha256
+sha256sum -c batoplex-1.0.0.tar.gz.sha256
 ```
 
 Stop if the check does not report `OK`.
@@ -37,16 +37,16 @@ Stop if the check does not report `OK`.
 1. Copy the verified archive to your Batocera PC:
 
    ```sh
-   scp batoplex-<version>.tar.gz root@<batocera-ip>:/userdata/system/
+   scp batoplex-1.0.0.tar.gz root@<batocera-ip>:/userdata/system/
    ```
 
 2. SSH into Batocera, unpack the archive, and run the installer:
 
    ```sh
    cd /userdata/system
-   tar xzf batoplex-<version>.tar.gz
-   bash batoplex-<version>/install.sh
-   rm -rf batoplex-<version> batoplex-<version>.tar.gz
+   tar xzf batoplex-1.0.0.tar.gz
+   bash batoplex-1.0.0/install.sh
+   rm -rf batoplex-1.0.0 batoplex-1.0.0.tar.gz
    ```
 
    The installer verifies Python 3.9+, `pygame`, and `mpv`, installs the Ports entry and artwork, and refreshes the EmulationStation game list.
@@ -67,7 +67,7 @@ You can also configure this manually in EmulationStation by opening the game men
 `probe.sh` is read-only. It reports your Batocera version, Python, `pygame`, `mpv`, and active video output and mode. Pass an optional Plex server URL to test connectivity:
 
 ```sh
-bash batoplex-<version>/probe.sh http://<plex-server>:32400 > /userdata/system/batoplex-probe.txt 2>&1
+bash batoplex-1.0.0/probe.sh http://<plex-server>:32400 > /userdata/system/batoplex-probe.txt 2>&1
 ```
 
 If you share output in a bug report, include only the relevant lines and remove addresses or personal details first.
