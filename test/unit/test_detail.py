@@ -324,6 +324,43 @@ class TestDetailFocus(unittest.TestCase):
         scr.handle(inputs.DOWN)
         self.assertFalse(scr.menu_ok)
 
+    def test_back_in_rows_leaves_detail(self):
+        app = App(Prov([self.person(1)]))
+        scr = detail.DetailScreen(app, Item("9", "movie", "M"))
+        scr.handle(inputs.DOWN)
+        self.assertEqual(scr.zone, "rows")
+        scr.handle(inputs.BACK)
+        self.assertEqual(app.popped, 1)
+
+    def test_summary_overlay_wraps_scrolls_and_closes(self):
+        app = App(Prov([]))
+        app.settings = {"safe": {"left": 72, "right": 72, "top": 72, "bottom": 72},
+                        "button_hints": False}
+        under = detail.DetailScreen(app, Item("9", "movie", "Long Movie"))
+        long_text = " ".join(["Word%d" % i for i in range(180)])
+        ov = detail.SummaryOverlay(app, under, "Long Movie", long_text)
+        x, y, w, h, lines, fit, scrollable = ov._layout()
+        self.assertTrue(scrollable)
+        self.assertGreater(len(lines), fit)
+        self.assertGreaterEqual(x, 72)
+        self.assertGreaterEqual(y, 72)
+        self.assertLessEqual(x + w, 640 - 72)
+        self.assertLessEqual(y + h, 480 - 72)
+        ov.handle(inputs.DOWN)
+        self.assertEqual(ov.top, 1)
+        surf = pygame.Surface((641, 480))
+        app.canvas = surf
+        app.images = type("I", (), {"version": 0, "get": lambda *a, **k: None})()
+        app.music = None
+        app.sources = None
+        app.watchlist = type("W", (), {"item_state": lambda *a: False, "visible": lambda *a: False})()
+        app.inputs = type("In", (), {"is_pad": True})()
+        ov.draw(surf)
+        ov.handle(inputs.UP)
+        self.assertEqual(ov.top, 0)
+        ov.handle(inputs.BACK)
+        self.assertEqual(app.popped, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

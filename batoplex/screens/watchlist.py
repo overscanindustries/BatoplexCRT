@@ -303,7 +303,7 @@ class WatchlistScreen(Screen):
         s.fill(C["bg"])
         self.grid.draw(s)
         line = self.grid.focus_line()
-        self.topbar(s, line or "Watchlist", root=self.root, title=bool(line), show_menu=True)
+        self.topbar(s, line or "Watchlist", root=self.root, title=bool(line))
         if self.show_hints:
             hints = [("A", "Select"), ("X", "Sort"), ("Y", "Filter"), ("menu", "Options")] \
                 if self.is_pad else [("A", "Select"), ("menu", "Options"), ("B", "Back")]

@@ -487,7 +487,7 @@ class HomeScreen(Screen):
                 s.blit(self._back_plate(s), (0, 0))
             s.fill(C["bg"], (0, BH, 641, 480 - BH))
         if not self.embedded:
-            self.topbar(s, self.name, root=self.root, show_menu=True)
+            self.topbar(s, self.name, root=self.root)
         sy = self.safe["top"] + 44 + self.top_extra     # state text: the content's top left
         sw = 640 - self.safe["right"] - g["x"]
         if self.late(self.loading and not self.rows):

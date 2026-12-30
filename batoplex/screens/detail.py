@@ -10,7 +10,7 @@ from .. import anim, draw, inputs, tokens
 from ..model import Row
 from ..tokens import C, DETAIL
 from ..overlay import icon
-from . import Screen, ep_code, fmt_clock, meta_line
+from . import Overlay, Screen, ep_code, fmt_clock, meta_line
 
 PW, PH = DETAIL["poster"]
 ROW_ORDER = ("cast", "extras", "related")          # stock Plex order; an empty row is left out
@@ -199,9 +199,7 @@ class DetailScreen(Screen):
         return rows + item_rows(self, it, watch=watch)
 
     def _show_summary(self):
-        from .system import ConfirmDialog
-        self.app.overlay(ConfirmDialog(
-            self.app, self, self.full.summary, "Close", lambda: None, no_label="Back", focus=0))
+        self.app.overlay(SummaryOverlay(self.app, self, self.full.hero_title, self.full.summary))
 
     def menu_items(self):
         if self.zone == "rows" and self.home is not None:
@@ -245,7 +243,9 @@ class DetailScreen(Screen):
     def handle(self, a):
         self.anim = True
         if self.zone == "rows":
-            if a == inputs.BACK or (a == inputs.UP and self.home.r == 0):
+            if a == inputs.BACK:
+                self.app.pop()
+            elif a == inputs.UP and self.home.r == 0:
                 self._set_zone("top")
             elif a == inputs.OK:
                 it = self.home.item
@@ -360,7 +360,7 @@ class DetailScreen(Screen):
         self._iv = self.app.images.version
         raised, track = self._draw_back(s)
         if self.zone == "rows" and self.home is not None:
-            self.topbar(s, self.full.hero_title, show_menu=True)
+            self.topbar(s, self.full.hero_title)
             self.home.draw(s)
         else:
             self._draw_top(s, raised, track)
@@ -382,7 +382,7 @@ class DetailScreen(Screen):
             sn = src.server_name(it.server_id)
             if sn:
                 top_lbl = "%s • %s" % (top_lbl, sn)
-        self.topbar(s, top_lbl, show_menu=True)
+        self.topbar(s, top_lbl)
         # Rhythm: flexible gap under the top bar, 4 px inside a group,
         # 20 px between groups, the lowest line 8 px above the safe bottom.
         x = sf["left"]
@@ -583,3 +583,68 @@ def tinted_scrim(tint):
     m = draw.cached("detail_scrim_mask", scrim_mask).copy()
     m.fill((*tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
     return m
+
+
+class SummaryOverlay(Overlay):
+    """Full title summary in body text inside a raised panel; scrolls if longer than the box."""
+    name = "SUMMARY"
+    LINE_H = 26
+
+    def __init__(self, app, under, title, text):
+        super().__init__(app, under)
+        self.title = title or ""
+        self.text = text or ""
+        self.top = 0
+
+    def _layout(self):
+        x0, y0, x1, y1 = draw.safe_box(self.safe)
+        pad = tokens.DIALOG_PAD
+        w = min(480, x1 - x0)
+        avail = max(self.LINE_H, (y1 - y0) - 2 * pad - 28 - 12 - 16 - 24)
+        fit = max(1, avail // self.LINE_H)
+        tw = max(40, w - 2 * pad)
+        lines = draw.wrap(self.text, "body", tw, 200) or [""]
+        scrollable = len(lines) > fit
+        if scrollable:
+            tw = max(40, w - 2 * pad - 12)
+            lines = draw.wrap(self.text, "body", tw, 200) or [""]
+        vis = min(len(lines), fit)
+        h = min(y1 - y0, draw.even(2 * pad + 28 + 12 + vis * self.LINE_H + 16 + 24))
+        x = x0 + (x1 - x0 - w) // 2
+        y = max(y0, (y0 + (y1 - y0 - h) // 2) // 4 * 4)
+        return x, y, w, h, lines, fit, scrollable
+
+    def handle(self, a):
+        _x, _y, _w, _h, lines, fit, _scr = self._layout()
+        max_top = max(0, len(lines) - fit)
+        if a == inputs.UP:
+            self.top = max(0, self.top - 1)
+        elif a == inputs.DOWN:
+            self.top = min(max_top, self.top + 1)
+        elif a in (inputs.LB, inputs.LT):
+            self.top = max(0, self.top - fit)
+        elif a in (inputs.RB, inputs.RT):
+            self.top = min(max_top, self.top + fit)
+        elif a in (inputs.BACK, inputs.OK):
+            self.app.pop()
+        elif a == inputs.QUIT:
+            self.app.quit()
+
+    def draw(self, s):
+        self.draw_under(s)
+        x, y, w, h, lines, fit, scrollable = self._layout()
+        pad = tokens.DIALOG_PAD
+        draw.panel_fill(s, (x, y, w, h))
+        draw.text(s, self.title, "heading", C["text"], x + pad, y + pad, w=w - 2 * pad)
+        ty = y + pad + 40
+        tw = w - 2 * pad - (12 if scrollable else 0)
+        self.top = max(0, min(self.top, max(0, len(lines) - fit)))
+        for ln in lines[self.top:self.top + fit]:
+            draw.text(s, ln, "body", C["text2"], x + pad, ty, w=tw)
+            ty += self.LINE_H
+        if scrollable:
+            sh = fit * self.LINE_H
+            draw.scrollbar(s, x + w - pad - tokens.SCROLLBAR_W, y + pad + 40, sh,
+                           self.top, fit, len(lines))
+        hints = [("updown", "Scroll"), ("B", "Close")] if scrollable else [("B", "Close")]
+        draw.hints(s, hints, x + pad, y + h - pad - 24, w - 2 * pad)

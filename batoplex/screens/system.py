@@ -214,7 +214,7 @@ class ExitDialog(ConfirmDialog):
     name = "EXIT"
 
     def __init__(self, app, under, on_no=None):
-        super().__init__(app, under, "Exit Batoplex?", "Exit", app.quit, focus=1, on_no=on_no)
+        super().__init__(app, under, "Exit Batoplex?", "Exit", app.quit, focus=0, on_no=on_no)
 
 
 # Playback: Plex names and values (Plex TV apps, "Player" settings).

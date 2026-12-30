@@ -253,6 +253,7 @@ class TestPanelReturn(unittest.TestCase):
         PanelScreen.handle(panel, inputs.BACK)
         dlg = app.stack[-1]
         self.assertIsInstance(dlg, system.ExitDialog)
+        self.assertEqual(dlg.focus, 0)
         dlg.handle(inputs.BACK)
         self.assertEqual(app.panels, ["more"])
         app.quit.assert_not_called()

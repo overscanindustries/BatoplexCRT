@@ -357,15 +357,15 @@ class EpisodeScreen(Screen):
                                           "" if len(self.seasons) == 1 else "s")
         iw = draw.width(info, "small") + 16 if info else 0
         cx = right - self.topbar(s, "" if self.in_title else self.show_title, reserve=iw,
-                                 page=True, show_menu=True)
+                                 page=True)
         if self.in_title:                         # the show title has the control focus
             tw = min(draw.width(self.show_title, "heading") + 2 * tokens.INSET,
-                     cx - 16 - 36 - iw - x)
+                     cx - 16 - iw - x)
             draw.focus_fill(s, (x, top - 2, tw, tokens.CHIP_H))
             draw.text(s, self.show_title, "heading", C["ink"], x + tokens.INSET, top,
                       w=tw - 2 * tokens.INSET)
         if info:
-            draw.text(s, info, "small", C["text2"], cx - 16 - 36, top, align="right")
+            draw.text(s, info, "small", C["text2"], cx - 16, top, align="right")
         if self.error and not self.seasons:
             draw.state(s, x, g["ly"], right - x, "Can't load this show", self.retry_line)
             return
