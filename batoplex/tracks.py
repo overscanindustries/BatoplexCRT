@@ -95,9 +95,7 @@ def label(t):
     """Menu and toast text for a track. None means subtitles off."""
     if t is None:
         return "None"
-    name = lang_name(t)
-    if not name:
-        return t.display_title or "Track %d" % ((t.index or 0) + 1)
+    name = lang_name(t) or t.display_title or "Track %d" % ((t.index or 0) + 1)
     bits = [name]
     if t.kind == SUB:
         if t.forced:
@@ -126,11 +124,16 @@ def label(t):
 # ---------------------------------------------------------------- choice
 
 def _match(cands, pref):
-    """Best track for a remembered preference: language, then forced, then SDH."""
+    """Best track for a remembered preference: language, then title (if saved), then forced/SDH."""
     lang = pref.get("lang")
     same = [t for t in cands if lang and t.language_code == lang]
     if not same:
         return None
+    title = (pref.get("title") or "").strip().lower()
+    if title:
+        exact = [t for t in same if (t.title or "").strip().lower() == title]
+        if exact:
+            return exact[0]
     for want in ((pref.get("forced", False), pref.get("sdh", False)),
                  (pref.get("forced", False), None)):
         hit = [t for t in same if t.forced == want[0] and (want[1] is None or t.sdh == want[1])]
@@ -141,15 +144,15 @@ def _match(cands, pref):
 
 def choose_audio(tracks, memory=None):
     """Audio track to play, or None for the mpv default.
-    Order: the Plex selection, then this box's memory for the show."""
+    Order: this box's per-show memory first, then Plex's selected stream."""
     au = audio(tracks)
-    sel = next((t for t in au if t.selected), None)
-    if sel:
-        return sel
     if memory and memory.get("audio"):
         hit = _match(au, memory["audio"])
         if hit:
             return hit
+    sel = next((t for t in au if t.selected), None)
+    if sel:
+        return sel
     return None
 
 

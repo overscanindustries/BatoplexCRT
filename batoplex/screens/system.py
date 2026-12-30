@@ -792,8 +792,9 @@ class PlayingScreen(Screen):
             draw.error_line(s, pb.message or "Can't play this video", sf["left"], 236, w,
                             style="body")
         else:
-            draw.text(s, self.message, "body", C["text2"], sf["left"], 236, w=w)
+            msg = getattr(pb, "start_msg", None) or self.message
+            draw.text(s, msg, "body", C["text2"], sf["left"], 236, w=w)
         if err:
-            self.hintbar(s, [("A", "OK")])
+            self.hintbar(s, [("A", "Retry"), ("B", "Back")])
         elif pb.session == "starting":
             self.hintbar(s, [("B", "Cancel")])

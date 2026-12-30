@@ -209,8 +209,9 @@ class TestStart(Base):
         m.fire("client-message", args=["bp", "right"])
         self.c.tick()
         self.assertIn(["seek", 30], m.cmds)
-        m.fire("client-message", args=["bp", "back"])
-        m.fire("client-message", args=["bp", "back"])
+        m.fire("client-message", args=["bp", "back"])   # closes mini bar
+        m.fire("client-message", args=["bp", "back"])   # arms stop
+        m.fire("client-message", args=["bp", "back"])   # stops
         self.c.tick()
         self.assertEqual(self.c.session, playback.IDLE)
 
@@ -232,7 +233,7 @@ class TestStart(Base):
         self.assertEqual(self.c.session, playback.ERROR)
         self.c.tick()
         self.assertEqual(self.c.session, playback.ERROR)
-        self.c.action(inputs.OK)
+        self.c.action(inputs.BACK)
         self.assertEqual(self.c.session, playback.IDLE)
         self.assertTrue(self.c.pop_result()["error"])
 
@@ -261,6 +262,7 @@ class TestStart(Base):
         self.mpvs[-1].fire("file-loaded")
         self.c.tick()
         self.c.action(inputs.BACK)
+        self.c.action(inputs.BACK)
         self.c.pop_result()
         self.c.play(Item("2", "movie", "Other", duration_ms=60000), self.p)
         self.c.tick()
@@ -276,7 +278,10 @@ class TestStart(Base):
         # Plain copy on screen; the cause stays in the log and the result.
         self.assertEqual(self.c.message, playback.ERROR_COPY)
         self.assertTrue(any("404" in ln for ln in logs.output))
-        self.c.action(inputs.OK)
+        self.c.action(inputs.OK)                 # Retry on error
+        self.c.tick()
+        self.assertEqual(self.c.session, playback.ERROR)
+        self.c.action(inputs.BACK)               # Back dismisses error
         self.assertIn("404", self.c.pop_result()["error"])
 
 
@@ -289,6 +294,7 @@ class TestEnd(Base):
         m = self.mpvs[-1]
         m.fire("file-loaded")
         self.c.tick()
+        self.c.action(inputs.BACK)
         self.c.action(inputs.BACK)
         self.assertEqual(self.c.pop_result()["position_ms"], 20000)
 
@@ -304,8 +310,9 @@ class TestEnd(Base):
         self.clock.t += playback.REWIND_AFTER_PAUSE_S
         self.c.action(playback.PLAYPAUSE)
         self.assertIn(["seek", -10], m.cmds)
-        self.c.action(inputs.BACK)
-        self.c.action(inputs.BACK)
+        self.c.action(inputs.BACK)               # closes bar
+        self.c.action(inputs.BACK)               # arms stop
+        self.c.action(inputs.BACK)               # stops
         result = self.c.pop_result()
         self.assertEqual(result["position_ms"], 20000)
         self.assertFalse(result["watched"])
@@ -316,7 +323,10 @@ class TestEnd(Base):
         m = self.start()
         m.prop("time-pos", 30.0)
         self.c.tick()
-        self.c.action(inputs.BACK)                              # stock Plex: B stops
+        self.c.action(inputs.BACK)                              # first B arms stop guard
+        self.assertEqual(self.c.session, playback.PLAYING)
+        self.assertEqual(self.c.toast[0], "Press Back again to stop")
+        self.c.action(inputs.BACK)                              # second B within 2s stops
         self.assertEqual(self.c.session, playback.IDLE)
         r = self.c.pop_result()
         self.assertEqual(r["position_ms"], 30000)
@@ -350,6 +360,7 @@ class TestEnd(Base):
                 m.prop("eof-reached", True)
                 self.c.tick()
             else:
+                self.c.action(inputs.BACK)
                 self.c.action(inputs.BACK)
             r = self.c.pop_result()
             self.assertEqual(self.p.calls, [], end)
@@ -405,7 +416,7 @@ class TestQaRound1(Base):
         for m in self.mpvs:
             self.assertNotIn("loadfile", m.names())
             self.assertFalse(m.alive)
-        self.c.action(inputs.OK)
+        self.c.action(inputs.BACK)
         self.assertEqual(self.c.session, playback.IDLE)
 
     def test_retry_uses_a_new_socket(self):
@@ -422,7 +433,7 @@ class TestQaRound1(Base):
         self.item.view_offset_ms = 123000
         self.c.play(self.item, self.p)
         self.c.tick()
-        self.c.action(inputs.OK)
+        self.c.action(inputs.BACK)
         self.assertEqual(self.c.pop_result()["position_ms"], 123000)
 
     def test_eof_far_from_end_is_not_watched(self):
@@ -609,7 +620,9 @@ class TestControls(Base):
         self.c.action(inputs.BACK)                    # closes the bar, keeps playing
         self.assertFalse(self.c.bar)
         self.assertEqual(self.c.session, playback.PLAYING)
-        self.c.action(inputs.BACK)
+        self.c.action(inputs.BACK)                    # arms double-press stop
+        self.assertEqual(self.c.session, playback.PLAYING)
+        self.c.action(inputs.BACK)                    # second B stops
         self.assertEqual(self.c.session, playback.IDLE)
 
     def test_a_opens_bar_on_pause_then_pauses(self):
@@ -659,8 +672,8 @@ class TestControls(Base):
         self.assertEqual(self.c.bar_row, "buttons")
         self.c.action(inputs.RIGHT)
         self.c.action(inputs.RIGHT)
-        self.c.action(inputs.RIGHT)                   # stops at the last button
-        self.assertEqual(self.c.bar_btn, 2)
+        self.c.action(inputs.RIGHT)                   # stops at the last button (Stop)
+        self.assertEqual(self.c.bar_btn, 3)
         self.assertNotIn("seek", m.names())
         self.c.action(inputs.OK)                      # Stop
         self.assertEqual(self.c.session, playback.IDLE)
@@ -869,6 +882,7 @@ class TestUpNext(UpNextBase):
         m.prop("time-pos", 10.0)
         self.c.tick()
         self.assertEqual(self.c.session, playback.PLAYING)
+        self.c.action(inputs.BACK)
         self.c.action(inputs.BACK)
         r = self.c.pop_result()
         self.assertEqual(r["item_id"], "e2")
@@ -1086,6 +1100,7 @@ class TestQaRound3(UpNextBase):
         self.assertEqual(self.c.session, playback.PLAYING)     # no Up Next at 10 %
         m.prop("time-pos", 20.0)
         self.c.tick()
+        self.c.action(inputs.BACK)
         self.c.action(inputs.BACK)
         self.assertFalse(self.c.pop_result()["watched"])
 
@@ -1343,9 +1358,9 @@ class TestPlaybackMenu(UpNextBase):
         self.c.action(inputs.MENU)
         self.c.tick()
         rows = [k for k, _l in self.c.pmenu["rows"]]
-        self.assertEqual(rows, ["subs", "audio", "aspect", "start", "next", "stop"])
+        self.assertEqual(rows, ["subs", "audio", "aspect", "night", "start", "next", "stop"])
         self.assertEqual(self.overlays[-1].shown.get(1)[0], "pmenu")
-        for _ in range(4):
+        for _ in range(5):
             self.c.action(inputs.DOWN)          # Next Episode
         self.c.action(inputs.OK)
         self.c.tick()
@@ -1356,7 +1371,8 @@ class TestPlaybackMenu(UpNextBase):
 
     def test_bar_has_prev_next_for_episodes(self):
         m = self.go()
-        self.assertEqual([k for k, _l in self.c._bar_buttons()], ["pause", "next", "subs", "stop"])
+        self.assertEqual([k for k, _l in self.c._bar_buttons()],
+                         ["pause", "next", "subs", "more", "stop"])
         self.c.action(playback.NEXT)            # remote Next key: next episode
         self.c.tick()
         self.assertIn(["loadfile", "http://x/e2.mkv", "replace"], m.cmds)
@@ -1364,8 +1380,8 @@ class TestPlaybackMenu(UpNextBase):
         m.fire("file-loaded")
         m.prop("time-pos", 3.0)
         self.c.tick()
-        self.assertEqual([k for k, _l in self.c._bar_buttons()], ["pause", "prev", "next", "subs",
-                                                                   "stop"])
+        self.assertEqual([k for k, _l in self.c._bar_buttons()],
+                         ["pause", "prev", "next", "subs", "more", "stop"])
         self.c.action(playback.PREV)
         self.c.tick()
         self.assertIn(["loadfile", "http://x/e1.mkv", "replace"], m.cmds)
@@ -1373,7 +1389,7 @@ class TestPlaybackMenu(UpNextBase):
     def test_play_from_start_and_close(self):
         m = self.go()
         self.c.action(inputs.MENU)
-        for _ in range(3):
+        for _ in range(4):
             self.c.action(inputs.DOWN)          # Play from Start
         self.c.action(inputs.OK)
         self.assertIn(["seek", "0", "absolute"], m.cmds)
@@ -1388,8 +1404,8 @@ class TestPlaybackMenu(UpNextBase):
         m = self.start()
         self.c.tick()
         self.c.action(inputs.MENU)
-        self.assertEqual([k for k, _l in self.c.pmenu["rows"]], ["subs", "audio", "aspect", "start",
-                                                               "stop"])
+        self.assertEqual([k for k, _l in self.c.pmenu["rows"]],
+                         ["subs", "audio", "aspect", "night", "start", "stop"])
         self.c.action(inputs.BACK)
         self.c.action(playback.NEXT)
         self.assertIn(["seek", playback.CHAPTERLESS_JUMP_S], m.cmds)
@@ -1463,7 +1479,7 @@ class TestQaRound5(UpNextBase):
         m.prop("time-pos", 2.2)
         self.c.tick()
         self.c.action(inputs.MENU)
-        for _ in range(3):
+        for _ in range(4):
             self.c.action(inputs.DOWN)
         self.c.action(inputs.OK)                   # Play from Start
         self.assertEqual(self.c.marker_seen, set())
@@ -2148,3 +2164,82 @@ class TestPrefetchTranscode(TestPrefetch):
             self.clock.t += 1.0
         self.assertLessEqual(len(self.p.asked), 4)
         self.assertGreaterEqual(self.p.stops, len(self.p.asked) - 1)
+
+
+class TestWorkstream5UX(UpNextBase):
+    def test_back_stop_guard_expires_after_two_seconds(self):
+        self.make()
+        self.start()
+        self.c.action(inputs.BACK)
+        self.assertEqual(self.c.session, playback.PLAYING)
+        self.assertEqual(self.c.toast[0], "Press Back again to stop")
+        self.clock.t += 2.5
+        self.c.action(inputs.BACK)
+        self.assertEqual(self.c.session, playback.PLAYING)
+        self.c.action(inputs.BACK)
+        self.assertEqual(self.c.session, playback.IDLE)
+
+    def test_upnext_playpause_pauses_countdown_and_video(self):
+        m = self.go()
+        m.prop("time-pos", 59.0)
+        m.prop("eof-reached", True)
+        self.c.tick()
+        self.assertEqual(self.c.session, playback.UP_NEXT)
+        self.c.action(playback.PLAYPAUSE)
+        self.assertTrue(self.c.upnext["paused"])
+        self.clock.t += 30
+        self.c.tick()
+        self.assertEqual(self.c.session, playback.UP_NEXT)
+        self.c.action(playback.PLAYPAUSE)
+        self.assertFalse(self.c.upnext["paused"])
+
+    def test_live_night_audio_toggle_sets_af(self):
+        self.make()
+        m = self.start()
+        self.c.action(inputs.MENU)
+        rows = [k for k, _ in self.c.pmenu["rows"]]
+        self.c.pmenu["focus"] = rows.index("night")
+        self.c.action(inputs.OK)
+        self.assertTrue(self.c.settings["night_audio"])
+        self.assertIn(["set_property", "af", playback.NIGHT_AF], m.cmds)
+        self.c.action(inputs.OK)
+        self.assertFalse(self.c.settings["night_audio"])
+        self.assertIn(["set_property", "af", ""], m.cmds)
+
+    def test_display_mode_live_preview_reverts_on_back(self):
+        self.make()
+        m = self.start()
+        m.prop("video-params", {"aspect": 16.0 / 9.0})
+        self.c.tick()
+        self.c.action(inputs.MENU)
+        rows = [k for k, _ in self.c.pmenu["rows"]]
+        self.c.pmenu["focus"] = rows.index("aspect")
+        self.c.action(inputs.OK)
+        orig = self.c.aspect
+        self.c.action(inputs.DOWN)
+        self.assertNotEqual(self.c.aspect, orig)
+        self.c.action(inputs.BACK)
+        self.assertEqual(self.c.aspect, orig)
+
+    def test_premature_eof_reports_connection_lost(self):
+        self.make()
+        m = self.start()
+        m.prop("time-pos", 15.0)
+        self.c.tick()
+        m.fire("end-file", reason="eof")
+        self.c.tick()
+        r = self.c.pop_result()
+        self.assertEqual(r["error"], "Connection lost")
+
+    def test_sleep_timer_warning_and_badge(self):
+        from batoplex.sleep import SleepTimer
+        self.make()
+        st = SleepTimer(clock=self.clock)
+        st.set(15)
+        self.assertEqual(st.badge(), "Sleep 15m")
+        self.assertFalse(st.warn_due())
+        self.clock.t += 14 * 60 + 5
+        self.assertTrue(st.warn_due())
+        self.assertFalse(st.warn_due())
+        st.set("end")
+        self.assertEqual(st.badge(), "Sleep: End")

@@ -101,7 +101,8 @@ class TestChoice(unittest.TestCase):
     def test_audio_choice(self):
         self.ja.selected = True
         self.assertIs(tracks.choose_audio(self.ts), self.ja)
-        self.assertIs(tracks.choose_audio(self.ts, {"audio": {"lang": "eng"}}), self.ja)
+        # Per-show memory overrides Plex's default selected audio stream.
+        self.assertIs(tracks.choose_audio(self.ts, {"audio": {"lang": "eng"}}), self.en_a)
         self.ja.selected = False
         self.assertIs(tracks.choose_audio(self.ts, {"audio": {"lang": "eng"}}), self.en_a)
         self.assertIsNone(tracks.choose_audio([T(1, "sub")]))

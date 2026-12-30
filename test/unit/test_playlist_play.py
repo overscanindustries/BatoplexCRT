@@ -147,6 +147,7 @@ class TestFixedQueue(FixedBase):
         m = self.loaded()
         self.assertIn(["loadfile", "http://A/m1.mkv", "replace"], m.cmds)
         self.c.action(inputs.BACK)
+        self.c.action(inputs.BACK)
         r = self.c.pop_result()
         self.assertEqual([f["item_id"] for f in r["files"]], ["m1"])   # the failed one: nothing
         self.assertNotIn("scrobble", self.p.states())
@@ -157,6 +158,7 @@ class TestFixedQueue(FixedBase):
         self.end(m)
         self.assertIn(["loadfile", "http://B/m1.mkv", "replace"], m.cmds)
         self.loaded()
+        self.c.action(inputs.BACK)
         self.c.action(inputs.BACK)
         self.assertIn("stopped", b.states())                    # its report goes to B
         self.assertNotIn(("play_info", "m1"), self.p.calls)

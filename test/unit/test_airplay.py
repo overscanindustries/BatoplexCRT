@@ -52,7 +52,7 @@ class AirPlayTests(unittest.TestCase):
             self.assertIsNone(airplay.stream_id(43))
 
     def test_sync_offset(self):
-        self.assertIn(("sync", "Local delay: 550 ms"), self.out.rows())
+        self.assertIn(("sync", "TV Speaker Sync: 550 ms"), self.out.rows())
         with patch.object(airplay.config, "atomic_write") as write:
             self.out.change("sync", inputs.RIGHT)
             self.assertEqual(self.out.local_ms, 560)

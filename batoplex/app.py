@@ -1272,8 +1272,13 @@ class App:
         return None
 
     def _sleep_tick(self):
-        """Sleep Timer (sleep.SleepTimer.tick): at the time, stop the video and the music;
-        the screen saver follows."""
+        """Sleep Timer (sleep.SleepTimer.tick): warn at 1 minute, then stop video/music."""
+        if self.sleep.warn_due():
+            msg = "Sleep Timer: 1m left • Open Options to extend"
+            if self.playing:
+                self.playback.say(msg, 4.0)
+            else:
+                self.toast(msg)
         r = self.sleep.tick(self._play_key())
         if r == "stop":
             L.info("sleep timer: stop")
@@ -1281,8 +1286,10 @@ class App:
                 self.playback.stop_now()
             if self.music.active:
                 self.music.stop()
+            self.toast("Playback stopped by Sleep Timer")
         elif r == "moved":
             self.music.sleep_changed()            # the new music gets its next entry back
+            self.toast("Sleep Timer cleared")
 
     def open_sleep_menu(self):
         """Now Playing > Sleep Timer: the choices as a menu (Plexamp has it in its menu)."""

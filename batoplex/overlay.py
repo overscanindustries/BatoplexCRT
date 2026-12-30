@@ -274,28 +274,32 @@ def bar_top(safe):
 
 
 def draw_bar(surf, m, safe, rec=None, oy=0):
-    """Full control bar. m: dict with title, buttons [(icon, label)], focus_row
-    ("seek"|"buttons"), focus_btn, pos_s, dur_s, scrub_s, markers [(start_s, end_s)], chapters.
-    A raised band; the buttons are bare icons at rest (stock Plex) with the control focus
-    fill."""
+    """Full control bar: title & end time at top, seekbar in the middle, action buttons
+    below (matching Now Playing so Up -> seekbar and Down -> buttons)."""
     rec = rec or Recorder()
     w0, h0 = surf.get_size()
     draw.panel_fill(surf, (0, 0, w0, h0))
     left, right = safe["left"], 640 - safe["right"]
     w = right - left
-    btn_lbl = ""
-    if m.get("focus_row") == "buttons" and m.get("buttons"):
-        btn_lbl = m["buttons"][m.get("focus_btn", 0)][1]
-    lw = draw.width(btn_lbl, "label") if btn_lbl else 0
-    rec.text(surf, m.get("title", ""), "heading", C["text"], left, 12, w=w - lw - 24, oy=oy)
-    if btn_lbl:
-        rec.text(surf, btn_lbl, "label", C["text2"], right, 14, align="right", oy=oy)
+    meta_parts = [p for p in (m.get("sleep") or "", m.get("ends") or "") if p]
+    meta_str = " • ".join(meta_parts)
+    mw = draw.width(meta_str, "small") if meta_str else 0
+    rec.text(surf, m.get("title", ""), "heading", C["text"], left, 10,
+             w=w - mw - (16 if mw else 0), oy=oy)
+    if meta_str:
+        rec.text(surf, meta_str, "small", C["text2"], right, 12, align="right", oy=oy)
+    _seek(surf, m, left, w, 46, rec, oy, focus=m.get("focus_row", "seek") == "seek")
     bx = left
     for i, (ic, _lbl) in enumerate(m.get("buttons") or []):
         foc = m.get("focus_row") == "buttons" and i == m.get("focus_btn", 0)
-        draw.button(surf, (bx, 44, BTN_W, BTN_H), icon=_icon(ic), focused=foc, rest=C["raised"])
+        draw.button(surf, (bx, 86, BTN_W, BTN_H), icon=_icon(ic), focused=foc, rest=C["raised"])
         bx += BTN_W + BTN_GAP
-    _seek(surf, m, left, w, 92, rec, oy, focus=m.get("focus_row", "seek") == "seek")
+    btn_lbl = ""
+    if m.get("focus_row") == "buttons" and m.get("buttons"):
+        btn_lbl = m["buttons"][m.get("focus_btn", 0)][1]
+    if btn_lbl:
+        room = max(0, right - bx - 8)
+        rec.text(surf, btn_lbl, "label", C["text2"], right, 94, w=room, align="right", oy=oy)
     return rec
 
 
@@ -303,14 +307,28 @@ def _seek(surf, m, left, w, y, rec, oy, focus=True):
     draw.seekbar(surf, left, y, w, m.get("pos_s", 0), m.get("dur_s"), focused=focus,
                  scrub_s=m.get("scrub_s"), markers=m.get("markers") or (),
                  chapters=m.get("chapters") or (), rec=rec, oy=oy)
+    if m.get("scrub_s") is not None and m.get("dur_s"):
+        # Show dim tick at original playback position plus signed delta / speed tier.
+        orig = max(0.0, min(1.0, (m.get("pos_s") or 0) / m["dur_s"]))
+        ox_tick = left + int(w * orig)
+        draw.rect(surf, C["dim"], (ox_tick - 1, y - 4, 2, 12))
+        delta = int(m["scrub_s"] - (m.get("pos_s") or 0))
+        sign = "+" if delta >= 0 else "-"
+        tag = "%s%s" % (sign, fmt_time(abs(delta)))
+        if m.get("scrub_speed"):
+            tag += " • %s" % m["scrub_speed"]
+        rec.text(surf, tag, "small", C["text"], left, y + 12, w=w, align="center", oy=oy)
 
 
 ROW_H = tokens.ROW_PITCH
 
 
 def panel_rect(n_rows, safe):
-    """Track panel: the menu's place and size, the tabs in its header."""
-    return draw.menu_rect(safe, max(1, n_rows))
+    """Track panel: wider than MENU_W (up to 420 px) so language/codec/SDH tags stay legible."""
+    x0, _y0, x1, y1 = draw.safe_box(safe)
+    w = min(420, x1 - x0)
+    h = draw.menu_h(max(1, n_rows))
+    return x1 - w, _even(y1 - 8 - h), w, h
 
 
 def draw_panel(surf, m, rec=None, ox=0, oy=0):
@@ -323,8 +341,10 @@ def draw_panel(surf, m, rec=None, ox=0, oy=0):
     pad = tokens.PANEL_PAD
     sel = 0 if m["tab"] == "sub" else 1
     cx = w - pad - tokens.INSET - tokens.CUE
-    draw.tabs(surf, ["Subtitles", "Audio"], sel, False, pad + tokens.INSET - 12, cx - 8, 8,
+    draw.tabs(surf, ["Subtitles", "Audio"], sel, False, pad + tokens.INSET - 12, cx - 24, 8,
               rec=rec, ox=ox, oy=oy, bg=C["raised"])
+    draw.triangle_left(surf, C["dim"], cx - 18, 18, size=8)
+    draw.triangle_right(surf, C["dim"], cx - 6, 18, size=8)
     y = 44
     n = len(m["rows"])
     for i, (label, active) in enumerate(m["rows"]):
@@ -370,16 +390,27 @@ SKIP_H, SKIP_SHOW_S = tokens.CTRL_H, 8.0
 
 def skip_rect(label, safe, bar_open):
     """Skip Intro / Skip Credits: bottom right, above the bar or the mini bar."""
-    w = draw.width(label, "label") + 2 * tokens.BTN_PAD
+    w = 24 + 8 + draw.width(label, "label") + 2 * tokens.BTN_PAD
     above = bar_top(safe) if bar_open else mini_top(safe)
     return 640 - safe["right"] - w, _even(above - 8 - SKIP_H), w, SKIP_H
 
 
-def draw_skip(surf, label, rec=None, ox=0, oy=0):
-    """The skip button has focus when it shows (stock Plex), so it is drawn focused."""
+def draw_skip(surf, label, rec=None, ox=0, oy=0, focused=True):
+    """Skip Intro / Skip Credits button with an [A] glyph badge."""
     rec = rec or Recorder()
     w, h = surf.get_size()
-    draw.button(surf, (0, 0, w, h), label, focused=True, rec=rec, ox=ox, oy=oy)
+    if focused:
+        draw.focus_fill(surf, (0, 0, w, h))
+        fg, bg = C["ink"], C["focus"]
+    else:
+        draw.panel_fill(surf, (0, 0, w, h))
+        fg, bg = C["text"], C["raised"]
+    gx, gy = tokens.BTN_PAD, (h - 24) // 2
+    pygame.draw.circle(surf, fg, (gx + 12, gy + 12), 12)
+    f = fonts.get("bold", 16)
+    img = f.render("A", True, bg)
+    surf.blit(img, (gx + 12 - img.get_width() // 2, _even(gy + 12 - img.get_height() // 2)))
+    rec.text(surf, label, "label", fg, gx + 24 + 8, 8, ox=ox, oy=oy)
     return rec
 
 
@@ -421,16 +452,16 @@ def card_rect(safe):
     return x, y, w, CARD_H
 
 
-def draw_card(surf, title, rec=None, ox=0, oy=0):
-    """Title, "Starting…" and the one thing B does now (a hint)."""
+def draw_card(surf, title, rec=None, ox=0, oy=0, sub="Starting…"):
+    """Title, status line and the one thing B does now (a hint)."""
     rec = rec or Recorder()
     w, h = surf.get_size()
     pad = tokens.INSET
     draw.panel_fill(surf, (0, 0, w, h))
     rec.text(surf, title, "heading", C["text"], pad, 16, w=w - 2 * pad, ox=ox, oy=oy)
     hw = 24 + 8 + draw.width("Cancel", "small")
-    rec.text(surf, "Starting…", "body", C["text2"], pad, 56, w=w - 2 * pad - hw - 16, ox=ox,
-             oy=oy)
+    rec.text(surf, sub or "Starting…", "body", C["text2"], pad, 56, w=w - 2 * pad - hw - 16,
+             ox=ox, oy=oy)
     draw.hints(surf, [("B", "Cancel")], w - pad - hw, 56, hw, rec=rec, ox=ox, oy=oy)
     return rec
 
@@ -493,10 +524,10 @@ def upnext_card_rect(safe, still=False):
     w = 640 - safe["right"] - cx
     iw = w - 2 * UPNEXT_PAD
     if still:
-        h = 16 + 28 * len(draw.wrap(STILL_Q, "heading", iw, 2)) + 8 + 48 + 16 + \
+        h = 16 + 28 * len(draw.wrap(STILL_Q, "heading", iw, 2)) + 8 + 72 + 12 + \
             2 * tokens.CTRL_H + tokens.BTN_GAP
     else:
-        h = 40 + _even(iw * THUMB_RATIO) + 12 + 92 + 24
+        h = 40 + _even(iw * THUMB_RATIO) + 12 + 92 + 24 + 24
     return cx, y, w, _even(h + UPNEXT_PAD)
 
 
@@ -535,7 +566,9 @@ def draw_upnext(surf, m, rec=None, ox=0, oy=0):
         rec.text(surf, m.get("show") or "", "label", C["text2"], pad, y, w=iw, ox=ox, oy=oy)
         if m.get("line"):
             rec.text(surf, m["line"], "label", C["text2"], pad, y + 24, w=iw, ox=ox, oy=oy)
-        by = y + 48 + 16
+        if m.get("still_left"):
+            rec.text(surf, m["still_left"], "small", C["text2"], pad, y + 48, w=iw, ox=ox, oy=oy)
+        by = y + 72 + 12
         for key, label in (("continue", "Continue"), ("stop", "Stop")):
             draw.button(surf, (pad, by, iw, tokens.CTRL_H), label,
                         focused=m.get("focus") == key, surface="raised", rec=rec, ox=ox, oy=oy)
@@ -558,9 +591,13 @@ def draw_upnext(surf, m, rec=None, ox=0, oy=0):
         rec.text(surf, m["line"], "label", C["text2"], pad, y + 32, w=iw, ox=ox, oy=oy)
     if m.get("title"):
         rec.text(surf, m["title"], "label", C["text"], pad, y + 60, w=iw, ox=ox, oy=oy)
-    if m.get("count") is not None:
+    if m.get("paused"):
+        rec.text(surf, "Paused", "label", C["text2"], pad, y + 92, w=iw, ox=ox, oy=oy)
+    elif m.get("count") is not None:
         rec.text(surf, "Starts in %ds" % m["count"], "label", C["text"], pad, y + 92, w=iw,
                  ox=ox, oy=oy)
     elif m.get("starting"):
         rec.text(surf, "Starting…", "label", C["text2"], pad, y + 92, w=iw, ox=ox, oy=oy)
+    hint = "A Play • B Stop" if m.get("eof") else "A Play • ◀ Credits • B Stop"
+    rec.text(surf, hint, "small", C["text2"], pad, y + 118, w=iw, ox=ox, oy=oy)
     return rec

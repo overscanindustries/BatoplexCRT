@@ -163,7 +163,7 @@ class TestGeometry(unittest.TestCase):
             x, y, w, h = overlay.upnext_card_rect(safe)
             iw, th = overlay.upnext_thumb_size(safe)
             self.assertEqual(iw, w - 32)
-            self.assertEqual(h, 40 + th + 12 + 92 + 24 + 16)      # 16 px under "Starts in"
+            self.assertEqual(h, 40 + th + 12 + 92 + 24 + 24 + 16)  # +24 hint + 16 pad
             self.assertLessEqual(y + h, 480 - safe["bottom"])
             hs.append(h)
         self.assertGreater(hs[0], hs[2])       # a wider card has a taller still

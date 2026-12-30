@@ -9,7 +9,9 @@ import subprocess
 import threading
 import time
 
-from . import config, inputs
+from . import config, inputs, log
+
+L = log.get("airplay")
 
 
 def connect(settings, **request):
@@ -196,19 +198,27 @@ class AirPlay:
             self.app.post(finish)
         threading.Thread(target=worker, daemon=True).start()
 
+    def summary(self):
+        if not self.selected:
+            return ""
+        names = [self.rooms.get(k, k) for k in self.selected]
+        return names[0] if len(names) == 1 else "%d speakers" % len(names)
+
     def rows(self, video=False):
         rows = [("off", "Local only")]
         if video:
-            rows.append(("delay", "Video delay: %.2f s" % self.delay))
+            rows.append(("delay", "Picture Sync: %d ms" % round(self.delay * 1000)))
         for key, name in self.rooms.items():
             level = "%d%%" % self.selected[key] if key in self.selected else "Off"
             rows.append((key, "%s  %s" % (name, level)))
-        rows.append(("sync", "Local delay: %d ms" % self.local_ms))
+        rows.append(("sync", "TV Speaker Sync: %d ms" % self.local_ms))
         return rows + [("refresh", self.status)]
 
     def change(self, key, action):
         step = -1 if action == inputs.LEFT else 1
         if key in ("delay", "sync"):
+            if action == inputs.OK:
+                return
             if key == "sync":
                 self.local_ms = max(0, min(3000, self.local_ms + 10 * step))
             else:
@@ -217,7 +227,7 @@ class AirPlay:
                 config.atomic_write(self.timing_path, json.dumps(
                     {"local_ms": self.local_ms, "video": self.delay}), mode=0o600)
             except OSError:
-                self.app.toast("Cannot save AirPlay timing.")
+                self.app.toast("Can't save AirPlay timing")
         elif key == "off":
             self.selected.clear()
         elif key in self.rooms:
@@ -229,6 +239,8 @@ class AirPlay:
             elif key in self.selected:
                 self.selected[key] = max(0, min(100, self.selected[key] + step * 5))
                 self.level_at = time.monotonic() + .25
+            elif action == inputs.RIGHT:
+                self.selected[key] = 15
 
     def open_music(self):
         from .screens.menu import MenuScreen
@@ -236,10 +248,11 @@ class AirPlay:
 
         class RoomMenu(MenuScreen):
             def refresh(self):
+                cur_k = self.rows[self.focus][0] if self.rows else None
                 self.rows = output.rows()
-                self.focus = min(self.focus, len(self.rows) - 1)
-                self.top = min(self.top, self.focus)
-
+                keys = [r[0] for r in self.rows]
+                self.focus = keys.index(cur_k) if cur_k in keys else min(self.focus, len(self.rows) - 1)
+                self._sync_top()
 
             def handle(self, a):
                 if a not in (inputs.OK, inputs.LEFT, inputs.RIGHT):
@@ -257,10 +270,14 @@ class AirPlay:
         panel.refresh()
 
     def open_video(self, player):
-        menu = player.pmenu = {"title": "AirPlay", "focus": 0}
+        prev = player.pmenu if isinstance(player.pmenu, dict) and player.pmenu.get("title") == "AirPlay" else None
+        menu = prev or {"title": "AirPlay", "focus": 0, "rows": []}
+        player.pmenu = menu
         def refresh():
+            cur_k = menu["rows"][menu["focus"]][0] if menu["rows"] and menu["focus"] < len(menu["rows"]) else None
             menu["rows"] = self.rows(True)
-            menu["focus"] = min(menu["focus"], len(menu["rows"]) - 1)
+            keys = [r[0] for r in menu["rows"]]
+            menu["focus"] = keys.index(cur_k) if cur_k in keys else min(menu["focus"], len(menu["rows"]) - 1)
         self.discover(refresh)
         refresh()
 
@@ -316,6 +333,7 @@ class AirPlay:
         if key == self.job:
             self._volume()
             return
+        prev_job = self.job
         self.stop.set()
         self.level_at = None
         self.job = key
@@ -330,13 +348,13 @@ class AirPlay:
             app.toast("AirPlay stopped. Check speakers.")
 
         def worker():
-            if stop.wait(.12):
+            if stop.wait(.60 if prev_job and prev_job[:2] == key[:2] else .12):
                 return
             try:
                 with ROUTE_LOCK:
                     send(self.settings, proc.pid, selected, stop, key[2])
-            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError):
-                pass
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as e:
+                L.info("AirPlay stopped: %s", e)
             finally:
                 app.post(ended)
         # Let the worker restore the sink and reap pw-loopback at exit.

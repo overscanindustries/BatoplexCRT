@@ -395,6 +395,8 @@ class PlaybackController:
         self.reapply = False                 # direct restart: apply s.audio/s.sub on load
         self.aspect = aspect.DEFAULT
         self.vparams = None
+        self.start_msg = "Starting…"
+        self._stop_arm = 0.0
 
     # ------------------------------------------------------------ inbox
     def _post(self, gen, fn):
@@ -487,6 +489,7 @@ class PlaybackController:
             self._discard(s)
             s.tc_stopped = False
             self.safe_mode = True
+            self.start_msg = "Retrying in compatibility mode…"
             self._drop_overlay()
             s.mpv = s.spawned = None
             self._spawn(s)
@@ -682,12 +685,15 @@ class PlaybackController:
                     self._discard(s)
                     s.tc_stopped = False         # the retry starts the same transcode again
                     self.safe_mode = True
+                    self.start_msg = "Retrying in compatibility mode…"
                     self._drop_overlay()
                     s.mpv = s.spawned = None
                     self.started_at = self.clock()
                     self._spawn(s)
                 elif not self._retry_transcode(s):
                     self._error("Can't play this file: %s" % err)
+                else:
+                    self.start_msg = "Converting video…"
         elif name == "client-message":
             args = ev.get("args") or []
             if len(args) == 2 and args[0] == "bp":
@@ -706,12 +712,15 @@ class PlaybackController:
                 self._discard(s)
                 s.tc_stopped = False
                 self.safe_mode = True
+                self.start_msg = "Retrying in compatibility mode…"
                 self._drop_overlay()
                 s.mpv = s.spawned = None
                 self.started_at = self.clock()
                 self._spawn(s)
             elif not self._retry_transcode(s):
                 self._error("mpv stopped before playback.")
+            else:
+                self.start_msg = "Converting video…"
 
     def _eof(self, s):
         if self.session != PLAYING:
@@ -723,6 +732,8 @@ class PlaybackController:
         # A stream that drops reports eof too: only a real end (or the credits) goes on.
         if self._next_item() is not None and self._near_end(s):
             self._open_upnext(s)
+        elif not self._near_end(s) and self.duration_s > 0 and self.time_s < self.duration_s - 5:
+            self._finish(s, error="Connection lost")
         else:
             self._finish(s)
 
@@ -884,7 +895,8 @@ class PlaybackController:
         silent = self._fixed() and not still
         u = {"item": nxt, "at": at, "opened": now,
              "until": now + (0 if silent else self.settings["autoplay_countdown_s"]),
-             "still": still, "silent": silent, "pi": None, "err": None, "go": silent,
+             "still": still, "silent": silent, "paused": False, "rem": None,
+             "pi": None, "err": None, "go": silent,
              "focus": "continue" if still else "next"}
         self.upnext = u
         self.session = UP_NEXT
@@ -894,6 +906,9 @@ class PlaybackController:
         self.scrub = None
         if not silent:
             self._shrink(True)
+        if still and s.mpv is not None:
+            self.paused = True
+            s.mpv.set("pause", True)
         L.info("up next: %s%s", nxt.id, " (still watching?)" if still else "")
         self._upnext_fetch(s, u)
 
@@ -926,6 +941,7 @@ class PlaybackController:
             return
         if u["err"]:
             L.info("up next failed: %s", u["err"])
+            self.say("Couldn't load next episode")
             if self.eof:
                 self._finish(s)
             else:                             # the credits still play: back to them
@@ -936,6 +952,8 @@ class PlaybackController:
             if now - u["opened"] > PASSOUT_ANSWER_S:
                 L.info("no answer to 'still watching': stop")
                 self._finish(s)
+        elif u.get("paused"):
+            return
         elif (u["go"] or now >= u["until"]) and u["pi"] is not None:
             self._play_next(s)
 
@@ -958,13 +976,35 @@ class PlaybackController:
                     self.last_input = self.clock()
                     u["still"], u["go"] = False, True
             return
+        if a in (PLAYPAUSE, PAUSE):
+            now = self.clock()
+            if not u.get("paused"):
+                u["paused"] = True
+                u["rem"] = max(1.0, u["until"] - now)
+                if s.mpv is not None and not self.eof:
+                    self.paused = True
+                    s.mpv.set("pause", True)
+            elif a == PLAYPAUSE:
+                u["paused"] = False
+                u["until"] = now + (u.get("rem") or 5.0)
+                if s.mpv is not None and not self.eof:
+                    self.paused = False
+                    s.mpv.set("pause", False)
+            return
+        if a == PLAY and u.get("paused"):
+            u["paused"] = False
+            u["until"] = self.clock() + (u.get("rem") or 5.0)
+            if s.mpv is not None and not self.eof:
+                self.paused = False
+                s.mpv.set("pause", False)
+            return
         if a in (inputs.LEFT, inputs.UP) and not self.eof:
             u["focus"] = "video"
         elif a in (inputs.RIGHT, inputs.DOWN):
             u["focus"] = "next"
         elif a == NEXT:
             u["go"] = True
-        elif a in (inputs.OK, PLAY, PLAYPAUSE):
+        elif a in (inputs.OK, PLAY):
             if u["focus"] == "video" and not self.eof:
                 # Plex: select the small video to go back to full screen (credits keep playing).
                 self.upnext, self.upnext_done = None, True
@@ -1085,7 +1125,7 @@ class PlaybackController:
         value = 0.0 if self.shrunk else aspect.panscan(self.aspect, source, screen)
         s.mpv.set("panscan", value)
 
-    def set_aspect(self, mode):
+    def set_aspect(self, mode, notify=False):
         """Selecting the device default clears this show or movie's override."""
         s = self.s
         if s is None:
@@ -1096,6 +1136,14 @@ class PlaybackController:
             override = self.aspect if self.aspect != self._default_aspect() else None
             self.memory.set(key, "aspect", override)
         self._aspect_apply(s)
+        if notify:
+            source = float((self.vparams or {}).get("aspect") or 0)
+            _, _, w, h = self._video_box()
+            screen = w / h * aspect.pixel_ratio(aspect.calibration(self.settings))
+            if self.aspect != "full" and source > 0 and aspect.panscan(self.aspect, source, screen) == 0.0:
+                self.say("4:3 video already fills the screen")
+            else:
+                self.say("Display Mode: %s" % aspect.LABEL[self.aspect])
 
     # ------------------------------------------------------------ tracks
     def _mem_key(self, s):
@@ -1193,7 +1241,13 @@ class PlaybackController:
                 self.cancel()
             return
         if self.session == ERROR:
-            if a in (inputs.OK, inputs.BACK, inputs.QUIT):
+            if a == inputs.OK and s is not None:
+                if s.channel is not None and self.live is not None:
+                    t = self.live.tune(s.channel.cid) or s.channel
+                    self.play_channel(t, self.live.provider(t) or s.provider, self.live)
+                else:
+                    self._begin(Session(self.gen + 1, s.item, s.provider, s.resume), self.queue)
+            elif a in (inputs.BACK, inputs.QUIT):
                 self._end(self._result(s, error=self.cause or self.message))
             return
         if s is not None:
@@ -1214,7 +1268,7 @@ class PlaybackController:
                 b.append(("prev", "Previous" if q.fixed else "Previous Episode"))
             if q.next is not None:
                 b.append(("next", "Next" if q.fixed else "Next Episode"))
-        return b + [("subs", "Subtitles & Audio"), ("stop", "Stop")]
+        return b + [("subs", "Subtitles & Audio"), ("more", "Options"), ("stop", "Stop")]
 
     def _show_bar(self, row=None):
         self.bar = True
@@ -1262,6 +1316,7 @@ class PlaybackController:
                 self._seek(s, m, -back)
                 self.time_s = self._clamp(self.time_s - back)
                 self.pos_fresh = False             # our value, not mpv's
+                self.say("Rewound %ds" % back)
         else:
             self.paused_at = now
         self.user_paused = not self.paused
@@ -1292,8 +1347,8 @@ class PlaybackController:
             return
         if rep:
             return                              # only directions repeat
-        if a == inputs.OK and self.skip is not None and not (self.bar and self.bar_row == "buttons"):
-            self._do_skip(s, m)                     # the skip button has focus when it shows
+        if a == inputs.OK and self.skip is not None and not self.bar:
+            self._do_skip(s, m)                     # the skip button has focus when bar is closed
             return
         if a == inputs.OK:
             if not self.bar:
@@ -1305,10 +1360,20 @@ class PlaybackController:
                 self._toggle_pause(s, m)
                 self._show_bar()
         elif a == inputs.BACK:
-            if self.bar:
+            if self.scrub and self.scrub.get("target") is not None:
+                self.scrub = None                   # cancel active scrub
+            elif self.bar:
                 self._hide_bar()
-            else:
+            elif self.skip is not None:
+                self.skip = None
+            elif now < self.mini_until:
+                self.mini_until = 0.0
+            elif now < getattr(self, "_stop_arm", 0.0):
+                self._stop_arm = 0.0
                 self._stop(s)
+            else:
+                self._stop_arm = now + 2.0
+                self.say("Press Back again to stop", 2.0)
         elif a in (inputs.QUIT, STOP):
             self._stop(s)
         elif a in (inputs.UP, inputs.DOWN):
@@ -1352,6 +1417,8 @@ class PlaybackController:
             self._toggle_pause(s, m)
         elif key == "subs":
             self._open_panel(s, m, "sub")
+        elif key == "more":
+            self._open_pmenu(s)
         elif key in ("prev", "next"):
             self._jump(s, -1 if key == "prev" else 1)
         elif key == "stop":
@@ -1393,8 +1460,10 @@ class PlaybackController:
         if s.pi is not None and hasattr(s.provider, "transcode_choice") and not _no_state(s):
             rows.append(("quality", "Quality: %s" % (s.pi.quality or "Original")))
         if getattr(self, "airplay", None) and self.airplay.settings:
-            rows.append(("airplay", "AirPlay"))
+            ap = self.airplay.summary()
+            rows.append(("airplay", "AirPlay: %s" % ap if ap else "AirPlay"))
         rows.append(("aspect", "Display Mode: %s" % aspect.LABEL[self.aspect]))
+        rows.append(("night", "Night Audio: %s" % ("On" if self._night_audio() else "Off")))
         if self.sleep is not None:
             rows.append(("sleep", "Sleep Timer: %s" % self.sleep.label(self._end_name(s))))
         if s.channel is None:
@@ -1406,6 +1475,12 @@ class PlaybackController:
             rows.append(("next", "Next" if q.fixed else "Next Episode"))
         rows.append(("stop", "Stop"))
         return rows
+
+    def _night_audio(self):
+        try:
+            return bool(self.settings["night_audio"])
+        except KeyError:
+            return False
 
     @staticmethod
     def _end_name(s):
@@ -1437,10 +1512,12 @@ class PlaybackController:
                       "title": "Quality"}
 
     def _open_aspect(self):
-        """Display Mode with a check mark on the active mode."""
+        """Display Mode with a check mark on the active mode and (Default) on TV default."""
+        default = self._default_aspect()
+        rows = [(k, lbl + (" (Default)" if k == default else "")) for k, lbl in aspect.MODES]
         i = [k for k, _l in aspect.MODES].index(self.aspect)
-        self.pmenu = {"rows": list(aspect.MODES), "focus": i, "checked": i,
-                      "title": "Display Mode"}
+        self.pmenu = {"rows": rows, "focus": i, "checked": i,
+                      "title": "Display Mode", "orig_aspect": self.aspect}
 
     def _back_to_pmenu(self, s, key):
         self._open_pmenu(s)
@@ -1450,8 +1527,16 @@ class PlaybackController:
     def _aspect_list_action(self, s, a):
         p = self.pmenu
         if a == inputs.BACK:
+            orig = p.get("orig_aspect")
+            if orig and orig != self.aspect:
+                self.aspect = orig
+                self._aspect_apply(s)
             self._back_to_pmenu(s, "aspect")
         elif a == inputs.MENU:
+            orig = p.get("orig_aspect")
+            if orig and orig != self.aspect:
+                self.aspect = orig
+                self._aspect_apply(s)
             self.pmenu = None
         elif a in (inputs.QUIT, STOP):
             self.pmenu = None
@@ -1461,7 +1546,7 @@ class PlaybackController:
                 self._toggle_pause(s, s.mpv)
         elif a == inputs.OK:
             self.pmenu = None
-            self.set_aspect(p["rows"][p["focus"]][0])
+            self.set_aspect(p["rows"][p["focus"]][0], notify=True)
 
     def _quality_action(self, s, a):
         p = self.pmenu
@@ -1490,6 +1575,9 @@ class PlaybackController:
         p = self.pmenu
         if a in (inputs.UP, inputs.DOWN):
             p["focus"] = max(0, min(len(p["rows"]) - 1, p["focus"] + (1 if a == inputs.DOWN else -1)))
+            if p.get("title") == "Display Mode":
+                self.aspect = p["rows"][p["focus"]][0]
+                self._aspect_apply(s)
             return
         if p.get("title") == "Quality":
             if not rep:
@@ -1500,16 +1588,34 @@ class PlaybackController:
                 self._aspect_list_action(s, a)
             return
         key = p["rows"][p["focus"]][0]
-        if p.get("title") == "AirPlay" and a in (inputs.OK, inputs.LEFT, inputs.RIGHT):
-            if key == "refresh":
-                if not rep:
-                    self.airplay.open_video(self)
-            elif not rep or a != inputs.OK:
-                self.airplay.change(key, a)
-                p["rows"] = self.airplay.rows(True)
-            return
+        if p.get("title") == "AirPlay":
+            if a == inputs.BACK and not rep:
+                self._back_to_pmenu(s, "airplay")
+                return
+            if a in (inputs.OK, inputs.LEFT, inputs.RIGHT):
+                if key == "refresh":
+                    if not rep:
+                        self.airplay.open_video(self)
+                elif not rep or a != inputs.OK:
+                    self.airplay.change(key, a)
+                    p["rows"] = self.airplay.rows(True)
+                return
         if key == "airplay" and a == inputs.OK and not rep:
             self.airplay.open_video(self)
+            return
+        if key == "night" and a in (inputs.OK, inputs.LEFT, inputs.RIGHT) and not rep:
+            cur_night = self._night_audio()
+            on = {inputs.LEFT: False, inputs.RIGHT: True}.get(a, not cur_night)
+            if on != cur_night:
+                self.settings["night_audio"] = on
+                try:
+                    self.settings.save()
+                except Exception:
+                    pass
+                if s.mpv is not None:
+                    s.mpv.set("af", NIGHT_AF if on else "")
+                self.say("Night Audio: %s" % ("On" if on else "Off"))
+                p["rows"] = self._pmenu_rows(s)
             return
         if key == "aspect":
             # Only A opens the list: a stray Left or Right must not change a saved mode.
@@ -1520,6 +1626,7 @@ class PlaybackController:
         if key == "sleep" and a in (inputs.OK, inputs.LEFT, inputs.RIGHT) and not rep:
             # Left and right change the Sleep Timer in place: the menu stays open.
             self.sleep.step(-1 if a == inputs.LEFT else 1)
+            self.say("Sleep Timer: %s" % self.sleep.label(self._end_name(s)))
             p["rows"] = self._pmenu_rows(s)
             return
         if rep:
@@ -1559,6 +1666,10 @@ class PlaybackController:
     # ------------------------------------------------------------ track panel
     PANEL_ROWS = 6
 
+    def _panel_fit(self):
+        from . import overlay as O
+        return max(1, min(self.PANEL_ROWS, O.menu_fit(self.settings["safe"])))
+
     def _panel_opts(self, s, kind):
         pi = s.pi
         if kind == "sub":
@@ -1578,8 +1689,9 @@ class PlaybackController:
     def _panel_tab(self, s, kind):
         opts = self._panel_opts(s, kind)
         cur = s.sub if kind == "sub" else s.audio
+        fit = self._panel_fit()
         i = next((k for k, t in enumerate(opts) if t is cur or (t and cur and t.id == cur.id)), 0)
-        self.panel.update(tab=kind, focus=i, top=max(0, min(i - 2, len(opts) - self.PANEL_ROWS)))
+        self.panel.update(tab=kind, focus=i, top=max(0, min(i - 2, len(opts) - fit)))
 
     def _panel_action(self, s, a, rep, src="pad"):
         p = self.panel
@@ -1588,13 +1700,14 @@ class PlaybackController:
                 self._toggle_pause(s, s.mpv)
             return
         opts = self._panel_opts(s, p["tab"])
+        fit = self._panel_fit()
         if a in (inputs.UP, inputs.DOWN):
             n = max(0, min(len(opts) - 1, p["focus"] + (1 if a == inputs.DOWN else -1)))
             p["focus"] = n
             if n < p["top"]:
                 p["top"] = n
-            elif n >= p["top"] + self.PANEL_ROWS:
-                p["top"] = n - self.PANEL_ROWS + 1
+            elif n >= p["top"] + fit:
+                p["top"] = n - fit + 1
             return
         if rep:
             return
@@ -1623,12 +1736,13 @@ class PlaybackController:
         p = self.panel
         opts = self._panel_opts(s, p["tab"])
         cur = s.sub if p["tab"] == "sub" else s.audio
+        fit = self._panel_fit()
         rows = []
-        for t in opts[p["top"]:p["top"] + self.PANEL_ROWS]:
+        for t in opts[p["top"]:p["top"] + fit]:
             on = t is cur or (t is not None and cur is not None and t.id == cur.id)
             rows.append((tracks.label(t), on))
         return {"tab": p["tab"], "rows": rows, "focus": p["focus"] - p["top"],
-                "more_up": p["top"] > 0, "more_down": p["top"] + self.PANEL_ROWS < len(opts)}
+                "more_up": p["top"] > 0, "more_down": p["top"] + fit < len(opts)}
 
     def choose_track(self, kind, t):
         """A user choice of a subtitle (t None = off) or audio track: apply it in mpv,
@@ -1638,18 +1752,30 @@ class PlaybackController:
             return
         m, pi = s.mpv, s.pi
         if pi.mode == "transcode":
-            # The server burns subtitles and picks the audio: PUT, then restart (4.3).
+            # The server burns subtitles and picks the audio: PUT, then restart; commit state
+            # and memory only once _restarted succeeds.
+            old_t = s.sub if kind == "sub" else s.audio
             if kind == "sub":
                 s.sub = t
             else:
                 s.audio = t
-            self.say("%s: %s" % ("Subtitles" if kind == "sub" else "Audio", tracks.label(t)))
+            s.restart_msg = "Changing subtitles…" if kind == "sub" else "Changing audio…"
             fn = self._stream_call(s, kind, t)
-            self._restart(s, self._tc_opts(s), pre=fn,
-                          fail_msg="Can't change subtitles" if kind == "sub" else "Can't change audio")
-            key = self._mem_key(s)
-            if self.memory is not None and key:
-                self.memory.set(key, kind, tracks.pref_of(t, kind))
+            ok_msg = "%s: %s" % ("Subtitles" if kind == "sub" else "Audio", tracks.label(t))
+
+            def on_ok():
+                key = self._mem_key(s)
+                if self.memory is not None and key:
+                    self.memory.set(key, kind, tracks.pref_of(t, kind))
+
+            def on_fail():
+                if kind == "sub":
+                    s.sub = old_t
+                else:
+                    s.audio = old_t
+            self._restart(s, self._tc_opts(s), toast=ok_msg, pre=fn,
+                          fail_msg="Can't change subtitles" if kind == "sub" else "Can't change audio",
+                          on_ok=on_ok, on_fail=on_fail)
             return
         if kind == "sub":
             s.sub = t
@@ -1693,12 +1819,20 @@ class PlaybackController:
 
     def _chapter(self, s, m, d):
         if self.chapters > 1:
-            m.cmd("add", "chapter", d)
             cur = self.chapter if self.chapter is not None else 0
-            n = max(0, min(self.chapters - 1, cur + d))
+            if d < 0 and cur < len(self.chapter_list) and self.time_s - self.chapter_list[cur][0] > 5.0:
+                start_s = self.chapter_list[cur][0]
+                self._seek(s, m, start_s, absolute=True, arg="%.1f" % start_s)
+                self.time_s, self.pos_fresh = start_s, False
+                n = cur
+            else:
+                n = max(0, min(self.chapters - 1, cur + d))
+                if n != cur:
+                    m.cmd("add", "chapter", d)
             title = self.chapter_list[n][1] if n < len(self.chapter_list) else ""
             # Files often name chapters "Chapter 04": show the name only when it adds something.
             generic = not title or title.lower().startswith("chapter") or title.isdigit()
+            self.mini_until = self.clock() + MINI_S
             self.say("Chapter %d" % (n + 1) if generic else "Chapter %d • %s" % (n + 1, title))
         else:
             self._seek(s, m, d * CHAPTERLESS_JUMP_S)
@@ -1824,13 +1958,16 @@ class PlaybackController:
         self._spawn(s)
         return True
 
-    def _restart(self, s, opts, toast=None, pre=None, fail_msg="Can't change quality"):
+    def _restart(self, s, opts, toast=None, pre=None, fail_msg="Can't change quality",
+                 on_ok=None, on_fail=None):
         """The same file again at the current position, by new play_info options: the Quality
         row, rule 6, or a track change while it transcodes (the PUT goes first)."""
         prov, old, gen = s.provider, s.pi, s.gen
         s.restart_n = getattr(s, "restart_n", 0) + 1
         n = s.restart_n
         s.restart_busy = True
+        if not getattr(s, "restart_msg", None):
+            s.restart_msg = "Switching quality…"
         stop_old = old is not None and old.mode == "transcode" and opts.get("mode") == "direct"
 
         def work():
@@ -1844,11 +1981,14 @@ class PlaybackController:
         def done():
             if n == s.restart_n:
                 s.restart_busy = False
+                s.restart_msg = None
 
         def got(r):
             def apply(cur):
                 done()
                 if cur:
+                    if on_ok:
+                        on_ok()
                     self._restarted(s, n, r, opts, toast)
             self._post(gen, apply)
 
@@ -1856,6 +1996,8 @@ class PlaybackController:
             def tell(cur):
                 done()
                 if cur and self.s is s and n == s.restart_n:
+                    if on_fail:
+                        on_fail()
                     L.info("playback restart failed: %s", e)
                     self.say(_refusal(e) or fail_msg, 4.0)
             self._post(gen, tell)
@@ -1983,11 +2125,25 @@ class PlaybackController:
 
     # ------------------------------------------------------------ playing: overlay
     def _bar_model(self, s):
+        from datetime import datetime, timedelta
+        from . import lineup
         markers = [(mk.start_ms / 1000.0, mk.end_ms / 1000.0) for mk in (s.pi.markers if s.pi else [])]
+        ends = ""
+        if self.duration_s and self.duration_s > self.time_s:
+            rem_s = max(0, int(self.duration_s - self.time_s))
+            dt = datetime.now(lineup.box_zone()) + timedelta(seconds=rem_s)
+            ends = "Ends at %s" % lineup.fmt_hm_12(dt)
+        sleep_b = self.sleep.badge() if self.sleep is not None else ""
+        sc = self.scrub
+        speed = ""
+        if sc and sc.get("target") is not None:
+            held = self.clock() - sc["t0"]
+            k = 1 if held < 2.0 else (2 if held < 4.0 else (4 if held < 6.0 else 8))
+            speed = "%dx" % k if k > 1 else ""
         return {"title": (s.pi.title if s.pi else "") or (s.full or s.item).hero_title,
                 "buttons": self._bar_buttons(), "focus_row": self.bar_row, "focus_btn": self.bar_btn,
-                "pos_s": self.time_s, "dur_s": self.duration_s,
-                "scrub_s": self.scrub["target"] if self.scrub else None, "markers": markers,
+                "pos_s": self.time_s, "dur_s": self.duration_s, "ends": ends, "sleep": sleep_b,
+                "scrub_s": sc["target"] if sc else None, "scrub_speed": speed, "markers": markers,
                 "chapters": [t for t, _ in self.chapter_list if t > 0.5]}
 
     def _render(self):
@@ -1997,13 +2153,21 @@ class PlaybackController:
         from . import overlay as O
         now = self.clock()
         safe = self.settings["safe"]
-        # toast (also the stop prompt)
+        # toast (also the stop prompt, buffering, and quality-switch indicators)
+        msg = None
         if self.toast and now < self.toast[1] and not ov.text_mode:
             msg = self.toast[0]
+        else:
+            self.toast = None if (self.toast and now >= self.toast[1]) else self.toast
+            if self.session == PLAYING and not ov.text_mode:
+                if getattr(s, "restart_busy", False):
+                    msg = getattr(s, "restart_msg", None) or "Switching quality…"
+                elif s.stall_at is not None and now - s.stall_at >= 1.0:
+                    msg = "Buffering…"
+        if msg:
             x, y, w, h = O.toast_rect(msg, safe)
             ov.show(O.TOAST, x, y, w, h, lambda surf, msg=msg: O.draw_toast(surf, msg), sig=msg)
         else:
-            self.toast = None if (self.toast and now >= self.toast[1]) else self.toast
             ov.hide(O.TOAST)
         self._render_banner(ov, O, s, safe, now)
         self._render_guide(ov, O)
@@ -2011,8 +2175,11 @@ class PlaybackController:
         # start card (a channel shows its banner instead)
         if self.card and self.session == STARTING and s.channel is None:
             title = (s.full or s.item).hero_title
+            sub = getattr(self, "start_msg", "Starting…")
             x, y, w, h = O.card_rect(safe)
-            ov.show(O.PANEL, x, y, w, h, lambda surf, t=title: O.draw_card(surf, t), sig=("card", title))
+            ov.show(O.PANEL, x, y, w, h,
+                    lambda surf, t=title, sub=sub: O.draw_card(surf, t, sub=sub),
+                    sig=("card", title, sub))
         elif self.session == UP_NEXT and self.upnext is not None:
             if self.upnext.get("silent"):
                 ov.hide(O.PANEL)              # a fixed queue: the next item starts, no card
@@ -2055,8 +2222,11 @@ class PlaybackController:
                 and self.panel is None and self.pmenu is None:
             lbl = self.skip["label"]
             x, y, w, h = O.skip_rect(lbl, safe, self.bar)
-            ov.show(O.SKIP, x, y, w, h, lambda surf, l=lbl: O.draw_skip(surf, l),
-                    sig=("skip", lbl, self.bar, tuple(safe.values())))
+            foc = not self.bar
+            ov.show(O.SKIP, x, y, w, h, lambda surf, l=lbl, f=foc: O.draw_skip(surf, l, focused=f),
+                    sig=("skip", lbl, self.bar, foc, tuple(safe.values())))
+            if panel_top is None or y < panel_top:
+                panel_top = y
         else:
             ov.hide(O.SKIP)
         if self.session != PLAYING:
@@ -2092,19 +2262,24 @@ class PlaybackController:
             ref = full.still if full.type == "episode" else (full.art or full.poster)
             iw, ih = O.upnext_thumb_size(safe)
             img = self.image(ref, iw, ih) if ref else None
-        count = None if (u["still"] or u["go"]) else max(0, int(u["until"] - now + 0.999))
+        count = None if (u["still"] or u["go"] or u.get("paused")) else max(
+            0, int(u["until"] - now + 0.999))
         m = {"show": full.show_title if full.type == "episode" else full.title,
              "line": ep_code(full, sep=" ") if full.type == "episode" else "",
              "title": full.title if full.type == "episode" else "",
-             "count": count, "starting": bool(u["go"] and not u["still"]),
+             "count": count, "paused": bool(u.get("paused")), "eof": bool(self.eof),
+             "starting": bool(u["go"] and not u["still"]),
              "still": u["still"], "focus": u["focus"], "img": img}
+        rem_m = None
         if u["still"]:
             m["show"] = full.hero_title
             code = ep_code(full, sep=" ") if full.type == "episode" else ""
             m["line"] = ("Next: " + code) if code else ""
+            rem_m = max(1, int((PASSOUT_ANSWER_S - (now - u["opened"]) + 59) // 60))
+            m["still_left"] = "Stopping in %d min" % rem_m
         x, y, w, h = O.upnext_card_rect(safe, still=u["still"])
-        sig = ("upnext", nxt.id, count, u["still"], u["focus"], img is not None,
-               tuple(safe.values()), m["starting"])
+        sig = ("upnext", nxt.id, count, u["still"], rem_m, u["focus"], img is not None,
+               bool(u.get("paused")), bool(self.eof), tuple(safe.values()), m["starting"])
         ov.show(O.PANEL, x, y, w, h, lambda surf, m=m: O.draw_upnext(surf, m), sig=sig)
         if u["focus"] == "video":
             for i, r in enumerate(O.upnext_frame_rects(safe)):
@@ -2226,7 +2401,9 @@ class PlaybackController:
             ev = threading.Event()
             self.finals = [e for e in self.finals if not e.is_set()] + [ev]
             self.run(send, lambda r: ev.set(),
-                     lambda e: (L.info("final report failed: %s", e), ev.set()))
+                     lambda e: (L.info("final report failed: %s", e),
+                                self.notices.append("Couldn't save progress to server"),
+                                ev.set()))
 
     def _finish(self, s, error=None):
         if self.session in (FINISHING, IDLE):

@@ -112,7 +112,9 @@ class TestSeek(TcBase):
         m.prop("time-pos", 500.0)
         self.c.tick()
         self.c.action(inputs.RIGHT)
-        self.c.action(inputs.BACK)
+        self.c.action(inputs.BACK)                       # dismisses mini bar
+        self.c.action(inputs.BACK)                       # arms stop
+        self.c.action(inputs.BACK)                       # stops
         result = self.c.pop_result()
         self.assertEqual(result["position_ms"], 520000)
         self.assertFalse(result["watched"])
@@ -129,6 +131,8 @@ class TestSeek(TcBase):
         self.c.action(inputs.RIGHT)
         self.clock.t += playback.TC_SEEK_DEBOUNCE_S + 0.1
         self.c.tick()                                    # requested restart at 550 s
+        self.c.action(inputs.BACK)                       # dismisses mini bar
+        self.c.action(inputs.BACK)                       # arms stop
         self.c.action(inputs.BACK)                       # stop before mpv reports the new time
         result = self.c.pop_result()
         self.assertEqual(result["position_ms"], 520000)
@@ -382,6 +386,7 @@ class TestFixes(TcBase):
         self.c.tick()
         before = p.names().count("stop")
         self.c.action(inputs.BACK)
+        self.c.action(inputs.BACK)
         self.assertEqual(p.names()[-2:], ["stopped", "stop"])
         self.assertEqual(p.names().count("stop"), before + 1)
 
@@ -443,6 +448,7 @@ class TestStop(TcBase):
         p = TcProvider(auto_mode="transcode")
         self.make(provider=p)
         self.start()
+        self.c.action(inputs.BACK)
         self.c.action(inputs.BACK)
         names = p.names()
         self.assertEqual(names[-2:], ["stopped", "stop"])

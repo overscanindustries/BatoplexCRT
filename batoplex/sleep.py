@@ -17,6 +17,7 @@ class SleepTimer:
         self.owner = None               # what played when End was set (owner_fn)
         self.owner_fn = None            # the app: a key for the video or music that plays
         self.idle_at = None
+        self.warned = False
 
     @property
     def on(self):
@@ -33,6 +34,7 @@ class SleepTimer:
         self.mode = mode if mode in self.choices() else None
         self.deadline = self.clock() + 60 * mode if isinstance(mode, int) else None
         self.owner = self.owner_fn() if (self.owner_fn and self.mode is not None) else None
+        self.warned = False
 
     def step(self, d=1, end=True):
         """The next choice from the current one (A / Right), or the one before (Left). A
@@ -82,6 +84,24 @@ class SleepTimer:
             return "moved"
         return None
 
+    def badge(self):
+        """Compact persistent indicator for playback bars, or '' when Off."""
+        if self.mode is None:
+            return ""
+        if self.mode == END:
+            return "Sleep: End"
+        return "Sleep %dm" % self.left_min()
+
+    def warn_due(self):
+        """True once when a timed Sleep Timer enters its final 60 seconds."""
+        if self.deadline is None or self.warned:
+            return False
+        rem = self.deadline - self.clock()
+        if 0 < rem <= 60.0:
+            self.warned = True
+            return True
+        return False
+
     def due(self):
         """True once when the time is up; the timer is then off."""
         if self.deadline is not None and self.clock() >= self.deadline:
@@ -95,4 +115,4 @@ def choice_label(mode, end_name="End of Episode"):
         return "Off"
     if mode == END:
         return end_name
-    return "%d minutes" % mode
+    return "%d min" % mode
