@@ -6,9 +6,9 @@ You'll need SSH access to your Batocera PC (`root`; find or change the password 
 
 ## Build from source
 
-The public source builds **0.1.1**, including the Ports artwork and 12 visualizer presets.
+The standard **0.1.1 beta** installer includes the Ports artwork and the mpv spectrum visualizer.
 
-From a clean checkout with Docker and Python 3.9+, run:
+From a clean checkout with Python 3.9+, run:
 
 ```sh
 sh tools/build.sh
@@ -18,7 +18,9 @@ This creates the installer archive (`batoplex-<version>.tar.gz`) and its checksu
 
 ## Verify the archive
 
-Whether you built the archive locally or downloaded it from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases), verify the checksum before installing. Replace `<version>` with the release number:
+Download `batoplex-0.1.1.tar.gz` and `batoplex-0.1.1.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases). Skip this step for a local build.
+
+Open a terminal in the directory that contains both files. For a local build, use `dist/`. Replace `<version>` with `0.1.1` in each command.
 
 ```sh
 # macOS
@@ -120,6 +122,6 @@ After a full removal, also remove the **Batoplex** device at [plex.tv/devices](h
 
 ## Visualizer
 
-The music visualizer uses [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) with 12 built-in presets. Each release attaches the projectM source archive; see [native/THIRD-PARTY.md](https://github.com/overscanindustries/BatoplexCRT/blob/main/native/THIRD-PARTY.md).
-
-The native visualizer runs on `x86_64`. If it cannot start — or on other architectures — Batoplex falls back to a built-in audio spectrum.
+The beta uses the mpv audio spectrum. It requires `parec` to read the audio output.
+An update removes the packaged projectM player and presets. It keeps your files in `data/visualizer/`.
+See the [optional projectM build instructions](https://github.com/overscanindustries/BatoplexCRT/blob/main/native/THIRD-PARTY.md) to use your own presets.

@@ -163,11 +163,9 @@ https://example.com/stream.aac
 
 ## Visualizer
 
-Open the visualizer from **Now Playing** by pressing **Y** or selecting the last button in the bar. Press **Left/Right** to switch presets (displaying the preset name), **X** to lock/unlock automatic preset rotation, **LT/RT** to change tracks, **A** to pause, and **B** to return while music keeps playing. When **During Music** is set to **Visualizer**, it launches automatically when the screen saver triggers during audio playback.
+Press **Y** on **Now Playing** to open the audio spectrum. Press **LT/RT** to change tracks. Press **A** to pause or resume. Press **B** to return while the music continues.
 
-Batoplex limits the average brightness of each preset frame to 60%. Individual highlights can stay brighter. The limit applies to built-in and custom presets.
-
-To add your own presets, place `.milk` files and any textures in a `visualizer/` folder next to `settings.json` (subfolders are supported). Batoplex mixes them in with the 12 built-in presets.
+Select **Visualizer** for **During Music** to show the spectrum when the screen saver starts. The beta requires `parec` and does not include MilkDrop presets.
 
 ## Server connections
 

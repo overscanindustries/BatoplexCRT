@@ -23,7 +23,7 @@ docker build -q -t batoplex-test - < test/Dockerfile >/dev/null
 run() { docker run --rm --network none -v "$PWD":/app:ro -v "$PWD/test/out":/out batoplex-test "$@"; }
 
 run sh /app/test/platform_test.sh
-if [ "${BATOPLEX_NO_NATIVE:-0}" != 1 ] && [ "$(docker image inspect batoplex-test --format '{{.Architecture}}')" = amd64 ]; then
+if [ "${BATOPLEX_WITH_NATIVE:-0}" = 1 ] && [ "${BATOPLEX_NO_NATIVE:-0}" != 1 ] && [ "$(docker image inspect batoplex-test --format '{{.Architecture}}')" = amd64 ]; then
     V=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' batoplex/config.py)
     run bash /app/test/native_test.sh "/app/dist/batoplex-$V.tar.gz"
 fi

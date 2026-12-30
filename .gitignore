@@ -21,6 +21,8 @@ __pycache__/
 /native/bpx-milkdrop
 /native/bpx-milkdrop.tmp
 /native/.cache/
+/native/bpx-milkdrop*-local
+/native/bpx-milkdrop*-local.tmp
 /native/bpx-milkdrop-headless
 /native/bpx-milkdrop-headless.tmp
 
@@ -41,3 +43,6 @@ radio.m3u
 channels.json
 .batoplex/
 batoplex/data/
+
+# Local MilkDrop presets
+/native/presets/
