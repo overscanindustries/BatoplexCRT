@@ -8,8 +8,10 @@ binary on a pipe (fd --ctl-fd) and reads "ready" and "key <action>" lines from i
 No pygame here. The UI thread calls tick() each frame; reader threads only fill queues.
 """
 import collections
+import json
 import os
 import platform
+import socket
 import tempfile
 import shutil
 import signal
@@ -41,19 +43,38 @@ def user_dir():
     return os.path.join(config.data_dir(), "visualizer")
 
 
-# The showcqt window has the keyboard focus: its back keys end mpv (exit 0), and the app then
-# closes the screen. The pad goes to the app as always.
-SHOWCQT_KEYS = "".join("%s quit\n" % k for k in ("ESC", "BS", "Alt+F4", "CLOSE_WIN", "GO_BACK", "HOMEPAGE"))
+# The showcqt window has the keyboard focus: its back keys end mpv (exit 0), and playback
+# keys echo BPX_KEY lines on stdout so the app handles Pause/Prev/Next the same as projectM.
+SHOWCQT_KEYS = (
+    "".join("%s quit\n" % k for k in ("ESC", "BS", "y", "Alt+F4", "CLOSE_WIN", "GO_BACK", "HOMEPAGE"))
+    + "".join('%s print-text "BPX_KEY %s"\n' % (k, a) for k, a in (
+        ("ENTER", "ok"), ("KP_ENTER", "ok"), ("SPACE", "ok"), ("p", "ok"), ("PLAYPAUSE", "ok"),
+        ("[", "lt"), ("PREV", "lt"), ("]", "rt"), ("NEXT", "rt"),
+    ))
+)
 
 
-def showcqt_args(mpv, input_conf):
-    return [mpv, "--no-config", "--really-quiet", "--title=Batoplex Visualizer", "--fs",
-            "--force-window=immediate", "--no-input-default-bindings",
+def clean_preset_name(raw):
+    """Turn a preset filename like 'Geiss_-_Plasma_2.milk' into 'Geiss - Plasma 2'."""
+    name = os.path.basename((raw or "").strip())
+    if name.lower().endswith(".milk"):
+        name = name[:-5]
+    return " ".join(name.replace("_", " ").split())
+
+
+def showcqt_args(mpv, input_conf, sock=None):
+    args = [mpv, "--no-config", "--msg-level=all=no,cplayer=info", "--title=Batoplex Visualizer",
+            "--fs", "--force-window=immediate", "--no-input-default-bindings",
             "--input-conf=" + input_conf,
+            "--osd-font=Barlow SemiBold", "--osd-font-size=36",
             "--demuxer=rawaudio", "--demuxer-rawaudio-format=s16le",
             "--demuxer-rawaudio-rate=44100", "--demuxer-rawaudio-channels=2",
             "--lavfi-complex=[aid1]showcqt=s=640x480:fps=30:axis=0:count=2[vo]",
-            "--ao=null", "--untimed", "--cache=no", "--brightness=-10", "-"]
+            "--ao=null", "--untimed", "--cache=no", "--brightness=-10"]
+    if sock:
+        args.append("--input-ipc-server=" + sock)
+    args.append("-")
+    return args
 
 
 class Visualizer:
@@ -84,7 +105,11 @@ class Visualizer:
         self.lines = collections.deque()
         self.keys = collections.deque()
         self.events = collections.deque()   # "crashed" | "unavailable" for the app
+        self.preset_name = ""
+        self.preset_version = 0
+        self.locked = False
         self.overlay_path = "/tmp/batoplex-vis-%d.rgba" % os.getpid()
+        self.cqt_sock = "/tmp/batoplex-vis-cqt-%d.sock" % os.getpid()
 
     # ------------------------------------------------------------ public
     @property
@@ -123,6 +148,19 @@ class Visualizer:
     def overlay(self, path, w, h, x, y, secs):
         self.send("overlay %s %d %d %d %d %.1f" % (path, w, h, x, y, secs))
 
+    def osd(self, text, secs=4.0):
+        """Show OSD text in showcqt (mpv) mode over its IPC socket."""
+        if self.state != "running" or self.engine != "showcqt" or not text:
+            return
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.1)
+                s.connect(self.cqt_sock)
+                msg = json.dumps({"command": ["show-text", text, int(secs * 1000)]}) + "\n"
+                s.sendall(msg.encode("utf-8"))
+        except OSError:
+            pass
+
     def pop_key(self):
         return self.keys.popleft() if self.keys else None
 
@@ -137,6 +175,13 @@ class Visualizer:
                 self.state, self.restarting = "running", False
             elif line.startswith("key ") and self.state == "running":
                 self.keys.append(line[4:].strip())
+            elif line.startswith("BPX_KEY ") and self.state == "running":
+                self.keys.append(line[8:].strip())
+            elif line.startswith("preset "):
+                self.preset_name = clean_preset_name(line[7:])
+                self.preset_version += 1
+            elif line.startswith("locked "):
+                self.locked = line[7:].strip() == "1"
         if self.state == "idle":
             return
         now = self.clock()
@@ -286,7 +331,12 @@ class Visualizer:
         except OSError:
             pass                               # mpv runs without it; only the back keys go
         try:
-            self.proc = self._spawn_main(showcqt_args(mpv, conf), self.parec.stdout, None)
+            os.remove(self.cqt_sock)
+        except OSError:
+            pass
+        try:
+            self.proc = self._spawn_main(showcqt_args(mpv, conf, self.cqt_sock),
+                                         self.parec.stdout, None)
         except OSError as e:
             L.warning("showcqt did not start: %s", e)
             self._end_parec()

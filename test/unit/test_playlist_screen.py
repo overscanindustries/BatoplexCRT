@@ -143,12 +143,15 @@ class TestPlaylistScreen(Base):
         app.push(s)
         app.posted.pop(0)()                               # page 1 lands
         self.assertEqual((len(s.tracks), s.complete), (200, False))
+        # Loaded tracks can play immediately; Shuffle waits for all pages
         s.handle(inputs.OK)
-        self.assertEqual(app.played, [])                  # not all pages in yet
+        self.assertEqual(app.played, [("music", 200, 0, False)])
+        s.play(0, shuffle=True)
+        self.assertIn("Still loading playlist…", app.toasts)
         self.drain(app)
         self.assertEqual((len(s.tracks), s.complete, app.sources.pages), (450, True, [0, 200, 400]))
         s.handle(inputs.OK)
-        self.assertEqual(app.played, [("music", 450, 0, False)])
+        self.assertEqual(app.played[-1], ("music", 450, 0, False))
 
     def test_failures(self):
         app, s = self.make(entries(3), page_fail={0: plex.PlexError("down")})
@@ -295,7 +298,7 @@ class TestEditing(Base):
         dict(s.menu_items())["Remove from Playlist"]()
         self.assertEqual(len(s.tracks), 3)             # the screen changed first
         self.drain(app)
-        self.assertIn("Couldn't update playlist", app.toasts)
+        self.assertIn("This server doesn't allow playlist edits", app.toasts)
         self.assertEqual(len(s.tracks), 4)             # loaded again
         self.assertFalse(s.writing)
 

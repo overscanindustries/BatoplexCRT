@@ -24,6 +24,9 @@ class VisualizerScreen(Screen):
         self._key = None
         self._shown = False
         self._started = False
+        self._preset_v = 0
+        self._want_preset = False
+        self._hint_shown = False
 
     @property
     def vis(self):
@@ -49,17 +52,33 @@ class VisualizerScreen(Screen):
     def handle(self, a):
         m = self.app.music
         if a in (inputs.LEFT, inputs.RIGHT):
+            self._want_preset = True
             self.vis.send("prev" if a == inputs.LEFT else "next")
+            if self.vis.engine == "showcqt":
+                self.show_title()
+            return
+        elif a == inputs.X and self.vis.engine == "projectm":
+            self.vis.locked = not self.vis.locked
+            self.vis.send("lock")
+            self.show_banner("Preset Locked" if self.vis.locked else "Auto-Change On",
+                             self.vis.preset_name)
+            return
         elif a == inputs.LT:
             m.prev()
+            self.show_title()
         elif a == inputs.RT:
             m.next()
+            self.show_title()
         elif a == inputs.OK:
             m.toggle()
+            title, line = self.lines()
+            tag = "Paused" if m.state == "paused" else "Playing"
+            self.show_banner("%s • %s" % (tag, title) if title else tag, line)
         elif a in (inputs.BACK, inputs.Y):
             self.close()
             return
-        self.show_title()
+        else:
+            self.show_title()
 
     def track_key(self):
         m = self.app.music
@@ -82,8 +101,23 @@ class VisualizerScreen(Screen):
         if running:
             k = self.track_key()
             if k != self._key or not self._shown:     # a new track, or a new engine window
-                self._key, self._shown = k, True
-                self.show_title()
+                first = not self._hint_shown and not self.saver_mode
+                self._key, self._shown, self._hint_shown = k, True, True
+                self._preset_v = self.vis.preset_version
+                if first:
+                    title, line = self.lines()
+                    hint = ("◀▶ Preset • LT/RT Track • A Pause • X Lock • B Back"
+                            if self.vis.engine == "projectm"
+                            else "LT/RT Track • A Pause • B Back")
+                    self.show_banner(title, hint if not line else "%s" % hint)
+                else:
+                    self.show_title()
+            elif self.vis.preset_version != self._preset_v:
+                self._preset_v = self.vis.preset_version
+                if self._want_preset:
+                    self._want_preset = False
+                    if self.vis.preset_name:
+                        self.show_banner("Preset: %s" % self.vis.preset_name, "")
         else:
             self._shown = False
         return self.vis.state == "starting"         # draw the title until the engine covers it
@@ -109,13 +143,14 @@ class VisualizerScreen(Screen):
             return (song, " • ".join(p for p in (artist, t.title) if p)) if song else (t.title, "")
         return t.title or "", " • ".join(p for p in (t.artist, t.album) if p)
 
-    def title_image(self):
+    def title_image(self, title=None, line=None):
         """(RGBA bytes, w, h, x, y): the title and artist over a soft dark band, full width.
         Premultiplied alpha (the text is drawn on black), with the [1 2 1] vertical filter."""
         sf = self.safe
         w, fade = 640, 40
         h = draw.even(fade + TITLE_H + sf["bottom"])        # the band goes to the bottom edge
-        title, line = self.lines()
+        if title is None and line is None:
+            title, line = self.lines()
         rgb = pygame.Surface((w, h))
         x0, tw = sf["left"], 640 - sf["left"] - sf["right"]
         if title:
@@ -134,14 +169,24 @@ class VisualizerScreen(Screen):
         out[0::4], out[1::4], out[2::4], out[3::4] = c[0::3], c[1::3], c[2::3], a[0::3]
         return bytes(out), w, h, 0, 480 - h
 
-    def show_title(self):
-        if self.vis.state != "running" or self.vis.engine != "projectm":
+    def show_banner(self, title, line=""):
+        if self.vis.state != "running":
+            return
+        if self.vis.engine == "showcqt":
+            msg = " • ".join(p for p in (title, line) if p)
+            self.vis.osd(msg, TITLE_S)
+            return
+        if self.vis.engine != "projectm":
             return
         try:
-            data, w, h, x, y = self.title_image()
+            data, w, h, x, y = self.title_image(title, line)
             path = self.vis.overlay_path
             # /tmp is shared: mkstemp makes a new 0600 file (O_EXCL, never a planted link).
             config.atomic_write(path, data, mode=0o600, fsync=False)
         except (OSError, pygame.error):
             return
         self.vis.overlay(path, w, h, x, y, TITLE_S)
+
+    def show_title(self):
+        title, line = self.lines()
+        self.show_banner(title, line)

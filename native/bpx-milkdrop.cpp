@@ -543,10 +543,14 @@ static int window(const Opts& o) {
     Title title;
     Limiter lim{o.dim, o.rise};
     Playlist pl; pl.all = o.presets;
+    bool locked = false;
     auto load = [&](const std::string* p, double blend) {
         if (!p) return;
         projectm_set_soft_cut_duration(pm, blend);
         projectm_load_preset_file(pm, p->c_str(), blend > 0);
+        size_t sl = p->find_last_of('/');
+        std::string base = (sl == std::string::npos) ? *p : p->substr(sl + 1);
+        say("preset %s\n", base.c_str());
     };
     load(pl.next(), 0);
     auto shown_at = Clock::now();
@@ -587,6 +591,11 @@ static int window(const Opts& o) {
                 char path[256]; int iw, ih, ix, iy; double secs;
                 if (line == "next") load(pl.next(), 1.0), shown_at = Clock::now();
                 else if (line == "prev") load(pl.prev(), 1.0), shown_at = Clock::now();
+                else if (line == "lock") {
+                    locked = !locked;
+                    shown_at = Clock::now();
+                    say("locked %s\n", locked ? "1" : "0");
+                }
                 else if (line == "quit") g_stop = true;
                 else if (sscanf(line.c_str(), "overlay %255s %d %d %d %d %lf", path, &iw, &ih, &ix, &iy, &secs) == 6) {
                     if (!title.load(path, iw, ih, ix, iy, secs)) fprintf(stderr, "overlay not loaded: %s\n", path);
@@ -600,7 +609,7 @@ static int window(const Opts& o) {
             shown_at = Clock::now();
         }
         if (size_t n = pcm.take(s, 2048)) projectm_pcm_add_int16(pm, s.data(), n, PROJECTM_STEREO);
-        if (pl.all.size() > 1 && since(shown_at) > o.secs) {
+        if (!locked && pl.all.size() > 1 && since(shown_at) > o.secs) {
             load(pl.next(), 4.0);   // soft cut (crossfade)
             shown_at = Clock::now();
         }

@@ -300,6 +300,31 @@ class MusicController:
         self._maybe_refill()
         self._changed()
 
+    def move(self, old_i, new_i):
+        """Reorder a track in the active music queue; keeps index on the playing track."""
+        if not self.active or old_i == new_i or not (0 <= old_i < len(self.items)
+                                                     and 0 <= new_i < len(self.items)):
+            return
+        cur = self.track
+        t = self.items.pop(old_i)
+        self.items.insert(new_i, t)
+        if not self.shuffle:
+            self.order = list(self.items)
+        self.index = _find(self.items, cur) or 0
+        self._refresh_next()
+        self._changed()
+
+    def clear_upcoming(self):
+        """Keep only the currently playing track and drop all other queued tracks."""
+        if not self.active or len(self.items) <= 1:
+            return
+        cur = self.track
+        self.items = [cur] if cur is not None else []
+        self.order = list(self.items)
+        self.index = 0
+        self._refresh_next()
+        self._changed()
+
     # ------------------------------------------------------------ tick
     def tick(self):
         if not self.active:
@@ -321,6 +346,7 @@ class MusicController:
                 now - self.paused_at >= PAUSE_END_S:
             L.info("music paused for %d s: stop", PAUSE_END_S)
             self.stop()
+            self.toast("Music stopped after pause")
 
     # ------------------------------------------------------------ internals
     def _next_index(self, manual=False):

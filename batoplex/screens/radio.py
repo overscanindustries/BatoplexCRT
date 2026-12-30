@@ -38,7 +38,13 @@ class RadioScreen(Screen):
 
     def menu_items(self):
         st = self.station
-        return [("Remove from Radio", lambda: self.remove(st))] if st else []
+        return [("Remove from Radio", lambda: self.ask_remove(st))] if st else []
+
+    def ask_remove(self, st):
+        from .system import ConfirmDialog
+        self.app.overlay(ConfirmDialog(self.app, self.app.top,
+                                       "Remove “%s” from Radio?" % st.title,
+                                       "Remove", lambda: self.remove(st)))
 
     def remove(self, st):
         try:
@@ -62,9 +68,11 @@ class RadioScreen(Screen):
         self.dirty = True
         if a == inputs.BACK:
             self.app.back()
-        elif a in (inputs.UP, inputs.DOWN):
+        elif a in (inputs.UP, inputs.DOWN, inputs.LT, inputs.RT):
             n = len(self.stations) + 1
-            self.focus = max(0, min(n - 1, self.focus + (1 if a == inputs.DOWN else -1)))
+            page = max(1, (listlayout.area(self)[3] - listlayout.area(self)[2]) // tokens.ROW_PITCH)
+            d = {inputs.UP: -1, inputs.DOWN: 1, inputs.LT: -page, inputs.RT: page}[a]
+            self.focus = max(0, min(n - 1, self.focus + d))
         elif a == inputs.OK:
             if self.station is not None:
                 self.app.play_radio(self.stations, self.focus)
@@ -85,9 +93,19 @@ class RadioScreen(Screen):
         draw.background(s)
         self.topbar(s, "Radio")
         skip = 0
-        if not self.stations:                        # state text
+        err = radio.error()
+        if err:
+            x, _w, y0, _y1 = listlayout.area(self)
+            draw.state(s, x + tokens.INSET, y0, WIDTH - 2 * tokens.INSET, err)
+            skip = 44
+        elif not self.stations:                        # state text
             x, _w, y0, _y1 = listlayout.area(self)
             draw.state(s, x + tokens.INSET, y0, WIDTH - 2 * tokens.INSET, "No stations")
             skip = 44
         listlayout.draw_list(self, s, self.rows(), self.focus, width=WIDTH, skip=skip,
                              current=lambda r: bool(r[3]))
+        hints = [("A", "Play" if self.station else "Open")]
+        if self.station is not None:
+            hints.append(("menu", "Options"))
+        hints.append(("B", "Back"))
+        self.hintbar(s, hints)

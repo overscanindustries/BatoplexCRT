@@ -135,11 +135,15 @@ class StationsScreen(Screen):
         if it is None:
             return []
         return [("Remove from Radio" if self.added(it) else "Add to Radio",
-                 lambda: self.toggle(it)), ("Play", lambda: self.preview(it))]
+                 lambda: self.toggle(it)),
+                ("Stop" if self.playing(it) else "Play", lambda: self.preview(it))]
 
     def preview(self, it):
-        """X: play the station with no change of screen; the music queue stops."""
-        self.app.play_radio([it], 0, show=False)
+        """X: play or stop the station with no change of screen; the music queue stops."""
+        if self.playing(it):
+            self.app.music.stop()
+        else:
+            self.app.play_radio([it], 0, show=False)
         self.dirty = True
 
     # ------------------------------------------------------------ input
@@ -150,13 +154,16 @@ class StationsScreen(Screen):
             self.zone, self.keys.typing = "keys", True
         elif a == inputs.BACKSPACE or (a == inputs.X and self.zone == "keys"):
             self._delete()
-        elif a == inputs.Y:
+        elif a == inputs.Y and self.zone == "keys":
             self._type(" ")
         elif a == inputs.BACK:
             self.app.pop()
         elif self.zone == "keys":
-            if self.keys.handle(a, lambda: bool(self.rows)):
-                self.zone, self.focus, self.top = "list", 0, 0
+            if self.keys.handle(a, lambda: bool(self.rows) or self.session.state == "error"):
+                if self.rows:
+                    self.zone, self.focus, self.top = "list", 0, 0
+                elif self.session.state == "error":
+                    self.session.retry()
         else:
             self._list(a)
         it = self.item
@@ -242,7 +249,10 @@ class StationsScreen(Screen):
         if self.zone == "keys":
             draw_keys(s, g, self.keys, not self.keys.typing)
         sr = self.session.rows
-        label = sr[0].title if sr else ("Stations" if self._query() else "Popular")
+        if len(self.q.strip()) == 1:
+            label = "Type 1 more letter to search"
+        else:
+            label = sr[0].title if sr else ("Stations" if self._query() else "Popular")
         draw.text(s, label, "label", C["text"], g["x0"], g["label_y"], w=g["x1"] - g["x0"])
         if self.rows:
             self._draw_rows(s, g)
@@ -272,8 +282,17 @@ class StationsScreen(Screen):
             if y + h > y1:                               # a cut row shows no cut text
                 continue
             added, playing = self.added(it), self.playing(it)
-            mark = "Playing • Added" if (added and playing) else (
-                "Added" if added else ("Playing" if playing else ""))
+            m = self.app.music
+            play_lbl = ""
+            if playing:
+                if getattr(m, "retry_at", None) is not None:
+                    play_lbl = "Reconnecting…"
+                elif m.state == "loading" or m.cache_wait:
+                    play_lbl = "Connecting…"
+                else:
+                    play_lbl = "Playing"
+            mark = "%s • Added" % play_lbl if (added and play_lbl) else (
+                "Added" if added else play_lbl)
             draw.row_two(s, (x, y, w), it.title, it.extra.get("line2") or "",
                          right=mark or None, focused=i == foc_i)
         s.set_clip(clip)

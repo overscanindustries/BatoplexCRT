@@ -1117,15 +1117,15 @@ class App:
         if not self.playback.available:
             self.toast("Video player isn't available")
             return
-        if self.music.active:                # A video ends the music session;
-            self.music.stop(wait_s=1.5)      # its "stopped" goes out before the video starts
-        self.audio.stop(fade=False)          # free the audio device for the video
-        self.visualizer.stop()
-        self._theme_played = self._theme_want
         prov = self.provider_for(item) if queue is None else self.sources.strict(item.server_id)
         if prov is None:
             self.toast("Server offline • Can't play %s" % item.title)
             return
+        if self.music.active:                # A video ends the music session asynchronously
+            self.music.stop(wait_s=0.0)
+        self.audio.stop(fade=False)          # free the audio device for the video
+        self.visualizer.stop()
+        self._theme_played = self._theme_want
         self.push(PlayingScreen(self, item))
         self.playback.play(item, prov, resume=resume, queue=queue)
 

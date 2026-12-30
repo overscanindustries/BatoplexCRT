@@ -100,7 +100,10 @@ def _write_bg(app, pl, fn, done, fail, fail_msg="Couldn't update playlist"):
         if isinstance(e, AuthError) and pl.server_id == getattr(app.sources, "home_id", None):
             app.auth_lost()
             return
-        app.toast(fail_msg)
+        if getattr(e, "code", None) == 403 or "403" in str(e):
+            app.toast("This server doesn't allow playlist edits")
+        else:
+            app.toast(fail_msg)
         fail()
 
     def work():
@@ -136,15 +139,19 @@ def rename_playlist(app, pl, on_name=None):
 
 
 def delete_playlist(app, pl, close=None):
-    """Asks first. Yes: the playlist screen closes (close()), the delete runs,
-    the grids load again."""
+    """Asks first. Yes: waits for server confirmation before closing."""
     from .system import ConfirmDialog
 
     def yes():
-        if close:
-            close()
+        app.toast("Deleting…")
+
+        def done():
+            if close:
+                close()
+            app.playlist_changed(pl)
+
         _write_bg(app, pl, lambda src: src.playlist_delete(pl),
-                  lambda: app.playlist_changed(pl), lambda: app.playlist_changed(pl),
+                  done, lambda: app.playlist_changed(pl),
                   fail_msg="Couldn't delete playlist")
     app.overlay(ConfirmDialog(app, app.top, "Delete playlist \u201c%s\u201d from Plex?" % pl.title,
                               "Delete", yes))
@@ -287,18 +294,24 @@ class PlaylistScreen(AlbumScreen):
         out = []
         if src.server_count() > 1:
             out.append((src.server_name(self.pl.server_id), C["text2"]))
-        out.append((playlist_count(self.pl, self.tracks if self.complete else None), C["dim"]))
+        if not self.complete and self.tracks:
+            out.append(("%d+ items • Loading…" % len(self.tracks), C["text2"]))
+        else:
+            out.append((playlist_count(self.pl, self.tracks if self.complete else None), C["dim"]))
         return out
 
     def buttons_ready(self):
-        return self.complete and bool(self.tracks)
+        return bool(self.tracks)
 
     def available(self, t):
         return self.app.sources.strict(t.server_id) is not None
 
     # ------------------------------------------------------------ play
     def play(self, i, shuffle=False, resume=True):
-        if not self.buttons_ready():
+        if not self.tracks:
+            return
+        if shuffle and not self.complete:
+            self.app.toast("Still loading playlist…")
             return
         if not self.available(self.tracks[i]) and not shuffle:
             self.app.toast("Server offline • Can't play %s" % self.tracks[i].title)
@@ -333,8 +346,8 @@ class PlaylistScreen(AlbumScreen):
             rows.append(("Remove from Queue", lambda: self._queue_remove(t)))
         elif edit:
             rows.append(("Remove from Playlist", lambda: self._remove(t)))
-            from .actions import item_rows
-            rows += [r for r in item_rows(self, t) if r[0] == "Add to Playlist"]
+        from .actions import item_rows
+        rows += [r for r in item_rows(self, t) if r[0] == "Add to Playlist"]
         if t.type == "track" and t.album_id:
             rows.append(("Go to Album", lambda: self.app.open_album_of(t)))
         elif t.type == "episode" and t.show_id:
@@ -444,7 +457,7 @@ class PlaylistScreen(AlbumScreen):
     def _queue_clear(self):
         self.app.vqueue.clear()
         self.app.queue_changed()
-        self.app.toast("Play Queue cleared")
+        self.app.toast("Video Queue cleared")
         self.app.pop()
 
     # ------------------------------------------------------------ input
@@ -452,7 +465,9 @@ class PlaylistScreen(AlbumScreen):
         self.dirty = True
         if self.moving is not None:
             if a in (inputs.UP, inputs.DOWN, inputs.LT, inputs.RT):
-                self._move_step({inputs.UP: -1, inputs.DOWN: 1, inputs.LT: -5, inputs.RT: 5}[a])
+                page = self.geo()["n"]
+                self._move_step({inputs.UP: -1, inputs.DOWN: 1, inputs.LT: -page,
+                                 inputs.RT: page}[a])
             elif a == inputs.OK:
                 self._move_end(True)
             elif a == inputs.BACK:
@@ -475,7 +490,7 @@ class PlaylistScreen(AlbumScreen):
         return g
 
     def topbar(self, s, label, **kw):
-        return super().topbar(s, "Play Queue" if self.local else "Playlist", **kw)
+        return super().topbar(s, "Video Queue" if self.local else "Playlist", **kw)
 
     def draw(self, s):
         super().draw(s)

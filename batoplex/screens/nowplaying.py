@@ -50,6 +50,7 @@ class NowPlayingScreen(Screen):
         self.qtop = 0                 # queue view: the first row shown
         self._qitem = None            # the focused Item (a shuffle keeps it)
         self._qcur = None             # the current Item when the focus was last placed
+        self.qmoving = None           # Move mode: {"orig": [items], "idx": int}
 
     @property
     def music(self):
@@ -63,7 +64,8 @@ class NowPlayingScreen(Screen):
     def geo(self):
         sf = self.safe
         x0, x1, T, y1 = sf["left"], 640 - sf["right"], sf["top"], 480 - sf["bottom"]
-        cap_y = y1 - 24                           # focused-button caption inside safe bottom
+        hint_y = y1 - 24
+        cap_y = hint_y - 24                       # focused-button caption above compact hintbar
         btn_y = cap_y - 8 - BTN_H
         prog_y = btn_y - 12 - 36                  # draw.seekbar: the bar, the times 12 below
         artist_y = prog_y - 20 - 24               # 12 px over the focused knob (8 px up)
@@ -72,7 +74,7 @@ class NowPlayingScreen(Screen):
         size = max(0, min(ART_MAX, art_bottom - (T + 36))) // 4 * 4
         nb = len(self.buttons)
         total = nb * BTN_W + (nb - 1) * BTN_GAP
-        return dict(x0=x0, x1=x1, T=T, y1=y1, cap_y=cap_y, btn_y=btn_y,
+        return dict(x0=x0, x1=x1, T=T, y1=y1, hint_y=hint_y, cap_y=cap_y, btn_y=btn_y,
                     btn_x=320 - total // 2, prog_y=prog_y, artist_y=artist_y, title_y=title_y,
                     art=size, art_x=320 - size // 2, art_y=art_bottom - size,
                     bar_x0=320 - total // 2, bar_x1=320 - total // 2 + total)
@@ -80,13 +82,14 @@ class NowPlayingScreen(Screen):
     def qgeo(self):
         """Queue view: the header under the top bar (art 64; title, caption and the progress
         bar beside it, the bar on the art's bottom line), the list 16 px under it, ending
-        8 px above the safe bottom."""
+        above the compact hintbar."""
         sf = self.safe
         x0, x1, T, y1 = sf["left"], 640 - sf["right"], sf["top"], 480 - sf["bottom"]
         hy = T + 36
         top = hy + Q_ART + 16
-        n = max(1, (y1 - 8 - top + (PITCH - ROW_H)) // PITCH)
-        return dict(x0=x0, x1=x1, T=T, hy=hy, tx=x0 + Q_ART + 16, top=top, n=n)
+        list_end = y1 - 32
+        n = max(1, (list_end - top + (PITCH - ROW_H)) // PITCH)
+        return dict(x0=x0, x1=x1, T=T, y1=y1, hy=hy, tx=x0 + Q_ART + 16, top=top, n=n)
 
     def btn_rect(self, i, g=None):
         g = g or self.geo()
@@ -118,13 +121,15 @@ class NowPlayingScreen(Screen):
         return rows
 
     def _queue_menu(self):
-        """The focused row: Remove from Queue (not the current track), Go
-        to Album, Go to Artist, Add to Playlist. Remove finds the row again when it runs."""
+        """The focused row: Move, Remove from Queue (not the current track), Go to Album,
+        Go to Artist, Add to Playlist, Clear Queue, Stop Music."""
         m = self.music
-        if not 0 <= self.qfocus < len(m.items):
+        if self.qmoving is not None or not 0 <= self.qfocus < len(m.items):
             return []
         t, i, sess = m.items[self.qfocus], self.qfocus, m.session_id
         rows = []
+        if len(m.items) > 1:
+            rows.append(("Move", lambda: self._qmove_start(i)))
         if i != m.index:
             rows.append(("Remove from Queue", lambda: self.remove_row(sess, t, i)))
         if t.album_id and hasattr(self.app, "open_album_of"):
@@ -132,7 +137,44 @@ class NowPlayingScreen(Screen):
         if t.artist_id and hasattr(self.app, "open_artist_of"):
             rows.append(("Go to Artist", lambda: self.app.open_artist_of(t)))
         from .actions import item_rows                 # Add to Playlist
-        return rows + item_rows(self, t)
+        rows += item_rows(self, t)
+        if len(m.items) > 1:
+            rows.append(("Clear Queue", self._qclear))
+        rows.append(("Stop Music", self.music.stop))
+        return rows
+
+    def _qmove_start(self, i):
+        if 0 <= i < len(self.music.items):
+            self.qmoving = {"orig": i, "cur": i, "item": self.music.items[i]}
+            self.qfocus = i
+            self.dirty = True
+
+    def _qmove_step(self, d):
+        m = self.music
+        old = self.qmoving["cur"]
+        nxt = max(0, min(len(m.items) - 1, old + d))
+        if nxt != old:
+            m.move(old, nxt)
+            self.qmoving["cur"] = nxt
+            self.qfocus = nxt
+            self._qclamp()
+
+    def _qmove_end(self, keep):
+        mv, self.qmoving = self.qmoving, None
+        if not keep and mv is not None:
+            m = self.music
+            i = next((k for k, t in enumerate(m.items) if t is mv["item"]), None)
+            if i is not None and i != mv["orig"]:
+                m.move(i, min(mv["orig"], len(m.items) - 1))
+                self.qfocus = min(mv["orig"], len(m.items) - 1)
+                self._qclamp()
+        self.dirty = True
+
+    def _qclear(self):
+        self.music.clear_upcoming()
+        self.app.toast("Play Queue cleared")
+        self._qclamp()
+        self.dirty = True
 
     def remove_row(self, session, item, hint):
         m = self.music
@@ -191,20 +233,27 @@ class NowPlayingScreen(Screen):
 
     def _handle_queue(self, a):
         m = self.music
+        page = self.qgeo()["n"]
+        if self.qmoving is not None:
+            if a in (inputs.UP, inputs.DOWN, inputs.LT, inputs.RT):
+                d = {inputs.UP: -1, inputs.DOWN: 1, inputs.LT: -page, inputs.RT: page}[a]
+                self._qmove_step(d)
+            elif a == inputs.OK:
+                self._qmove_end(True)
+            elif a == inputs.BACK:
+                self._qmove_end(False)
+            return
         if a == inputs.BACK or (a == inputs.UP and self.qfocus == 0):
             self.set_view("player")
-        elif a in (inputs.UP, inputs.DOWN):
-            self.qfocus += -1 if a == inputs.UP else 1
+        elif a in (inputs.UP, inputs.DOWN, inputs.LT, inputs.RT):
+            d = {inputs.UP: -1, inputs.DOWN: 1, inputs.LT: -page, inputs.RT: page}[a]
+            self.qfocus += d
             self._qclamp()
         elif a == inputs.OK:
             if self.qfocus == m.index:
                 m.toggle()
             else:
                 m.jump(self.qfocus)
-        elif a == inputs.LT:
-            m.prev()
-        elif a == inputs.RT:
-            m.next()
         elif a == inputs.Y:
             self.app.open_visualizer()
 
@@ -297,7 +346,13 @@ class NowPlayingScreen(Screen):
         if m.live:
             n = "Radio"
         head = "Play Queue" if self.view == "queue" else "Now Playing"
-        self.topbar(s, head + (" • " + n if n else ""))
+        parts = [head]
+        if n:
+            parts.append(n)
+        sleep = getattr(self.app, "sleep", None)
+        if sleep is not None and sleep.on:
+            parts.append(sleep.badge())
+        self.topbar(s, " • ".join(parts))
         if t is None:
             return
         if self.view == "queue":
@@ -327,7 +382,11 @@ class NowPlayingScreen(Screen):
         wait = m.state == "loading" or m.cache_wait
         if m.live:                                   # a live stream has no length
             if wait:
-                draw.text(s, "Connecting…", "small", C["text2"], x0, py + 4, w=x1 - x0,
+                lbl = "Reconnecting…" if getattr(m, "retry_at", None) is not None else "Connecting…"
+                draw.text(s, lbl, "small", C["text2"], x0, py + 4, w=x1 - x0,
+                          align="center")
+            elif m.state == "paused":
+                draw.text(s, "Paused", "small", C["text2"], x0, py + 4, w=x1 - x0,
                           align="center")
             else:                                    # tag text2, accent mark
                 draw.live_tag(s, x0, py + 8, w=x1 - x0)
@@ -336,6 +395,9 @@ class NowPlayingScreen(Screen):
         bx0, bx1 = g["bar_x0"], g["bar_x1"]
         draw.seekbar(s, bx0, py, bx1 - bx0, None if wait else m.pos_s, m.dur_s,
                      focused=self.row == 0)
+        if wait:
+            draw.text(s, "Buffering…", "small", C["text2"], bx0, py + 12, w=bx1 - bx0,
+                      align="center")
         self._draw_buttons(s, g, m)
 
     def _btn_label(self, b, m):
@@ -366,6 +428,12 @@ class NowPlayingScreen(Screen):
             if cap:
                 draw.text(s, cap, "small", C["text2"], g["x0"], g["cap_y"],
                           w=g["x1"] - g["x0"], align="center")
+        if self.row == 0:
+            hints = [("leftright", "±10s"), ("A", "Play/Pause"), ("B", "Back")]
+        else:
+            hints = ([("updown", "Seek / Queue")] if not m.live else []) + [
+                ("Y", "Visualizer"), ("menu", "Options"), ("B", "Back")]
+        self.hintbar(s, hints)
 
     def _draw_queue(self, s, m, t):
         g = self.qgeo()
@@ -391,6 +459,11 @@ class NowPlayingScreen(Screen):
                 break
             it = m.items[i]
             dur = fmt_time(it.duration_ms / 1000) if it.duration_ms else None
+            mv = self.qmoving is not None and i == self.qfocus
             draw.row_compact(s, (x0, g["top"] + k * PITCH, w), None, it.title, second=it.artist,
-                             right=dur, focused=i == self.qfocus, playing=i == m.index,
-                             dimmed=i < m.index)
+                             right=dur, focused=i == self.qfocus and not mv,
+                             playing=i == m.index, dimmed=i < m.index)
+        if self.qmoving is not None:
+            self.hintbar(s, [("updown", "Move"), ("A", "Place"), ("B", "Cancel")])
+        else:
+            self.hintbar(s, [("A", "Play"), ("menu", "Options"), ("B", "Back")])

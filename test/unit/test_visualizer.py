@@ -102,10 +102,12 @@ class TestVisualizer(unittest.TestCase):
         self.assertIs(r.main.kw["stdin"], r.named("parec")[0].stdout)
         r.v.send("next")                         # not running yet: dropped
         self.assertEqual(self.sent, [])
-        r.v.lines.extend(["ready AMD", "key left"])
+        r.v.lines.extend(["ready AMD", "key left", "preset Geiss_-_Plasma_2.milk", "locked 1"])
         r.v.tick()
         self.assertEqual(r.v.state, "running")
         self.assertEqual(r.v.pop_key(), "left")
+        self.assertEqual(r.v.preset_name, "Geiss - Plasma 2")
+        self.assertTrue(r.v.locked)
         r.v.send("next")
         self.assertEqual(self.sent, ["next"])
 

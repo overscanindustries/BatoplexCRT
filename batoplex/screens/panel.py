@@ -107,7 +107,7 @@ class PanelScreen(Overlay):
                 rows.append(((lib.server_id, lib.section_id), lib.title, tag, down))
         n = len(getattr(self.app, "vqueue", None) or [])
         if n:                                        # the local video queue
-            rows.append(("vqueue", "Play Queue (%d)" % n, "", False))
+            rows.append(("vqueue", "Video Queue (%d)" % n, "", False))
         rows.append(("more", "More", "", False))
         rows.append(("settings", "Settings", "", False))
         return rows

@@ -23,7 +23,12 @@ MAX_BYTES = 256 * 1024
 MAX_STATIONS = 200
 FILE = "radio.m3u"
 
-_cache = {"key": None, "stations": []}
+_cache = {"key": None, "stations": [], "error": None}
+
+
+def error():
+    """Error message from the last radio.m3u load, or None."""
+    return _cache.get("error")
 
 
 def path():
@@ -172,21 +177,24 @@ def stations():
     try:
         st = os.stat(p)
     except OSError:
-        _cache.update(key=None, stations=[])
+        _cache.update(key=None, stations=[], error=None)
         return []
     key = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
     if key == _cache["key"]:
         return _cache["stations"]
-    items = []
+    items, err = [], None
     try:
         if st.st_size > MAX_BYTES:
+            err = "Station file is too large"
             raise ValueError("over %d KB" % (MAX_BYTES // 1024))
         with open(p, encoding="utf-8", errors="replace") as f:
             items = [Item(id=url, type="station", title=name, extra={"url": url})
                      for name, url in parse(f.read())]
     except (OSError, ValueError) as e:
         L.info("radio.m3u not read: %s", e)
-    _cache.update(key=key, stations=items)
+        if err is None:
+            err = "Can't read stations"
+    _cache.update(key=key, stations=items, error=err)
     return items
 
 

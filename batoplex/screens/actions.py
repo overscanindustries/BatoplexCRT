@@ -236,15 +236,15 @@ def open_queue(app, panel=None):
     from ..model import Item
     from .playlist import PlaylistScreen
     q = app.vqueue
-    pl = Item("queue", "playlist", "Play Queue", server_id=q[0].server_id if q else None,
+    pl = Item("queue", "playlist", "Video Queue", server_id=q[0].server_id if q else None,
               poster=q[0].poster if q else None, extra={"kind": "video", "local": True})
     app.push(PlaylistScreen(app, pl), panel=panel)
 
 
 def queue_row(app):
-    """"Play Queue (3)" while the video queue has items (Start menus, side panel)."""
+    """"Video Queue (3)" while the video queue has items (Start menus, side panel)."""
     n = len(getattr(app, "vqueue", None) or [])
-    return ("Play Queue (%d)" % n, lambda: open_queue(app)) if n else None
+    return ("Video Queue (%d)" % n, lambda: open_queue(app)) if n else None
 
 
 # ---------------------------------------------------------------- Add to Playlist

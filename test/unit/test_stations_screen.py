@@ -248,6 +248,9 @@ class TestPreview(Base):
         self.assertEqual((shown, self.app.stack), ([], [self.s]))
         self.assertTrue(self.s.playing(self.s.item))
         self.assertFalse(self.s.added(self.s.item))        # a preview writes nothing
+        self.assertEqual([t for t, _f in self.s.menu_items()], ["Add to Radio", "Stop"])
+        self.press(inputs.X)                               # second X stops the preview
+        self.assertFalse(self.s.playing(self.s.item))
         self.assertEqual([t for t, _f in self.s.menu_items()], ["Add to Radio", "Play"])
 
 
