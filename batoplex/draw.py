@@ -164,15 +164,30 @@ def progress(surf, x, y, w, frac, track=None, fill=None):
         rect(surf, fill or C["accent"], (x, y, max(4, int(w * frac)), tokens.PROGRESS_H))
 
 
+def _glyph_w(glyph):
+    if glyph in ("menu", "updown", "dpad") or len(glyph) == 1:
+        return 24
+    return fonts.get("bold", 16).size(glyph)[0] + 16
+
+
 def hints(surf, items, x, y, w, rec=None, ox=0, oy=0):
     """items: list of (glyph label, text). Glyph = 24 px disc in text2 with the letter in bg;
-    label in small text2; 8 px glyph to label, 24 px between hints, 4 at most."""
+    label in small text2; 8 px glyph to label, 24 px (tightening to 16 px if needed) between
+    hints, 4 at most. Stays within width w."""
     t = _texter(rec, ox, oy)
+    chosen = list(items[:4])
+    ws = [_glyph_w(g) + 8 + width(lbl, "small") for g, lbl in chosen]
+    gap = 24
+    if len(ws) > 1 and sum(ws) + gap * (len(ws) - 1) > w:
+        gap = 16
     cx = x
-    for glyph, label in items[:4]:
+    for (glyph, label), iw in zip(chosen, ws):
+        if cx > x and cx + iw > x + w:
+            break
         gw = glyph_draw(surf, glyph, cx, y)
         cx += gw + 8
-        cx += t(surf, label, "small", C["text2"], cx, y) + 24
+        rem = max(0, x + w - cx)
+        cx += t(surf, label, "small", C["text2"], cx, y, w=rem) + gap
 
 
 def glyph_draw(surf, glyph, x, y):
@@ -724,33 +739,26 @@ def menu_fit(safe, most=7):
 def menu_panel(surf, r, title, labels, focus, top=0, fit=None, rec=None, ox=0, oy=0,
                marks=None):
     """Raised; a 44 header with the title in tag at x+24, y+16; rows of
-    draw.row in the padded area (x+8, width w-16); 12 px cues in text2 for more rows.
-    marks: {row index: mark callable} (the chosen value's check)."""
+    draw.row in the padded area (x+8, width w-16); a 4 px scrollbar on the right when more
+    rows exist. marks: {row index: mark callable} (the chosen value's check)."""
     x, y, w, h = r
     fit = fit or len(labels)
     t = _texter(rec, ox, oy)
     panel_fill(surf, r)
     pad = tokens.PANEL_PAD
     t(surf, title or "", "tag", C["text2"], x + pad + tokens.INSET, y + 16,
-      w=w - 2 * (pad + tokens.INSET) - 20)
+      w=w - 2 * (pad + tokens.INSET))
+    scrollable = len(labels) > fit
+    rw = w - 2 * pad - (12 if scrollable else 0)
     ry = y + 44
     last = min(len(labels), top + fit)
     for i in range(top, last):
-        # The down cue sits on the last row: keep its label clear of the cue.
-        lab = labels[i]
-        if i == last - 1 and last < len(labels):
-            lab = ellipsize(fonts.style("label")[0], lab,
-                            w - 2 * pad - 2 * tokens.INSET - tokens.CUE - 8)
-        row(surf, (x + pad, ry, w - 2 * pad), lab, focused=i == focus, rec=rec, ox=ox,
+        row(surf, (x + pad, ry, rw), labels[i], focused=i == focus, rec=rec, ox=ox,
             oy=oy, mark=(marks or {}).get(i))
         ry += tokens.ROW_PITCH
-    cx = x + w - pad - tokens.INSET - tokens.CUE
-    if top > 0:
-        triangle(surf, C["text2"], cx, y + 16, up=True, size=tokens.CUE)
-    if last < len(labels):
-        ly = y + 44 + (last - 1 - top) * tokens.ROW_PITCH
-        triangle(surf, C["ink"] if last - 1 == focus else C["text2"], cx, ly + 14, up=False,
-                 size=tokens.CUE)
+    if scrollable:
+        sh = fit * tokens.ROW_PITCH - (tokens.ROW_PITCH - tokens.ROW_H)
+        scrollbar(surf, x + w - pad - tokens.SCROLLBAR_W, y + 44, sh, top, fit, len(labels))
 
 
 def toast_rect(msg, safe, clock_w=0):

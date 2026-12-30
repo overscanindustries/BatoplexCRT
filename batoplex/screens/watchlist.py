@@ -69,8 +69,13 @@ class WatchGrid(GridView):
         def use(k, label):
             self.filters, self.filter_label = {"type": k}, label
             self.query()
+        cur_k = self.filters.get("type") or "all"
+        keys = [k for k, _ in FILTERS]
+        cur = keys.index(cur_k) if cur_k in keys else 0
         self.app.open_menu([(label, lambda k=k, label=label: use(k, label))
                             for k, label in FILTERS], title="Filter", settings=False)
+        if hasattr(self.app, "top") and hasattr(self.app.top, "set_current"):
+            self.app.top.set_current(cur)
 
     def focus_line(self):
         """With more than one server in use, the focused title adds its
@@ -250,4 +255,8 @@ class WatchlistScreen(Screen):
         s.fill(C["bg"])
         self.grid.draw(s)
         line = self.grid.focus_line()
-        self.topbar(s, line or "Watchlist", root=self.root, title=bool(line))
+        self.topbar(s, line or "Watchlist", root=self.root, title=bool(line), show_menu=True)
+        if self.show_hints:
+            hints = [("A", "Select"), ("X", "Sort"), ("Y", "Filter"), ("menu", "Options")] \
+                if self.is_pad else [("A", "Select"), ("menu", "Options"), ("B", "Back")]
+            self.hintbar(s, hints)

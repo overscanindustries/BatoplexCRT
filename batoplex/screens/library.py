@@ -439,13 +439,19 @@ class LibraryScreen(_LibraryBase):
             else:
                 self._cat_draw(s)
         line = v.focus_line() if isinstance(v, GridView) and not self.in_tabs else None
-        self.topbar(s, line or self.label(self.lib.title), root=self.root, title=bool(line))
+        self.topbar(s, line or self.label(self.lib.title), root=self.root, title=bool(line),
+                    show_menu=True)
         lift = v.scroll if isinstance(v, GridView) else 0
         if lift < 40:                                 # the tabs slide up with the grid
             clip = s.get_clip()
             s.set_clip((0, self.safe["top"] + 32, 641, 448))
             self._tabs(s, -lift)
             s.set_clip(clip)
+        if self.show_hints:
+            hints = [("A", "Select"), ("X", "Sort"), ("Y", "Filter"), ("LB", "Tabs")] \
+                if self.is_pad and isinstance(v, GridView) else (
+                [("A", "Select"), ("menu", "Options"), ("B", "Back")])
+            self.hintbar(s, hints)
 
     def _tabs(self, s, dy=0):
         sf = self.safe

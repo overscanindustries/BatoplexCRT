@@ -905,7 +905,7 @@ class App:
         else:
             self.push(DetailScreen(self, it))
 
-    def open_menu(self, rows=None, title=None, settings=True):
+    def open_menu(self, rows=None, title=None, settings=True, current=None):
         """Start: the menu of the screen on top, with the app rows (Now Playing, Play Queue,
         Settings) last. With no rows argument: a screen without menu_items, or
         in Move mode, opens nothing; one with no rows of its own gets the app rows only (no
@@ -937,7 +937,7 @@ class App:
             return False
         if title is None:
             title = getattr(top, "menu_title", "") if own else ""
-        self.overlay(MenuScreen(self, top, title, rows))
+        self.overlay(MenuScreen(self, top, title, rows, current=current))
         return True
 
     def open_search(self, panel=None):
@@ -1261,13 +1261,10 @@ class App:
             self.music.sleep_changed()
             self.toast("Sleep Timer: Off" if c is None else
                        "Sleep Timer: %s" % choice_label(c, "End of Track"))
-        rows = [(choice_label(c, "End of Track"), lambda c=c: pick(c))
-                for c in self.sleep.choices(end)]
-        self.open_menu(rows=rows, title="Sleep Timer", settings=False)
         opts = self.sleep.choices(end)
-        if self.sleep.mode in opts and hasattr(self.top, "focus"):
-            self.top.focus = opts.index(self.sleep.mode)       # the menu opens on the current one
-            self.top.top = max(0, self.top.focus - self.top.visible_rows() + 1)
+        cur = opts.index(self.sleep.mode) if self.sleep.mode in opts else None
+        rows = [(choice_label(c, "End of Track"), lambda c=c: pick(c)) for c in opts]
+        self.open_menu(rows=rows, title="Sleep Timer", settings=False, current=cur)
 
     def saved(self, ok):
         """The result of a save the user asked for: a failed one shows a toast, at most once

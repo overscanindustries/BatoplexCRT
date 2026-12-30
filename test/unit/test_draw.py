@@ -195,6 +195,11 @@ class TestText(Base):
         rec = Recorder()
         draw.hints(self.s, [("A", "Place"), ("B", "Cancel")], 40, 420, 560, rec=rec)
         self.assertEqual(len(rec.rects), 2)
+        rec2 = Recorder()
+        draw.hints(self.s, [("dpad", "Adjust"), ("A", "Next"), ("menu", "Options"),
+                            ("B", "Back")], 72, 420, 260, rec=rec2)
+        for r in rec2.rects:
+            self.assertLessEqual(r.right, 72 + 260)
 
     def test_cached_rebuilds_after_a_theme_change(self):
         n = []

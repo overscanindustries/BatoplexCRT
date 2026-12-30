@@ -324,7 +324,7 @@ class DetailScreen(Screen):
         self._iv = self.app.images.version
         raised, track = self._draw_back(s)
         if self.zone == "rows" and self.home is not None:
-            self.topbar(s, self.full.hero_title)
+            self.topbar(s, self.full.hero_title, show_menu=True)
             self.home.draw(s)
         else:
             self._draw_top(s, raised, track)
@@ -332,11 +332,15 @@ class DetailScreen(Screen):
             self.zfade_img.set_alpha(int(self.zfade.value))
             s.blit(self.zfade_img, (0, 0))
             self.zfade_img.set_alpha(None)
+        if self.show_hints:
+            hints = [("A", "Select"), ("Y", "Played"), ("menu", "Options"), ("B", "Back")] \
+                if self.is_pad else [("A", "Select"), ("menu", "Options"), ("B", "Back")]
+            self.hintbar(s, hints)
 
     def _draw_top(self, s, raised, track):
         it = self.full
         sf = self.safe
-        self.topbar(s, self.name)
+        self.topbar(s, self.name, show_menu=True)
         # Rhythm: flexible gap under the top bar, 4 px inside a group,
         # 20 px between groups, the lowest line 8 px above the safe bottom.
         x = sf["left"]
@@ -345,7 +349,7 @@ class DetailScreen(Screen):
         draw.art(s, it, (x, top, PW, PH), img)
         cx = x + PW + DETAIL["gap_col"]
         cw = 640 - sf["right"] - cx
-        bottom = 480 - sf["bottom"] - 8
+        bottom = 480 - sf["bottom"] - (36 if self.show_hints else 8)
         # bottom group, from the bottom up: media note (with the row cue right), cast
         note = self.foot_note()
         foot_y = bottom - 24

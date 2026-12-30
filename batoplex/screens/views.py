@@ -221,10 +221,11 @@ class GridView:
             else:
                 self.sort = {"key": s["key"], "title": s["title"], "dir": s.get("dir") or "asc"}
             self.query()
-        rows = []
-        for s in sorts:
+        rows, cur = [], None
+        for idx, s in enumerate(sorts):
             label = s["title"]
             if s["key"] == self.sort["key"]:
+                cur = idx
                 d = self.sort["dir"]
                 if s["key"] == "titleSort":
                     tag = "Z–A" if d == "desc" else "A–Z"
@@ -235,6 +236,8 @@ class GridView:
                 label += " (%s)" % tag
             rows.append((label, lambda s=s: pick(s)))
         self.app.open_menu(rows, title="Sort By", settings=False)
+        if cur is not None and hasattr(self.app, "top") and hasattr(self.app.top, "set_current"):
+            self.app.top.set_current(cur)
 
     def open_filter_menu(self):
         unplayed = self.scr.unplayed_filter()
@@ -246,7 +249,10 @@ class GridView:
                 ("Unplayed", lambda: use(dict(unplayed), "Unplayed"))]
         for f in (self.meta or {}).get("filters") or []:
             rows.append((f["title"] + "…", lambda f=f: self._field_menu(f, use)))
+        cur = 0 if not self.filters else (1 if self.filter_label == "Unplayed" else None)
         self.app.open_menu(rows, title="Filter", settings=False)
+        if cur is not None and hasattr(self.app, "top") and hasattr(self.app.top, "set_current"):
+            self.app.top.set_current(cur)
 
     def _field_menu(self, f, use):
         def done(values):
@@ -473,7 +479,8 @@ class GridView:
     def geo(self):
         sf = self.scr.safe
         L = self.L
-        x0, x1, y1 = sf["left"], 640 - sf["right"], 480 - sf["bottom"]
+        x0, x1 = sf["left"], 640 - sf["right"]
+        y1 = 480 - sf["bottom"] - (28 if getattr(self.scr, "show_hints", False) else 0)
         clip_top = sf["top"] + 32                   # under the topbar line
         room = x1 - x0 - RAIL_W - 12
         cols = L["cols"]

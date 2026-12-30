@@ -149,8 +149,10 @@ class ConfirmDialog(Overlay):
     def handle(self, a):
         """The dialog closes first, then its callback runs. Cancel by button or by B both run
         on_no."""
-        if a in (inputs.LEFT, inputs.RIGHT):
-            self.focus = 1 - self.focus
+        if a == inputs.LEFT:
+            self.focus = 0
+        elif a == inputs.RIGHT:
+            self.focus = 1
         elif a == inputs.BACK:
             self.app.pop()
             if self.on_no:
@@ -179,7 +181,7 @@ class ExitDialog(ConfirmDialog):
     name = "EXIT"
 
     def __init__(self, app, under, on_no=None):
-        super().__init__(app, under, "Exit Batoplex?", "Exit", app.quit, focus=0, on_no=on_no)
+        super().__init__(app, under, "Exit Batoplex?", "Exit", app.quit, focus=1, on_no=on_no)
 
 
 # Playback: Plex names and values (Plex TV apps, "Player" settings).
@@ -195,6 +197,7 @@ CHOICES = {
     "rewind_on_resume_s": [(0, "None"), (5, "5 Seconds"), (10, "10 Seconds"), (15, "15 Seconds"),
                            (30, "30 Seconds")],
     "theme_music": [(False, "Off"), (True, "On")],
+    "button_hints": [(False, "Off"), (True, "On")],
     "night_audio": [(False, "Off"), (True, "On")],
     "auto_sign_in": [(False, "Off"), (True, "On")],
     "theme_volume": [(25, "Low"), (50, "Medium"), (75, "High")],
@@ -227,6 +230,7 @@ HELP = {
     "theme_volume": "How loud the theme music plays",
     "auto_sign_in": "Skip user selection and PIN entry at startup",
     "theme": "Change the colors and look of the menus",
+    "button_hints": "Show controller hints on browse screens",
     "skip_intro": "Show a Skip Intro button, or skip intros for you",
     "skip_credits": "Show a Skip Credits button, or skip credits for you",
     "auto_play": "Play the next episode when this one ends",
@@ -272,7 +276,7 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
         out.append(ch("rewind_on_resume_s", "Rewind on Resume"))
     elif cat == "appearance":
         from .. import theme
-        out += [("action", "theme", "Theme", theme.cur.name)]
+        out += [("action", "theme", "Theme", theme.cur.name), ch("button_hints", "Button Hints")]
         out.append(ch("theme_music", "Theme Music"))
         if st["theme_music"]:
             out.append(ch("theme_volume", "Theme Music Volume"))

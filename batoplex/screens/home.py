@@ -331,7 +331,8 @@ class HomeScreen(Screen):
 
     def _geo(self):
         sf, H = self.safe, tokens.HOME
-        bottom = 480 - sf["bottom"] - H["row_bottom_inset"]   # outline ends 4 px inside safe
+        hint_pad = 32 if (not self.embedded and self.show_hints) else H["row_bottom_inset"]
+        bottom = 480 - sf["bottom"] - hint_pad   # outline ends 4 px inside safe
         ftop = bottom - FH
         label_y = ftop - H["gap_label_row"] - 24
         meta_y = label_y - H["gap_hero_row"] - 24
@@ -484,9 +485,7 @@ class HomeScreen(Screen):
                 s.blit(self._back_plate(s), (0, 0))
             s.fill(C["bg"], (0, BH, 641, 480 - BH))
         if not self.embedded:
-            cw = self.topbar(s, self.name, reserve=12 + 24, root=self.root)
-            # Menu is the one Home action with no control on screen: its glyph sits by the clock.
-            draw.glyph_draw(s, "menu", 640 - self.safe["right"] - cw - 12 - 24, self.safe["top"])
+            self.topbar(s, self.name, root=self.root, show_menu=True)
         sy = self.safe["top"] + 44 + self.top_extra     # state text: the content's top left
         sw = 640 - self.safe["right"] - g["x"]
         if self.late(self.loading and not self.rows):
@@ -518,7 +517,10 @@ class HomeScreen(Screen):
         if self.fade_img is not None and self.row_fade.active:
             self.fade_img.set_alpha(int(self.row_fade.value))
             s.blit(self.fade_img, self._row_rect().topleft)
-        # No hint bar: stock Plex shows none.
+        if not self.embedded and self.show_hints:
+            hints = [("A", "Select"), ("Y", "Search"), ("menu", "Options"), ("B", "Menu")] \
+                if self.is_pad else [("A", "Select"), ("menu", "Options"), ("B", "Panel")]
+            self.hintbar(s, hints)
 
     def _back_plate(self, s):
         """The resting backdrop with the scrim on it, in one surface of the canvas format, built

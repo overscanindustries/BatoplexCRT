@@ -311,7 +311,7 @@ class EpisodeScreen(Screen):
         sf = self.safe
         x, right = sf["left"], 640 - sf["right"]
         ly = sf["top"] + 32 + 40
-        hint_y = 480 - sf["bottom"]
+        hint_y = 480 - sf["bottom"] - (28 if self.show_hints else 0)
         rows = max(3, (hint_y - 12 - ly + PITCH - ROW_H) // PITCH)
         lw = E["list_w"] if right - (x + E["list_w"] + 16) >= 200 else 288
         px = x + lw + 16
@@ -347,15 +347,15 @@ class EpisodeScreen(Screen):
                                           "" if len(self.seasons) == 1 else "s")
         iw = draw.width(info, "small") + 16 if info else 0
         cx = right - self.topbar(s, "" if self.in_title else self.show_title, reserve=iw,
-                                 page=True)
+                                 page=True, show_menu=True)
         if self.in_title:                         # the show title has the control focus
             tw = min(draw.width(self.show_title, "heading") + 2 * tokens.INSET,
-                     cx - 16 - iw - x)
+                     cx - 16 - 36 - iw - x)
             draw.focus_fill(s, (x, top - 2, tw, tokens.CHIP_H))
             draw.text(s, self.show_title, "heading", C["ink"], x + tokens.INSET, top,
                       w=tw - 2 * tokens.INSET)
         if info:
-            draw.text(s, info, "small", C["text2"], cx - 16, top, align="right")
+            draw.text(s, info, "small", C["text2"], cx - 16 - 36, top, align="right")
         if self.error and not self.seasons:
             draw.state(s, x, g["ly"], right - x, "Can't load this show", "Press A to try again")
             return
@@ -413,6 +413,10 @@ class EpisodeScreen(Screen):
             draw.text(s, " • ".join(bits), "label", C["text2"], px, yy, w=pw)
             draw.paragraph(s, ep.summary, "small", C["text2"], px, yy + 32, pw,
                            max(1, (g["hint_y"] - 12 - (yy + 32)) // 24))
+        if self.show_hints:
+            hints = [("A", "Play"), ("X", "Details"), ("Y", "Played"), ("LB", "Seasons")] \
+                if self.is_pad else [("A", "Play"), ("menu", "Options"), ("B", "Back")]
+            self.hintbar(s, hints)
 
     def _row(self, s, e, x, y, lw, foc):
         """A 40 px row; the number, the title, the length right and

@@ -27,6 +27,19 @@ class Screen:
         """True when the last input came from a game controller (adapts hintbars)."""
         return bool(getattr(getattr(self.app, "inputs", None), "is_pad", False))
 
+    @property
+    def ok_word(self):
+        return "A" if self.is_pad else "OK"
+
+    @property
+    def retry_line(self):
+        return "Press %s to try again" % self.ok_word
+
+    @property
+    def show_hints(self):
+        st = getattr(self.app, "settings", None)
+        return bool(st["button_hints"]) if st is not None else False
+
     def on_enter(self):
         pass
 
@@ -107,24 +120,30 @@ class Screen:
         pass
 
     # helpers
-    def topbar(self, s, label, reserve=0, root=False, title=False, page=False):
+    def topbar(self, s, label, reserve=0, root=False, title=False, page=False, show_menu=False):
         """The screen label left in small text2, Title Case; the clock right in
         small text2, at the safe top. reserve: px left of the clock kept free (a glyph).
+        show_menu: draw the Menu glyph left of the clock.
         root: a side panel source (no mark).
         title: the label is the focused title of a grid (less chrome): the
         same slot and style, in text. page: page-title mode (Episodes): the label in heading,
         text, at the same y."""
         sf = self.safe
         cw = draw.width(lineup.clock_hm(), "small")
+        if show_menu:
+            reserve += 12 + 24
         x = sf["left"]
-        reserve += self.music_mark(s, 640 - sf["right"] - cw - reserve - 16)
-        lw = 640 - sf["right"] - cw - reserve - 24 - x
+        music_w = self.music_mark(s, 640 - sf["right"] - cw - reserve - 16)
+        lw = 640 - sf["right"] - cw - reserve - music_w - 24 - x
         if page:
             draw.text(s, label, "heading", C["text"], x, sf["top"], w=lw)
         else:
             draw.text(s, label, "small", C["text"] if title else C["text2"], x, sf["top"], w=lw)
-        return draw.text(s, lineup.clock_hm(), "small", C["text2"], 640 - sf["right"],
-                         sf["top"], align="right")
+        out = draw.text(s, lineup.clock_hm(), "small", C["text2"], 640 - sf["right"],
+                        sf["top"], align="right")
+        if show_menu:
+            draw.glyph_draw(s, "menu", 640 - sf["right"] - cw - 12 - 24, sf["top"])
+        return out
 
     def music_mark(self, s, right, measure=False):
         """While music plays: the play or pause mark and the track title,
@@ -159,7 +178,7 @@ class Screen:
         if getattr(self, "hide_hints", False):    # under a dialog: the dialog has the focus
             return
         sf = self.safe
-        draw.hints(s, items, sf["left"], 480 - sf["bottom"] - 24, 560)
+        draw.hints(s, items, sf["left"], 480 - sf["bottom"] - 24, 640 - sf["left"] - sf["right"])
 
     def run_bg(self, fn, done, fail=None):
         """Run fn() on a worker thread; deliver done(result) / fail(exc) on the UI thread."""
