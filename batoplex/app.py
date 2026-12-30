@@ -756,6 +756,8 @@ class App:
                                                       srv.get("name") or "another server"))
             key = self.source_key
             self._use(p)
+            if getattr(self, "images", None) is not None:
+                self.images.clear_failed()
             lib = getattr(home, "library", None)
             if lib is not None and lib.server_id != srv["id"]:
                 # Another server answered: this library is not on it, so go Home.

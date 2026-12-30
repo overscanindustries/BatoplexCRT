@@ -129,7 +129,7 @@ class TestItemRows(unittest.TestCase):
         actions.queue_video(self.app, [c])                    # another server
         self.assertEqual(len(self.app.vqueue), 3)
         self.assertEqual(self.app.toasts[-1], "Can't mix servers — queue uses Home Server")
-        self.assertEqual(actions.queue_row(self.app)[0], "Play Queue (3)")
+        self.assertEqual(actions.queue_row(self.app)[0], "Video Queue (3)")
         self.app.vqueue.clear()
         self.assertIsNone(actions.queue_row(self.app))
 

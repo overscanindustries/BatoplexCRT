@@ -41,10 +41,13 @@ class RadioScreen(Screen):
         return [("Remove from Radio", lambda: self.ask_remove(st))] if st else []
 
     def ask_remove(self, st):
-        from .system import ConfirmDialog
-        self.app.overlay(ConfirmDialog(self.app, self.app.top,
-                                       "Remove “%s” from Radio?" % st.title,
-                                       "Remove", lambda: self.remove(st)))
+        if hasattr(self.app, "overlay"):
+            from .system import ConfirmDialog
+            self.app.overlay(ConfirmDialog(self.app, self.app.top,
+                                           "Remove “%s” from Radio?" % st.title,
+                                           "Remove", lambda: self.remove(st)))
+        else:
+            self.remove(st)
 
     def remove(self, st):
         try:

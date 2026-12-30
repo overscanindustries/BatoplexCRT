@@ -7,7 +7,8 @@ from .. import draw, inputs, saveropts
 from ..tokens import C
 from . import Screen, listlayout
 
-START = [(0, "Off"), (3, "3 Minutes"), (5, "5 Minutes"), (10, "10 Minutes")]
+START = [(0, "Off"), (1, "1 Minute"), (3, "3 Minutes"), (5, "5 Minutes"),
+         (10, "10 Minutes"), (15, "15 Minutes"), (30, "30 Minutes")]
 GAP = 24
 FRAME = 2
 
@@ -39,6 +40,7 @@ class PreviewBox:
         self.canvas = None
         self.img = None
         self.dirty = False
+        self.allow_fetch = False
 
     def show(self, kind):
         """Make the saver again when the type or an option changed."""
@@ -51,6 +53,10 @@ class PreviewBox:
         self.key = key
         self.img = None                           # no picture of the old type for a field
         self.sv = Screensaver(self.app, kind=kind, music=False, inset=True)
+        if self.allow_fetch:
+            self.allow_fetch = False
+            if getattr(self.sv, "impl", None) is not None:
+                self.sv.impl.allow_inset_fetch = True
         self.sv.held = True
         self.dirty = True
 
@@ -191,7 +197,7 @@ class SaverScreen(_SaverPage):
     def rows(self):
         st = self.app.settings
         kind = self.kind
-        out = [("action", "type", "Type", saveropts.label(kind)),
+        out = [("action", "type", "Type", draw.with_chevron(saveropts.label(kind))),
                ("choice", "min", "Start After", value_label(START, st["screensaver_min"]))]
         if kind not in saveropts.NO_MUSIC_ROW:
             out.append(("choice", "opt:music", "During Music",
@@ -262,6 +268,8 @@ class CustomizeScreen(_SaverPage):
         super().__init__(app)
         self.kind = kind
         self.title = saveropts.label(kind)
+        self.geocoding = False
+        self._geo_gen = 0
 
     def open_action(self, key):
         if key == "where":
@@ -284,13 +292,16 @@ class CustomizeScreen(_SaverPage):
             out.append(("choice", "opt:" + key, label, shown))
             if kind == "weather" and key == "place" and value == "custom":
                 where = saveropts.extra(st, kind, "where") or {}
-                out.append(("action", "where", "City or ZIP", where.get("name") or "Not Set"))
+                lbl = "Searching…" if self.geocoding else (where.get("name") or "Not Set")
+                out.append(("action", "where", "City or ZIP", draw.with_chevron(lbl)))
         if kind == "weather":
             pl = saveropts.extra(st, kind, "playlist") or {}
-            out.append(("action", "playlist", "Music Playlist", pl.get("title") or "None"))
+            out.append(("action", "playlist", "Music Playlist",
+                        draw.with_chevron(pl.get("title") or "None")))
         if kind == "shuffle":
             n = len(saveropts.shuffle_set(st))
-            out.append(("action", "set", "Screen Savers", "%d Selected" % n))
+            out.append(("action", "set", "Screen Savers",
+                        draw.with_chevron("%d Selected" % n)))
         out.append(("action", "preview", "Preview Full Screen", ""))
         if kind == "aquarium":
             out.append(("action", "restore", "Restore Defaults", ""))
@@ -308,9 +319,15 @@ class CustomizeScreen(_SaverPage):
         typed = (typed or "").strip()
         if not typed:
             return
+        self._geo_gen += 1
+        gen = self._geo_gen
+        self.geocoding = True
         country = (weather.load_cache().get("geoip") or {}).get("country")
 
         def done(found):
+            if gen != self._geo_gen:
+                return
+            self.geocoding = False
             if self not in self.app.stack:
                 return
             if not found:
@@ -324,6 +341,9 @@ class CustomizeScreen(_SaverPage):
                 self.app.push(MenuScreen(self.app, self, "Choose Location", rows))
 
         def fail(e):
+            if gen != self._geo_gen:
+                return
+            self.geocoding = False
             self.app.toast("Can't look up locations right now")
         self.run_bg(lambda: weather.geocode(typed, country), done, fail)
 
@@ -331,6 +351,7 @@ class CustomizeScreen(_SaverPage):
         st = self.app.settings
         saveropts.put_extra(st, "weather", "where", dict(found, typed=typed))
         self.app.saved(st.save())
+        self.box.allow_fetch = True
         self.box.key = None
 
     def _pick_playlist(self):

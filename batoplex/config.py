@@ -142,6 +142,7 @@ DEFAULTS = {
     # the type (saver.SAVERS), and the changed options of each type {type: {option: value}}.
     "screensaver_min": 5,
     "screensaver_type": "aquarium",
+    "screensaver_music": "vis",       # vis | album | keep (global During Music)
     "saver_opts": {},
     # Video Quality, per device: auto | original | 8000 | 4000 | 2000 | 480p
     # (1.5 Mbps) | 720k.
@@ -182,7 +183,7 @@ PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_
 RETIRED_SAVERS = ("polygons", "tunnel")
 
 
-def migrate_saver(v):
+def migrate_saver(v, had_music=False):
     """Keep old selections usable, including explicit Shuffle lists."""
     from . import saveropts
     kind = v.get("screensaver_type")
@@ -197,6 +198,26 @@ def migrate_saver(v):
     for key in list(opts):
         if key in RETIRED_SAVERS or not isinstance(opts[key], dict):
             del opts[key]
+    # Migrate legacy per-saver "music" option to global screensaver_music once.
+    if not had_music or v.get("screensaver_music") not in ("vis", "album", "keep"):
+        cur_kind = v.get("screensaver_type")
+        migrated = None
+        if isinstance(opts.get(cur_kind), dict) and opts[cur_kind].get("music") in ("vis", "album", "keep"):
+            migrated = opts[cur_kind]["music"]
+        else:
+            for d in opts.values():
+                if isinstance(d, dict) and d.get("music") in ("vis", "album", "keep"):
+                    migrated = d["music"]
+                    break
+        if migrated is not None:
+            v["screensaver_music"] = migrated
+        elif v.get("screensaver_music") not in ("vis", "album", "keep"):
+            v["screensaver_music"] = "vis"
+    for key in list(opts):
+        if isinstance(opts[key], dict) and "music" in opts[key]:
+            opts[key].pop("music", None)
+            if not opts[key]:
+                del opts[key]
     pool = opts.get("shuffle", {}).get("set")
     if isinstance(pool, list) and any(k in RETIRED_SAVERS for k in pool):
         opts["shuffle"]["set"] = [k for k in pool if isinstance(k, str)
@@ -250,7 +271,7 @@ class Settings:
                 del d[key]
             self.v.update(d)
             self.saved = set(d)
-        migrate_saver(self.v)
+        migrate_saver(self.v, had_music="screensaver_music" in self.saved)
         if not isinstance(self.v.get("profiles"), dict):
             self.v["profiles"] = {}
         migrate_old_pins(self.v)

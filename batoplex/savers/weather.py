@@ -91,13 +91,13 @@ def _chrome():
 
 def _logo(s, x, y):
     """The channel mark: white words on a blue rounded square (our drawing)."""
-    r = pygame.Rect(x, y, 56, 48)
+    r = pygame.Rect(x, y, 64, 48)
     pygame.draw.rect(s, (12, 72, 188), r, border_radius=8)
     pygame.draw.rect(s, (184, 184, 190), r, 2, border_radius=8)
-    f = fonts.get("cond_bold", 13)
-    for i, word in enumerate(("The", "Weather", "Channel")):
+    f = fonts.get("cond_bold", 16)
+    for i, word in enumerate(("LOCAL", "WEATHER")):
         t = f.render(word, True, (188, 188, 188))     # x FIXED: about 141 on screen
-        s.blit(t, (r.centerx - t.get_width() // 2, r.y + 3 + i * 14))
+        s.blit(t, (r.centerx - t.get_width() // 2, r.y + 5 + i * 18))
 
 
 def text(s, txt, size, col, x, y, align="left", font="cond_bold"):
@@ -216,9 +216,16 @@ class Saver:
         self.band_r = None
         self.anim_k = 0
         self.music_sid = None
+        self.allow_inset_fetch = False
         self._load_cached()
         if not host.inset and host.setting != "shuffle":     # Shuffle: silent
             self._start_music()
+
+    def _safe_bounds(self):
+        """Usable inner bounds inside host.area with 8 px reserved for Orbit shift."""
+        a = getattr(self.host, "area", None) or pygame.Rect(40, 36, 560, 408)
+        return (max(58, a.left + 8), max(32, a.top + 4),
+                min(618, a.right - 8), min(456, a.bottom - 8))
 
     def _start_music(self):
         """The chosen playlist, shuffled, when no music plays."""
@@ -272,9 +279,14 @@ class Saver:
 
     def _want(self, now):
         if self.host.inset:
+            if self.allow_inset_fetch and not self.loading:
+                self.allow_inset_fetch = False
+                return True
             return False                  # a preview box: the cache only, no requests
         if self.loading or now < self.next_try:
             return False
+        if self.opts.get("place") == "custom" and not self.opts.get("where"):
+            return False                  # never leak GeoIP when custom place is unset
         return time.time() - getattr(self, "fetched", 0) >= weather.FRESH_S
 
     def _start_fetch(self):
@@ -285,8 +297,10 @@ class Saver:
         def work():
             res = None
             try:
-                place = opts.get("where") if opts.get("place") == "custom" else None
-                if not place:
+                if opts.get("place") == "custom":
+                    place = opts.get("where")
+                else:
+                    place = None
                     c = weather.load_cache()
                     g = c.get("geoip")
                     if g and time.time() - c.get("geoip_t", 0) < weather.GEOIP_S:
@@ -441,30 +455,40 @@ class Saver:
         title = {"current": ("Current", "Conditions"), "local": ("Local", "Forecast"),
                  "extended": ("Extended", "Forecast"), "precip": ("Precipitation", "Forecast"),
                  "none": ("Local", "Forecast")}[page]
-        text(s, title[0], 26, YELLOW, 132 + ox, 32 + oy)
-        text(s, title[1], 26, YELLOW, 132 + ox, 58 + oy)
+        lx, ty, _rx, _by = self._safe_bounds()
+        tx = max(132, lx + 72)
+        text(s, title[0], 26, YELLOW, tx + ox, ty + oy)
+        text(s, title[1], 26, YELLOW, tx + ox, ty + 26 + oy)
 
     def _clock(self, s, ox, oy):
         from datetime import datetime
         from .. import lineup
+        _lx, ty, rx, _by = self._safe_bounds()
         now = datetime.now(lineup.box_zone())
         clock = now.strftime("%I:%M:%S %p").lstrip("0")
         date = now.strftime("%a %b ").upper() + str(now.day)
-        text(s, clock, 24, WHITE, 618 + ox, 34 + oy, align="right")
-        text(s, date, 24, WHITE, 618 + ox, 60 + oy, align="right")
+        text(s, clock, 24, WHITE, rx + ox, ty + 2 + oy, align="right")
+        text(s, date, 24, WHITE, rx + ox, ty + 28 + oy, align="right")
 
     def _deg(self):
         return "°F" if self.units == "f" else "°C"
 
     def _p_none(self, s, ox, oy):
         name = (self.place or {}).get("name") or ""
-        msg = "Loading Forecast…" if self.loading else "No Weather Data"
+        custom_unset = self.opts.get("place") == "custom" and not self.opts.get("where")
+        if self.loading:
+            msg, sub = "Loading Forecast…", ""
+        elif custom_unset:
+            msg, sub = "Location Not Set", "Set a City or ZIP in Screen Saver settings"
+        elif self.host.inset:
+            msg, sub = "Weather Preview", "Select Preview Full Screen to load forecast"
+        else:
+            msg, sub = "No Weather Data", "Check network connection"
         text(s, msg, 34, WHITE, 318 + ox, 200 + oy, align="center")
         if name:
             text(s, name, 28, YELLOW, 318 + ox, 150 + oy, align="center")
-        elif not self.loading:
-            text(s, "Check network or Location in Settings", 22, YELLOW, 318 + ox, 250 + oy,
-                 align="center")
+        if sub:
+            text(s, sub, 20, YELLOW, 318 + ox, 250 + oy, align="center")
 
     def _p_current(self, s, ox, oy):
         cur = self.reply.get("current") or {}
@@ -510,20 +534,20 @@ class Saver:
 
     def _p_local(self, s, ox, oy):
         y = 108 + oy
-        f = fonts.get("cond_bold", 25)
+        f = fonts.get("cond_bold", 24)
         for title, line in weather.local_forecast(self.reply):
             words = ("%s...%s" % (title, line)).upper().split()
             cur = ""
             for w in words:
                 nxt = (cur + " " + w).strip()
                 if f.size(nxt)[0] > 480:
-                    text(s, cur, 25, WHITE, 78 + ox, y)
+                    text(s, cur, 24, WHITE, 78 + ox, y)
                     y += 30
                     cur = w
                 else:
                     cur = nxt
             if cur:
-                text(s, cur, 25, WHITE, 78 + ox, y)
+                text(s, cur, 24, WHITE, 78 + ox, y)
                 y += 30
             y += 12
 
@@ -603,11 +627,13 @@ class Saver:
             self.crawl = (msg, surf)
         surf = self.crawl[1]
         w = surf.get_width()
+        lx, _ty, rx, by = self._safe_bounds()
+        cy = min(424, by - surf.get_height())
         x = self.crawl_x % w - w
         clip = s.get_clip()
-        s.set_clip(pygame.Rect(0, CRAWL_R.y + oy, W, CRAWL_R.h))
-        while x < W:
-            s.blit(surf, (x, 424 + oy))
+        s.set_clip(pygame.Rect(lx, CRAWL_R.y + oy, rx - lx, CRAWL_R.h))
+        while x < rx:
+            s.blit(surf, (x, cy + oy))
             x += w
         s.set_clip(clip)
 

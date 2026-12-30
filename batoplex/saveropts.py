@@ -55,7 +55,7 @@ SAVERS = {
          10, None),
     ]),
 }
-NO_MUSIC_ROW = ("weather", "shuffle")   # Weather: its own playlist; Shuffle: each saver's own
+NO_MUSIC_ROW = ("weather",)             # Weather plays its own playlist; all others share global During Music
 # The types drawn by a module in batoplex/savers/ (class Saver). Bounce, Entertainment and
 # Digital Rain have their own code in saver.py.
 MODULES = {"stars": "stars", "pong": "pong", "fire": "fire",
@@ -91,6 +91,13 @@ def get(settings, kind, key):
     """The value of an option: the saved one, else the default. A saved value that is no
     longer a choice (a hand edit, an older build) gives the default."""
     o = option(kind, key)
+    if key == "music":
+        try:
+            v = settings["screensaver_music"]
+        except KeyError:
+            saved = ((settings["saver_opts"] or {}).get(kind) or {})
+            v = saved.get(key, o[3])
+        return v if any(v == c[0] and type(v) is type(c[0]) for c in o[2]) else o[3]
     saved = ((settings["saver_opts"] or {}).get(kind) or {})
     v = saved.get(key, o[3])
     return v if any(v == c[0] and type(v) is type(c[0]) for c in o[2]) else o[3]   # 1.0, 0
@@ -112,6 +119,9 @@ def aquarium_style(settings):
 def put(settings, kind, key, value):
     """Set an option. Only values that differ from the default are kept."""
     o = option(kind, key)
+    if key == "music":
+        settings["screensaver_music"] = value
+        return
     opts = dict(settings["saver_opts"] or {})
     mine = dict(opts.get(kind) or {})
     if value == o[3]:

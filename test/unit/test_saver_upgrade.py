@@ -45,14 +45,15 @@ class TestSaverUpgrade(unittest.TestCase):
                 self.assertEqual(saveropts.get(st, "shuffle", "every"), 30)
 
     def test_wide_tanks_keep_lighting_feeding_and_music(self):
-        kept = {"moon": "always", "feed": "rare", "music": "keep", "bursts": False}
+        kept = {"moon": "always", "feed": "rare", "bursts": False}
         for tank in ("mixed", "reef", "fresh"):
             st, path = settings_with({"screensaver_type": "aquarium", "saver_opts": {
-                "aquarium": dict(kept, tank=tank, activity="calm", fish="many", pan="slow",
-                                 frogs=1, sp_reef=["clown"])}})
+                "aquarium": dict(kept, music="keep", tank=tank, activity="calm", fish="many",
+                                 pan="slow", frogs=1, sp_reef=["clown"])}})
             self.assertTrue(st.save())
             st = config.Settings(path)
             self.assertEqual(st["saver_opts"]["aquarium"], kept)
+            self.assertEqual(st["screensaver_music"], "keep")
             self.assertEqual(saveropts.get(st, "aquarium", "style"), "classic")
 
     def test_preview_ignores_visualizer_and_album_art(self):
@@ -111,8 +112,8 @@ class TestSaverUpgrade(unittest.TestCase):
         stack[-1].handle(inputs.OK)
         saved = config.Settings(path)
         self.assertEqual(saved["screensaver_min"], 0)
-        self.assertEqual(saved["saver_opts"], {"rain": {"size": "large"},
-                                               "aquarium": {"music": "album"}})
+        self.assertEqual(saved["screensaver_music"], "album")
+        self.assertEqual(saved["saver_opts"], {"rain": {"size": "large"}})
 
     def test_weather_place_and_playlist_callbacks(self):
         from batoplex import inputs
@@ -131,7 +132,8 @@ class TestSaverUpgrade(unittest.TestCase):
         prompt = stack.pop()
         page.run_bg = lambda work, done, fail: done([{"name": "Chicago"}])
         prompt.on_done("Chicago")
-        self.assertEqual(page.rows()[1][3], "Chicago")
+        from batoplex import draw
+        self.assertEqual(page.rows()[1][3], draw.with_chevron("Chicago"))
         page.focus = 3
         tracklist = SimpleNamespace(id="1", server_id="A", title="Jazz", type="playlist")
         page.run_bg = lambda work, done, fail: done(([tracklist], 0, 1))
@@ -173,7 +175,7 @@ class TestSaverUpgrade(unittest.TestCase):
             rows = page.rows()
             keys = [r[1] for r in rows]
             self.assertEqual(keys[:2], ["type", "min"])
-            self.assertEqual("opt:music" in keys, kind not in ("weather", "shuffle"))
+            self.assertEqual("opt:music" in keys, kind not in ("weather",))
             self.assertEqual("opt:objects" in keys, kind == "flying")
             self.assertEqual("customize" in keys, kind in custom)
             self.assertEqual(rows[-1][2], "Preview Full Screen")

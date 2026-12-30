@@ -8,14 +8,14 @@ Open **Settings** from the side panel or from any item menu (**Menu** or hold **
 
 | Page | Controls |
 |---|---|
-| **Playback** | Skip Intro, Skip Credits, Auto Play, Show Up Next, Auto Play Countdown Time, Passout Protection, Rewind on Resume |
-| **Video & Audio** | Home Streaming, Remote Streaming, Display Mode, Night Audio |
-| **Appearance** | Theme, High Contrast, Menu Sounds (Hearth), Theme Music, Theme Music Volume |
+| **Playback** | Skip Intro, Skip Credits, Auto Play, Show Up Next, Auto Play Countdown, Passout Protection, Rewind on Resume |
+| **Video & Audio** | Home Streaming, Remote Streaming, Display Mode, Subtitle Size, Night Audio |
+| **Appearance** | Theme, Button Hints, Theme Music, Theme Music Volume |
 | **Screen Saver** | Type, Start After, During Music, Customize, Preview Full Screen |
 | **TV Setup** | Screen Calibration, Flicker Filter, Test Patterns |
 | **Account & System** | Server, Switch User, Automatically Sign In, Start on Boot, Sign Out |
 
-Each profile keeps its own **Playback** and **Appearance** settings. Turning on **Auto Play** reveals the Up Next and Passout Protection options. **Display Mode** sets the default framing for videos that don't have a per-title choice.
+Each profile keeps its own **Playback** and **Appearance** settings (labeled in Settings when multiple Plex Home users exist). Turning on **Auto Play** reveals **Show Up Next** and **Auto Play Countdown**. **Display Mode** sets the default framing for videos that don't have a per-title choice.
 
 ### Screen Calibration
 
@@ -24,20 +24,21 @@ Use **TV Setup > Screen Calibration** if the television hides part of the pictur
 
 1. Move the top-left corner with the directional pad until both lines are visible.
 2. Press A to adjust the bottom-right corner.
-3. Press A to see the subtitle sample. Press Up or Down to move it.
+3. Press A to see the subtitle sample. Press Up or Down to move it, and Left or Right to adjust Subtitle Size (Small, Normal, Large).
 4. Press A to see the square. Press Left or Right until the circle looks round.
-5. Press B to save and return.
+5. Press A on step 4 to save and return (or press B to discard changes).
 
 Use the shoulder buttons to move between steps. Select **Menu > Reset** to restore the calibration defaults.
 The playback controls temporarily raise low subtitles. Subtitles that form part of the video cannot move separately.
 
 ### Test Patterns
 
-In **TV Setup > Test Patterns**, press **Left** or **Right** to switch patterns and **Up** or **Down** to cycle variants. Press **Menu** to toggle **Flicker Filter** and **Show Pattern Info**.
+In **TV Setup > Test Patterns**, press **Left** or **Right** to switch patterns and **Up** or **Down** to cycle variants. Press **A** to toggle pattern info, **Y** to preview **Flicker Filter** (`Off`, `Light`, `Normal`), or **Menu** for options.
 
 ### Account & System
 
-- **Automatically Sign In** skips profile selection and personal identification number (PIN) entry at startup for the last profile you used. Each profile has its own setting. Use this option only on a trusted television.
+- **Server** opens the server list where you can check connection status, switch your Home server, or reconnect all servers.
+- **Automatically Sign In** skips profile selection and personal identification number (PIN) entry at startup for the last profile you used (confirming first if the profile has a PIN). Each profile has its own setting. Use this option only on a trusted television.
 - **Sign Out** clears recent searches and disables automatic sign-in for all profiles on this device. The first update from a version without these protections also resets these two settings.
 - If Batoplex cannot verify a new account, press **A** to retry. Offline access requires a stored profile that Plex previously identified as unprotected.
 - If sign-out fails, check device storage and retry. To revoke access, remove Batoplex from [Plex devices](https://plex.tv/devices).
@@ -45,10 +46,10 @@ In **TV Setup > Test Patterns**, press **Left** or **Right** to switch patterns 
 
 ## Side panel and More
 
-Press **B** on Home to open the side panel, or press **Up** on Home to jump straight to **Settings**.
+Press **Left** or **B** on Home to open the side panel (**B** closes a panel opened with **Left**, and asks to exit when opened with **B**).
 
 - **Home** and **Search** stay at the top; **Now Playing** appears during audio playback.
-- Your pinned sources come next, followed by **Play Queue** whenever the video queue has items.
+- Your pinned sources come next, followed by **Video Queue** whenever the video queue has items.
 - **More** and **Settings** stay at the bottom.
 
 Each profile starts with up to three pinned libraries from your primary server (preferring Movies, TV Shows, and Music, or the first library alphabetically for each type). You can unpin everything; Batoplex never auto-pins new libraries later.
@@ -66,8 +67,8 @@ Press **Menu** (or **X** on a controller) on any library or source in **More** t
 Open **Settings > Screen Saver**. New installs default to **Aquarium** after 5 minutes of inactivity.
 
 - Press **Left** / **Right** on **Type** to cycle savers, or press **A** for a list with live previews (**A** accepts, **B** cancels).
-- **Start After** offers **Off**, **3 Minutes**, **5 Minutes**, or **10 Minutes**. You can still customize savers and use **Preview Full Screen** when the timer is off.
-- **During Music** chooses **Visualizer**, **Album Art**, or **Screen Saver**. **Weather** plays its own selected playlist; **Shuffle** follows each saver's music setting. **Preview Full Screen** always shows the selected saver even while music is playing.
+- **Start After** offers **Off**, **1 Minute**, **3 Minutes**, **5 Minutes**, **10 Minutes**, **15 Minutes**, or **30 Minutes**. You can still customize savers and use **Preview Full Screen** when the timer is off.
+- **During Music** is a global setting choosing **Visualizer**, **Album Art**, or **Screen Saver** across all savers including **Shuffle**. **Weather** plays its own selected playlist. **Preview Full Screen** always shows the selected saver even while music is playing.
 
 > Upgrading from an earlier version keeps your previous screen saver. **Starfield** replaces the retired Polygons and Tunnel savers (and replaces them in Shuffle if nothing else was selected).
 
@@ -114,11 +115,12 @@ Press **Menu** during video playback:
   Black bars in the video file remain part of the frame.
   The update from Screen Margins resets calibration and old display preferences. It preserves audio and subtitle selections.
 - **Quality** — Applies to the current video only. On **Automatic**, Batoplex steps down quality if a remote stream keeps buffering.
-- **Sleep Timer** — Stops playback after 15 to 90 minutes, or at the end of the episode, video, or track. Also available from the **Now Playing** menu.
+- **Night Audio** — Toggle dialogue-boosted dynamic range compression live during playback.
+- **Sleep Timer** — Stops playback after 15 to 90 minutes, or at the end of the episode, video, or track, with a 1-minute warning toast. Also available from the **Now Playing** menu.
 
 ## Queue and playlists
 
-Press **Menu** (or hold **A**) on a movie, episode, show, album, track, or playlist for **Add to Queue**, **Play Next**, and **Add to Playlist**. When the video queue has items, **Play Queue** appears in both the side panel and item menus.
+Press **Menu** (or hold **A**) on a movie, episode, show, album, track, or playlist for **Add to Queue**, **Play Next**, and **Add to Playlist**. When the video queue has items, **Video Queue** appears in both the side panel and item menus. Music queues appear as **Play Queue** inside **Now Playing**.
 
 Inside a playlist, open the menu on an entry to **Move** or **Remove from Playlist**, or on the action buttons to **Rename** or **Delete Playlist**. Smart playlists are read-only, and shared servers may refuse edits.
 
@@ -131,18 +133,18 @@ Open **More > Channels & Radio > Set Up Channels > Make Channels for Me**. Batop
 To customize your lineup, open **More > Channels & Radio > Manage Channels** (or press **Menu** in the guide):
 
 - **Add a Channel** lets you pick a suggestion or use **Choose What Plays** for any show, genre, network, collection, playlist, or library.
-- Press **A** on a channel to **Rename**, edit its **Schedule**, **Move**, **Turn Off**, or **Delete Channel**.
+- Press **A** on a channel to **Rename**, **Change Number**, **Play Order**, **Change Source**, edit its **Schedule**, **Move**, **Turn Off**, or **Delete Channel**.
 - **Schedule** lets you add time blocks that play different content at different hours or days. Each broadcast day starts at **4:00 AM**, so blocks cannot start at 4:00 AM.
 - **Start Over** resets all channels (after confirmation) and runs **Make Channels for Me** again.
 
-Channels behave like live TV, so seeking is disabled.
+Channels behave like live TV, so seeking is disabled. Press **Menu** while watching for **Mini-Guide**, **Full Guide**, **Catch Up to Live** (when paused), and **Last Channel**.
 
 | Button | Channels |
 |---|---|
 | **Up / Down** | Change channel |
-| **LB** | Last channel |
+| **LB** | Last channel (or **Jump to Now** in the Guide) |
 | **A** | Show info banner; press again to pause |
-| **RB** | Guide over picture (**A** tunes, **B** closes, **LT/RT** page) |
+| **RB** | Mini-Guide over picture (**A** tunes, **B** closes, **LT/RT** page) |
 | **B** | Close banner, then return to guide |
 
 ## Radio
@@ -161,7 +163,7 @@ https://example.com/stream.aac
 
 ## Visualizer
 
-Open the visualizer from **Now Playing** by pressing **Y** or selecting the last button in the bar. Press **Left/Right** to switch presets, **LT/RT** to change tracks, **A** to pause, and **B** to return while music keeps playing. When **During Music** is set to **Visualizer**, it launches automatically when the screen saver triggers during audio playback.
+Open the visualizer from **Now Playing** by pressing **Y** or selecting the last button in the bar. Press **Left/Right** to switch presets (displaying the preset name), **X** to lock/unlock automatic preset rotation, **LT/RT** to change tracks, **A** to pause, and **B** to return while music keeps playing. When **During Music** is set to **Visualizer**, it launches automatically when the screen saver triggers during audio playback.
 
 Batoplex limits the average brightness of each preset frame to 60%. Individual highlights can stay brighter. The limit applies to built-in and custom presets.
 
@@ -187,7 +189,7 @@ Quit Batoplex before editing the file manually.
 | `server_url` | `""` | Preferred server URL, e.g. `"https://media.example.org:32400"` |
 | `allow_insecure_local` | `false` | Allow plain HTTP fallback on private LAN IPs |
 | `hidden_libraries` | `[]` | Library section IDs to hide on your own server |
-| `sub_scale` | `1.0` | Subtitle scale multiplier |
+| `sub_scale` | `1.0` | Subtitle size multiplier (also configurable in **Video & Audio > Subtitle Size** and **Screen Calibration**) |
 | `mpv_extra` | `[]` | Extra `mpv` flags, e.g. `["--hwdec=no"]` |
 
 Find a library ID after `source=` in the Plex Web address bar when viewing that library:

@@ -341,10 +341,11 @@ def row(surf, r, label, value=None, focused=False, current=False, enabled=True, 
     vw = min(240, width(value, "label")) + 16 if value else 0
     if mark is not None:
         mark(surf, x + w - tokens.INSET - 24, y + 8, col)
-        vw = max(vw, 24 + 8)
+        vw = (min(212, width(value, "label")) + 16 + 28) if value else (24 + 8)
     t(surf, label, "label", col, x + tokens.INSET, y + 8, w=w - 2 * tokens.INSET - vw)
     if value:
-        t(surf, value, "label", vcol, x + w - tokens.INSET, y + 8, w=240, align="right")
+        vx = x + w - tokens.INSET - (28 if mark is not None else 0)
+        t(surf, value, "label", vcol, vx, y + 8, w=212 if mark is not None else 240, align="right")
 
 
 def row_compact(surf, r, num, title, second=None, right=None, focused=False, playing=False,
@@ -463,6 +464,11 @@ def list_layout(rows, focus, view, top):
 CHEVRON = "\x00chevron"     # a row value that draws chevron() (opens a page)
 
 
+def with_chevron(val=""):
+    """Combine an optional right-aligned value string with a trailing page chevron."""
+    return (val + CHEVRON) if val else CHEVRON
+
+
 def chevron(surf, x, y, col):
     """The "opens a page" mark: the house triangle (a thin ">" flickers on an interlaced line),
     12 px tall, centred in the 24 px mark slot of row()."""
@@ -492,8 +498,10 @@ def list_rows(surf, rows, focus, x, y0, y1, full, top=0, enabled=None, current=N
         if r[0] == "head":
             heading_row(surf, x, y, w, r[2])
             continue
-        chev = r[3] == CHEVRON
-        row(surf, (x, y, w), r[2], None if chev else (r[3] or None),
+        raw_val = r[3] or ""
+        chev = isinstance(raw_val, str) and raw_val.endswith(CHEVRON)
+        val = raw_val[:-len(CHEVRON)] if chev else raw_val
+        row(surf, (x, y, w), r[2], val or None,
             focused=focusable(r) and k == focus, current=bool(current and current(r)),
             enabled=enabled(r) if enabled else True, mark=chevron if chev else None)
     surf.set_clip(clip)

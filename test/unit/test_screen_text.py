@@ -22,12 +22,14 @@ MARGINS = ({"left": 8, "right": 8, "top": 16, "bottom": 16},
 
 
 class TextRecorder:
-    def __init__(self):
-        self.rects, self.real = [], draw.text
+    def __init__(self, target=None):
+        self.rects, self.real, self.target = [], draw.text, target
 
     def __enter__(self):
         def rec(surf, s, style, color, x, y, w=None, align="left", alpha=None):
             used = self.real(surf, s, style, color, x, y, w=w, align=align, alpha=alpha)
+            if self.target is not None and surf is not self.target:
+                return used
             _f, line, _u = fonts.style(style)
             tx = x - used if align == "right" else (x + ((w or 0) - used) // 2
                                                      if align == "center" else x)
@@ -51,8 +53,9 @@ class TestScreenText(unittest.TestCase):
             app.settings["safe"] = safe
             box = pygame.Rect(safe["left"], safe["top"], 640 - safe["left"] - safe["right"],
                               480 - safe["top"] - safe["bottom"])
-            with TextRecorder() as t:
-                scr.draw(pygame.Surface((641, 480)))
+            surf = pygame.Surface((641, 480))
+            with TextRecorder(surf) as t:
+                scr.draw(surf)
             self.assertTrue(t.rects)
             for style, s, r in t.rects:
                 self.assertTrue(box.contains(r), (type(scr).__name__, s, r, safe))
@@ -80,3 +83,63 @@ class TestScreenText(unittest.TestCase):
             self.check(s, app)
         finally:
             Screen.run_bg = real
+
+    def test_settings_themes_savers_radio_and_auth_safe_area(self):
+        import types
+        from unittest import mock
+        from batoplex import config, boot
+        from batoplex.screens import system, themes, saverset, radio, profile
+        st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
+        app = types.SimpleNamespace(
+            settings=st, version="0.1.1", secrets={"server_name": "Den", "profile": {"title": "Alex"}},
+            sources=types.SimpleNamespace(server_count=lambda: 1, providers={}, home=None,
+                                          all=lambda: []),
+            music=types.SimpleNamespace(active=False, live=False, track=None, version=0),
+            inputs=types.SimpleNamespace(pad=True),
+            home_users_n=lambda: 2, src_gen=1, saver=None,
+            stack=[], images=None, toasts=[],
+            post=lambda fn: fn(),
+        )
+        with mock.patch.object(boot, "available", lambda: False):
+            self.check(system.SettingsScreen(app), app)
+            for cat, title in system.CATEGORIES:
+                if cat != "saver":
+                    self.check(system.SettingsPage(app, cat, title, False), app)
+        self.check(themes.ThemeScreen(app), app)
+        self.check(saverset.SaverScreen(app), app)
+        self.check(saverset.TypeScreen(app), app)
+        self.check(saverset.CustomizeScreen(app, "weather"), app)
+        self.check(radio.RadioScreen(app), app)
+        si = system.SignInScreen(app, token="tok")
+        si.code, si.status = "ABCD", "Check your server connection"
+        self.check(si, app)
+        users = [{"id": "1", "title": "Alex", "protected": False, "thumb": None},
+                 {"id": "2", "title": "Sam", "protected": True, "thumb": None}]
+        ps = profile.ProfileScreen(app, at_launch=True)
+        ps.users, ps.loading = users, False
+        self.check(ps, app)
+        self.check(profile.PinScreen(app, types.SimpleNamespace(busy=False), users[1]), app)
+
+    def test_weather_custom_unset_never_calls_geoip_and_respects_safe_area(self):
+        import random
+        import types
+        from unittest import mock
+        from batoplex import config, weather as wmod
+        from batoplex.savers import weather as wsaver
+        st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
+        for safe in MARGINS:
+            st["safe"] = safe
+            area = pygame.Rect(safe["left"], safe["top"], 640 - safe["left"] - safe["right"],
+                               480 - safe["top"] - safe["bottom"])
+            host = types.SimpleNamespace(app=types.SimpleNamespace(settings=st), rng=random.Random(1),
+                                         area=area, inset=False, setting="weather", alive=lambda: True)
+            sv = wsaver.Saver(host, {"place": "custom", "units": "auto"})
+            with mock.patch.object(wmod, "locate", side_effect=AssertionError("GeoIP leaked")):
+                self.assertFalse(sv._want(100.0))
+            surf = pygame.Surface((641, 480))
+            sv.draw(surf)
+            lx, ty, rx, by = sv._safe_bounds()
+            self.assertGreaterEqual(lx, area.left)
+            self.assertGreaterEqual(ty, area.top)
+            self.assertLessEqual(rx, area.right)
+            self.assertLessEqual(by, area.bottom)

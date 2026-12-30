@@ -312,7 +312,8 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
         out.append(ch("rewind_on_resume_s", "Rewind on Resume"))
     elif cat == "appearance":
         from .. import theme
-        out += [("action", "theme", "Theme", theme.cur.name), ch("button_hints", "Button Hints")]
+        out += [("action", "theme", "Theme", draw.with_chevron(theme.cur.name)),
+                ch("button_hints", "Button Hints")]
         out.append(ch("theme_music", "Theme Music"))
         if st["theme_music"]:
             out.append(ch("theme_volume", "Theme Music Volume"))
@@ -330,10 +331,11 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
         extra = ""
         if src is not None and src.server_count() > 1:
             extra = " +%d" % (src.server_count() - 1)
-        out.append(("action", "server", "Server", srv + extra))
+        out.append(("action", "server", "Server", draw.with_chevron(srv + extra)))
         prof = app.secrets.get("profile") or {}
         if users:
-            out.append(("action", "user", "Switch User", prof.get("title") or "Owner"))
+            out.append(("action", "user", "Switch User",
+                        draw.with_chevron(prof.get("title") or "Owner")))
         if users or prof.get("protected"):
             out.append(ch("auto_sign_in", "Automatically Sign In"))
         if boot_ok:
@@ -419,7 +421,13 @@ class SettingsScreen(_SettingsList):
         self.boot_ok = boot.available()           # Batocera with the Ports launcher only
 
     def rows(self):
-        out = [("cat", "cat:" + c, title, "") for c, title in CATEGORIES]
+        multi = self.app.home_users_n() > 1
+        prof = (self.app.secrets.get("profile") or {}).get("title") or "Owner"
+        scope = {"playback": "For %s" % prof, "appearance": "For %s" % prof,
+                 "video": "For this TV", "saver": "For this TV", "tvsetup": "For this TV",
+                 "account": "Account & TV"}
+        out = [("cat", "cat:" + c, title,
+                draw.with_chevron(scope[c] if multi else "")) for c, title in CATEGORIES]
         return out + [("action", "exit", "Exit Batoplex", "")]
 
     def close(self):

@@ -25,7 +25,7 @@ Modern Plex apps assume widescreen HDTVs — 1-pixel borders shimmer at 480i, fi
 ### Built for 480i CRTs
 
 - **Anti-flicker layout** — Drawn natively at 640×480 with 2–4 px horizontal lines, text snapped to even scanlines, and an optional **Flicker Filter**.
-- **Screen Calibration & Test Patterns** — Dial in overscan corners, subtitle height, and pixel shape right on the TV, then check black level (PLUGE), geometry, sharpness, and interlace with built-in test patterns.
+- **Screen Calibration & Test Patterns** — Dial in overscan corners, subtitle height and size, and pixel shape right on the TV, then check black level (PLUGE), geometry, sharpness, and interlace with built-in test patterns.
 - **Per-title Display Mode** — BatoplexCRT remembers **Full Picture**, **Partial Zoom**, or **Zoom to Fill** for each movie or show while keeping 4:3 video undistorted.
 
 ### Plex, controller-first
@@ -37,15 +37,15 @@ Modern Plex apps assume widescreen HDTVs — 1-pixel borders shimmer at 480i, fi
 
 ### Channels, music & radio
 
-- **[Channels](docs/configuration.md#channels)** — Turn your library into live TV. Auto-generate themed channels and marathons or schedule custom time blocks, then surf with an on-screen guide.
-- **Background Music** — Keep music playing while you browse, with album playback, Library Radio, volume leveling (ReplayGain), shuffle, repeat, and **Queues & Playlists** for both music and video.
+- **[Channels](docs/configuration.md#channels)** — Turn your library into live TV. Auto-generate themed channels and marathons or schedule custom time blocks, then surf with an on-screen Mini-Guide or Full Guide.
+- **Background Music** — Keep music playing while you browse, with album playback, Library Radio, volume leveling (ReplayGain), shuffle, repeat, **Play Queue** for music, and **Video Queue** & **Playlists** for video.
 - **[Internet Radio](docs/configuration.md#radio)** — Search, preview, and save stations directly on the TV, or bring your own `radio.m3u`.
 - **[Music Visualizer](docs/configuration.md#visualizer)** — Built-in projectM visualizer with 12 MilkDrop presets and support for custom `.milk` presets.
 
 ### Themes, audio & screen savers
 
-- **Themes & Sound** — Three themes (`Stock`, `Midnight`, and `Hearth`), **High Contrast** mode, and optional menu sounds in the **Hearth** theme.
-- **Night Audio & Sleep Timer** — Compress sudden volume spikes and lift dialogue for late-night watching, and stop playback after a set duration or at the end of an episode, video, or track.
+- **Themes & Button Hints** — Three high-contrast CRT themes (`Stock`, `Midnight`, and `Hearth`), standardized 12-hour clocks, and optional **Button Hints** on browse screens.
+- **Night Audio & Sleep Timer** — Compress sudden volume spikes and lift dialogue for late-night watching (toggleable live from the playback menu), and stop playback after a set duration or at the end of an episode, video, or track.
 - **11 [Screen Savers](docs/configuration.md#screen-saver)** — Includes a customizable **Aquarium**, a live local **Weather** forecast with music, **Library Art**, **Bounce**, **Digital Rain**, **Fireplace**, and **Starfield**. Preview full screen or **Shuffle** your favorites.
 
 | ![Episode selection](docs/images/episodes.png) | ![Aquarium screen saver](docs/images/aquarium.png) |
@@ -73,10 +73,10 @@ Everything installs cleanly under `/userdata` and never touches `/boot`, `/usr`,
 |---|---|---|---|
 | **D-pad** | Move | Left/Right −10 s / +30 s (hold to scrub); Up/Down opens control bar | Up/Down changes channel |
 | **A** | Select (hold for options) | Open control bar; press again to pause | Info banner; press again to pause |
-| **B** | Back (side panel on Home) | Stop (closes control bar first) | Close banner, then open guide |
+| **B** | Back (side panel on Home; **B** closes panel opened via **Left**) | Dismiss controls, then press twice to stop | Close banner, then open guide |
 | **X** | Sort (library), episode details, pin (More), preview (Radio) | Audio track | — |
 | **Y** | Search (Home), filter (library, Watchlist), mark played | Subtitles | — |
-| **LB / RB** | Previous / next tab, season, or library | — | **LB** last channel; **RB** guide over picture |
+| **LB / RB** | Previous / next tab, season, or library | — | **LB** last channel; **RB** Mini-Guide over picture |
 | **LT / RT** | Previous / next letter (library) | Previous / next chapter | — |
 | **Menu** | Options for focused item, then Settings | Playback menu | — |
 | **Hotkey + Start** | Exit | Stop | Stop |

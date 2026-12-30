@@ -170,7 +170,7 @@ class ImageCache:
             if s is not None:
                 self.mem.move_to_end(k)
                 return s
-            if k in self.failed and time.time() - self.failed[k] < 60:
+            if k in self.failed and time.time() - self.failed[k] < 15:
                 return None
             if request and k not in self.pending:
                 self.pending.add(k)
@@ -197,6 +197,12 @@ class ImageCache:
                 os.remove(self._disk(ref, w, h))
             except OSError:
                 pass
+
+    def clear_failed(self):
+        """Drop failure backoffs after reconnecting to servers."""
+        with self.lock:
+            self.failed.clear()
+            self.version += 1
 
     def prefetch(self, ref, w, h, gain=1.0):
         self.get(ref, w, h, gain, request=True)
@@ -289,7 +295,7 @@ class ImageCache:
         """UI thread: decode, fit and grade the fetched images, within the frame budget."""
         end = time.perf_counter() + budget_s
         while self.ready and time.perf_counter() < end:
-            k, data, path, cached = self.ready.popleft()
+            k, data, path, cached = self.ready.pop()
             ref, w, h, gain = k
             surf = None
             try:
