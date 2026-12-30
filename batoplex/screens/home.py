@@ -293,7 +293,7 @@ class HomeScreen(Screen):
             step = -1 if a == inputs.LEFT else 1
             n = row.focus + step
             if n < 0 and self.root:
-                self.app.open_panel()                  # Left at the row start: the panel
+                self.app.open_panel(via="left")        # Left at the row start: the panel
                 return
             if 0 <= n < len(row.items):
                 row.focus = n
@@ -493,7 +493,13 @@ class HomeScreen(Screen):
         if self.loading and not self.rows:
             return
         if self.error:
-            draw.state(s, g["x"], sy, sw, "Can't reach the server", "Press A to try again")
+            srv = self.app.secrets.get("server_name") if hasattr(self.app, "secrets") else ""
+            if "securely" in str(self.error).lower():
+                draw.state(s, g["x"], sy, sw, str(self.error),
+                           "Enable Secure Connections in Plex, or set allow_insecure_local in settings.json")
+            else:
+                head = ("Can't reach %s" % srv) if srv else "Can't reach your server"
+                draw.state(s, g["x"], sy, sw, head, self.retry_line)
             return
         it = self.item
         if not it:

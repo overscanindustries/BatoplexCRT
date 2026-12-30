@@ -13,7 +13,7 @@ from ..tokens import C
 from . import Screen
 
 W, H = 641, 480
-NAME_S = 3.0
+NAME_S = 5.0
 
 # SMPTE colour bars at 75 % (RGB). Black is 0: an RGB set has nothing below black, so the
 # PLUGE strip uses black, +2 % and +4 %.
@@ -170,9 +170,14 @@ def fine(s, v):
         for x in range(0, W, 2):
             s.fill(WHITE, (x, 0, 1, H))
     elif kind == 2:
-        for y in range(H):
-            for x in range(y % 2, W, 2):
-                s.set_at((x, y), WHITE)
+        tile = pygame.Surface((64, 64))
+        tile.fill(BLACK)
+        for ty in range(64):
+            for tx in range(ty % 2, 64, 2):
+                tile.set_at((tx, ty), WHITE)
+        for y in range(0, H, 64):
+            for x in range(0, W, 64):
+                s.blit(tile, (x, y))
     else:
         for y in range(0, H, 4):
             s.fill(WHITE, (0, y, W, 2))
@@ -191,6 +196,19 @@ PATTERNS = [
     ("Sharpness", sharpness, ["On black", "On gray"]),
     ("Interlace", fine, ["1-px horizontal", "1-px vertical", "Checkerboard", "2-px horizontal"]),
 ]
+TIPS = {
+    "SMPTE Color Bars": "Check color bars and the bottom PLUGE black strip",
+    "Black Level (PLUGE)": "Set Brightness until the 2% bar barely shows",
+    "Gray Ramp": "Check smooth gray steps with no color tint",
+    "Color Purity": "Check for uniform color and dark corners",
+    "Grid": "Adjust size and center so the red ring just shows",
+    "Crosshatch": "Check straight lines and even square spacing",
+    "Geometry & Linearity": "Check that every circle looks round",
+    "Convergence": "Red, green and blue beams should meet cleanly",
+    "Sharpness": "Set Sharpness so fine bars stay crisp without halos",
+    "Interlace": "Compare 1-px flicker against 2-px lines and Flicker Filter",
+}
+FILTER_CYCLE = ("off", "light", "normal")
 
 
 class PatternsScreen(Screen):
@@ -203,40 +221,55 @@ class PatternsScreen(Screen):
         super().__init__(app)
         self.i = 0
         self.v = 0
-        self.filter_on = False
+        self.filter_mode = "off"
         self.name_until = 0.0
         self._sig = None
-        self._cache = {}                 # (pattern, variant) -> Surface: the checkerboard is slow
+        self._cache = {}
         self._show_name()
+
+    @property
+    def filter_on(self):
+        return self.filter_mode != "off"
+
+    @filter_on.setter
+    def filter_on(self, val):
+        saved = self.app.settings["flicker_filter"]
+        self.filter_mode = (saved if saved != "off" else "normal") if val else "off"
 
     @property
     def raw_output(self):
         """The app skips the flicker filter while this is True."""
-        return not self.filter_on
+        return self.filter_mode == "off"
+
+    @property
+    def filter_override(self):
+        return self.filter_mode
 
     def _show_name(self):
         self.name_until = time.monotonic() + NAME_S
 
-    def toggle_filter(self):
-        if self.app.settings["flicker_filter"] == "off":
-            if hasattr(self.app, "toast"):
-                self.app.toast("Flicker Filter is Off in TV Setup")
+    def _toggle_info(self):
+        if time.monotonic() < self.name_until:
+            self.name_until = 0.0
+        else:
             self._show_name()
-            return
-        self.filter_on = not self.filter_on
+
+    def toggle_filter(self):
+        idx = FILTER_CYCLE.index(self.filter_mode) if self.filter_mode in FILTER_CYCLE else 0
+        self.filter_mode = FILTER_CYCLE[(idx + 1) % len(FILTER_CYCLE)]
+        if hasattr(self.app, "toast"):
+            self.app.toast("Flicker Filter Preview: %s" % self.filter_mode.capitalize())
         self._show_name()
 
     def effective_filter(self):
         """Return the filter mode that the app applies to this pattern."""
-        return self.app.settings["flicker_filter"] if self.filter_on else "off"
+        return self.filter_mode
 
     def menu_items(self):
         """The Y and A actions for a remote. The first label shows the active filter mode."""
-        if self.app.settings["flicker_filter"] == "off":
-            ff = "Flicker Filter: Off in Settings"
-        else:
-            ff = "Flicker Filter: %s" % self.effective_filter().capitalize()
-        return [(ff, self.toggle_filter), ("Show Pattern Info", self._show_name)]
+        ff = "Flicker Filter: %s" % self.effective_filter().capitalize()
+        info = "Hide Pattern Info" if time.monotonic() < self.name_until else "Show Pattern Info"
+        return [(ff, self.toggle_filter), (info, self._toggle_info)]
 
     def handle(self, a):
         n = len(PATTERNS[self.i][2])
@@ -248,7 +281,7 @@ class PatternsScreen(Screen):
             self.v = (self.v + (1 if a == inputs.DOWN else -1)) % n
             self._show_name()
         elif a == inputs.OK:
-            self._show_name()
+            self._toggle_info()
         elif a == inputs.Y:
             self.toggle_filter()
         elif a == inputs.BACK:
@@ -257,7 +290,7 @@ class PatternsScreen(Screen):
             self.app.quit()
 
     def update(self):
-        sig = (self.i, self.v, self.filter_on, time.monotonic() < self.name_until)
+        sig = (self.i, self.v, self.filter_mode, time.monotonic() < self.name_until)
         if sig != self._sig:
             self._sig = sig
             return True
@@ -265,6 +298,7 @@ class PatternsScreen(Screen):
 
     def draw(self, s):
         name, fn, variants = PATTERNS[self.i]
+        tip = TIPS.get(name, "")
         key = (self.i, self.v % len(variants))
         surf = self._cache.get(key)
         if surf is None:
@@ -277,13 +311,20 @@ class PatternsScreen(Screen):
         if time.monotonic() < self.name_until:
             sf = self.safe
             var = variants[self.v % len(variants)]
+            if len(variants) > 1:
+                var = "%s (%d/%d)" % (var, (self.v % len(variants)) + 1, len(variants))
             line1 = "%s   %d/%d" % (name, self.i + 1, len(PATTERNS))
             ff = self.effective_filter()
             line2 = " • ".join(t for t in (var, "Flicker Filter: %s" % ff.capitalize()) if t)
-            x, y, w = sf["left"] + 16, 480 - sf["bottom"] - 16 - 96, 640 - sf["left"] - sf["right"] - 32
-            draw.rect(s, C["raised"], (x, y, w, 96))
-            draw.text(s, line1, "label", C["text"], x + 16, y + 10, w=w - 32)
-            draw.text(s, line2, "small", C["text2"], x + 16, y + 40, w=w - 32)
+            box_h = 120
+            x, y = sf["left"] + 16, 480 - sf["bottom"] - 16 - box_h
+            w = 640 - sf["left"] - sf["right"] - 32
+            draw.rect(s, C["raised"], (x, y, w, box_h))
+            draw.text(s, line1, "label", C["text"], x + 16, y + 8, w=w - 32)
+            draw.text(s, line2, "small", C["text2"], x + 16, y + 36, w=w - 32)
+            draw.text(s, tip, "small", C["dim"], x + 16, y + 60, w=w - 32)
             if not getattr(self, "hide_hints", False):   # not under its menu
-                draw.hints(s, [("dpad", "Browse"), ("A", "Info"), ("menu", "Options"),
-                               ("B", "Back")], x + 16, y + 64, w - 32)
+                hints = [("dpad", "Browse"), ("A", "Hide"), ("Y", "Filter"), ("B", "Back")] \
+                    if self.is_pad else [("dpad", "Browse"), ("A", "Hide"),
+                                         ("menu", "Options"), ("B", "Back")]
+                draw.hints(s, hints, x + 16, y + 88, w - 32)

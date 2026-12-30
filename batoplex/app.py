@@ -259,9 +259,9 @@ class App:
             pass
 
     # ------------------------------------------------------------ sources (side panel)
-    def open_panel(self, focus=None):
+    def open_panel(self, focus=None, via="back"):
         from .screens.panel import PanelScreen
-        self.overlay(PanelScreen(self, self.top, focus=focus), "panel")
+        self.overlay(PanelScreen(self, self.top, focus=focus, via=via), "panel")
 
     def _source_keys(self):
         libs = self.sources.pinned(self.settings)
@@ -583,7 +583,7 @@ class App:
                 raise
             except plex.PlexError as e:
                 raise plex.PlexError(f"home users failed: {e}",
-                                     screen="Cannot check Plex profiles. Press A to retry.") from e
+                                     screen="Can't check Plex Home users") from e
             servers = plex.discover_servers(cid, user_token)
             if not servers:
                 raise plex.PlexError("No Plex Media Server on this account",
@@ -719,10 +719,12 @@ class App:
             servers = plex.discover_servers(cid, tok)
             want = self.secrets.get("server_id")
             servers.sort(key=lambda s: (s["id"] != want, not s.get("owned")))
+            last = None
             for srv in servers:
                 try:
                     url = self._pick_server(cid, srv, self.settings["server_url"])
-                except plex.PlexError:
+                except plex.PlexError as e:
+                    last = e
                     continue
                 p = plex.PlexProvider(url, srv["token"], cid, self.settings, server_id=srv["id"])
                 p.migrate = srv["id"] == want or not want   # version 1 pins: home server only
@@ -734,6 +736,8 @@ class App:
                     L.info("server refused the token: %s", type(e).__name__)
                     continue                         # a revoked share: try the next server
                 return srv, url, p, servers
+            if last is not None:
+                raise last
             raise plex.PlexError("no server is reachable")
 
         gen = self.src_gen
@@ -743,9 +747,13 @@ class App:
             if gen != self.src_gen or home not in self.stack:
                 return                               # signed out or left meanwhile
             srv, url, p, servers = res
-            if not self._away_home(srv, servers):    # a stand-in is for this session only
+            away = self._away_home(srv, servers)
+            if not away:                             # a stand-in is for this session only
                 self.secrets.set(server_token=srv["token"], server_url=url,
                                  server_name=srv["name"], server_id=srv["id"])
+            else:
+                self.toast("%s offline • Using %s" % (away.get("name") or "Home server",
+                                                      srv.get("name") or "another server"))
             key = self.source_key
             self._use(p)
             lib = getattr(home, "library", None)
@@ -771,9 +779,32 @@ class App:
             if isinstance(e, plex.AuthError):
                 self.auth_lost()
             else:
-                home.error = str(e)
+                home.error = getattr(e, "screen", None) or str(e)
         home.loading, home.error = True, None
         home.run_bg(work, done, fail)
+
+    def set_home_server(self, sid):
+        """Switch the saved Home server to sid (from Account & System > Server) and reload."""
+        from .plex import PlexProvider
+        from .screens.home import HomeScreen
+        p = self.sources.providers.get(sid) if self.sources is not None else None
+        srv = (self.secrets.v.get("servers") or {}).get(sid) or {}
+        url = getattr(p, "url", None) or srv.get("url")
+        tok = getattr(p, "token", None) or srv.get("token")
+        name = getattr(p, "server_name", None) or srv.get("name") or "Server"
+        if not (url and tok):
+            self.toast("%s is offline" % name)
+            return False
+        cid = self.secrets.get("client_id")
+        self.secrets.set(server_id=sid, server_url=url, server_token=tok, server_name=name)
+        new_p = PlexProvider(url, tok, cid, self.settings, server_id=sid)
+        new_p.server_name = name
+        new_p.owned = bool(getattr(p, "owned", srv.get("owned", True)))
+        self._use(new_p)
+        self.replace(HomeScreen(self, loader=self.home_loader))
+        self._connect_others()
+        self.toast("Home server: %s" % name)
+        return True
 
     def auth_lost(self):
         """A server or plex.tv refused the token in use. A Home user's token goes back to the
@@ -787,7 +818,9 @@ class App:
             self._use_none()
             self.apply_theme(owner=True)             # the picker: the owner's theme
             self.replace(ProfileScreen(self, at_launch=True))
+            self.toast("Session expired • Choose a user")
             return
+        self.toast("Session expired • Please sign in again")
         self.sign_out()
 
     def sign_out(self):
@@ -1281,7 +1314,7 @@ class App:
         hold again with no new fade-in. private: the message has user text (a playlist name):
         it is not logged."""
         L.info("toast: %s", "(private)" if private else msg)
-        t = self._toast
+        t = getattr(self, "_toast", None)
         if t is not None and t["state"] in ("in", "hold"):
             t["msg"] = msg
             t["until"] = anim.now() + (TOAST_IN if t["state"] == "in" else 0) + TOAST_HOLD
@@ -1906,7 +1939,11 @@ class App:
         if getattr(self, "_redraw_n", 0):
             self._redraw_n -= 1
             glob = True
-        mode = "off" if getattr(top, "raw_output", False) else self.settings["flicker_filter"]
+        override = getattr(top, "filter_override", None)
+        if override is not None:
+            mode = override
+        else:
+            mode = "off" if getattr(top, "raw_output", False) else self.settings["flicker_filter"]
         if mode != getattr(self, "_mode", None):
             self._mode, glob = mode, True
         self.redraw_gen = getattr(self, "redraw_gen", 0) + (1 if glob or img else 0)

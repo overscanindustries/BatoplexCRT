@@ -39,11 +39,13 @@ class SignOutErrorScreen(Screen):
 class SignInScreen(Screen):
     no_saver = True
     name = "SIGN IN"
+    menu_title = "SIGN IN"
+    menu_app_rows = False
 
     def __init__(self, app, token=None):
         super().__init__(app)
         self.code = None
-        self.status = "Finding your server…" if token else "Getting a code…"
+        self.status = "Finding your server…" if token else "Getting a link code…"
         self.error = None
         self.stop = token is not None
         self.token = token           # set once plex.tv gives a token
@@ -51,14 +53,22 @@ class SignInScreen(Screen):
         if not self.stop:
             threading.Thread(target=self._flow, daemon=True).start()
 
+    def menu_items(self):
+        if self.token:
+            return [("Sign Out", self.app.sign_out)]
+        return []
+
     def _flow(self):
         cid = self.app.secrets.get("client_id")
+        expired = False
         while not self.stop:
             try:
                 pin = plex.PinLogin(cid)
                 self.code = pin.start()
-                self.status = "Waiting for you to enter the code…"
+                self.status = ("Code expired • New code ready" if expired
+                               else "Waiting for you to enter the code…")
                 self.error = None
+                expired = False
                 start = time.monotonic()
                 while not self.stop and time.monotonic() - start < 600:
                     tok = pin.poll()
@@ -68,14 +78,20 @@ class SignInScreen(Screen):
                         self.app.post(lambda t=tok: self.app.finish_signin(t, self))
                         return
                     time.sleep(2)
+                if not self.stop:
+                    self.code = None
+                    expired = True
             except Exception as e:
                 L.info("plex.tv sign-in failed: %s", e)    # the log only
-                self.error = "Can't reach plex.tv. Retrying…"
+                self.code = None
+                self.error = "Can't reach plex.tv • Retrying…"
                 time.sleep(5)
 
     def handle(self, a):
         if a == inputs.OK and self.token:
             self.app.finish_signin(self.token, self)
+        elif a == inputs.X and self.token:
+            self.app.sign_out()
         elif a == inputs.BACK:
             self.app.confirm_exit()
 
@@ -90,26 +106,43 @@ class SignInScreen(Screen):
         draw.background(s)
         x = sf["left"]
         w = 640 - sf["right"] - x
+        T = sf["top"]
+        hint_y = 480 - sf["bottom"] - 24
         self.topbar(s, "Batoplex")
         if self.token:
-            draw.text(s, "Connecting to Plex", "title", C["text"], x, sf["top"] + 44)
+            draw.text(s, "Connecting to Plex", "title", C["text"], x, T + 44, w=w)
             if self.error:
-                draw.error_line(s, self.error, x, sf["top"] + 104, w, style="body")
+                draw.error_line(s, self.error, x, T + 104, w, style="body")
+                if "securely" in self.error.lower():
+                    draw.paragraph(
+                        s,
+                        "Enable Secure Connections in Plex, or set allow_insecure_local in settings.json",
+                        "small", C["text2"], x, T + 144, w, 3)
             else:
-                draw.text(s, self.status, "body", C["text2"], x, sf["top"] + 104, w=w)
-            self.hintbar(s, [("A", "Retry"), ("B", "Exit")])
+                draw.text(s, self.status, "body", C["text2"], x, T + 104, w=w)
+            hints = ([("A", "Retry"), ("X", "Sign Out"), ("B", "Exit")] if self.is_pad
+                     else [("A", "Retry"), ("menu", "Options"), ("B", "Exit")])
+            self.hintbar(s, hints)
             return
-        draw.text(s, "Sign in to Plex", "title", C["text"], x, sf["top"] + 44)
-        draw.text(s, "On a phone or computer, go to", "body", C["text2"], x, sf["top"] + 100)
-        draw.text(s, "plex.tv/link", "title", C["text"], x, sf["top"] + 128)
-        draw.text(s, "and enter this code:", "body", C["text2"], x, sf["top"] + 176)
-        code = self.code or "••••"
-        draw.rect(s, C["raised"], (x, sf["top"] + 212, 300, 112))
-        draw.text(s, " ".join(code), "code", C["text"], x, sf["top"] + 218, w=300, align="center")
-        if self.error:
-            draw.error_line(s, self.error, x, sf["top"] + 336, w)
+        compact = (hint_y - T) < 372
+        draw.text(s, "Sign in to Plex", "title", C["text"], x, T + (32 if compact else 44), w=w)
+        if compact:
+            draw.text(s, "Go to plex.tv/link and enter:", "body", C["text2"], x, T + 76, w=w)
+            box_y, box_h = T + 112, 100
         else:
-            draw.text(s, self.status, "small", C["text2"], x, sf["top"] + 336, w=w)
+            draw.text(s, "On a phone or computer, go to", "body", C["text2"], x, T + 100, w=w)
+            draw.text(s, "plex.tv/link", "title", C["text"], x, T + 128, w=w)
+            draw.text(s, "and enter this code:", "body", C["text2"], x, T + 176, w=w)
+            box_y, box_h = T + 212, 112
+        code = self.code or "————"
+        draw.rect(s, C["raised"], (x, box_y, 300, box_h))
+        draw.text(s, " ".join(code), "code", C["text"], x, box_y + (box_h - 100) // 2, w=300,
+                  align="center")
+        st_y = min(box_y + box_h + 12, hint_y - 28)
+        if self.error:
+            draw.error_line(s, self.error, x, st_y, w)
+        else:
+            draw.text(s, self.status, "small", C["text2"], x, st_y, w=w)
         self.hintbar(s, [("B", "Exit")])
 
 
@@ -202,6 +235,7 @@ CHOICES = {
     "auto_sign_in": [(False, "Off"), (True, "On")],
     "theme_volume": [(25, "Low"), (50, "Medium"), (75, "High")],
     "flicker_filter": [("normal", "Normal"), ("light", "Light"), ("off", "Off")],
+    "sub_scale": [(0.85, "Small"), (1.0, "Normal"), (1.25, "Large")],
     "aspect": aspect.MODES,
 }
 
@@ -237,15 +271,17 @@ HELP = {
     "up_next": "Show Up Next during the credits or after the video",
     "autoplay_countdown_s": "How long Up Next waits before the next video plays",
     "passout_protection_h": "Pause and ask if you're still watching",
-    "rewind_on_resume_s": "Jump back a little when you resume from pause",
+    "rewind_on_resume_s": "Step back after pausing 10s or more",
     "quality_home": "Video quality from a server on your home network",
     "quality_remote": "Video quality from a server away from home",
     "aspect": "Default view for widescreen video",
-    "night_audio": "Quiet sounds up, loud sounds down, clearer dialogue",
+    "sub_scale": "Text size for video subtitles",
+    "night_audio": "Balance quiet dialogue and loud video effects",
     "margins": "Adjust screen edges, subtitles and picture shape",
     "patterns": "Test images to check and adjust the TV's picture",
     "flicker_filter": "Soften fine lines so menus flicker less",
     "boot": "Launch Batoplex automatically when Batocera boots",
+    "server": "Choose your Home server and check connections",
     "user": "Change who is watching",
     "signout": "Sign out of your Plex account on this device",
 }
@@ -271,8 +307,8 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
                 ch("auto_play", "Auto Play")]
         if st["auto_play"]:
             out += [ch("up_next", "Show Up Next"),
-                    ch("autoplay_countdown_s", "Auto Play Countdown Time"),
-                    ch("passout_protection_h", "Passout Protection")]
+                    ch("autoplay_countdown_s", "Auto Play Countdown")]
+        out.append(ch("passout_protection_h", "Passout Protection"))
         out.append(ch("rewind_on_resume_s", "Rewind on Resume"))
     elif cat == "appearance":
         from .. import theme
@@ -282,24 +318,23 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
             out.append(ch("theme_volume", "Theme Music Volume"))
     elif cat == "video":
         out += [ch("quality_home", "Home Streaming"), ch("quality_remote", "Remote Streaming")]
-        out += [ch("aspect", "Display Mode"), ch("night_audio", "Night Audio")]
+        out += [ch("aspect", "Display Mode"), ch("sub_scale", "Subtitle Size"),
+                ch("night_audio", "Night Audio")]
     elif cat == "tvsetup":
         out += [("action", "margins", "Screen Calibration", draw.CHEVRON),
                 ch("flicker_filter", "Flicker Filter"),
                 ("action", "patterns", "Test Patterns", draw.CHEVRON)]
     elif cat == "account":
         srv = app.secrets.get("server_name") or "None"
-        out.append(("text", "server", "Server", srv))
         src = getattr(app, "sources", None)
+        extra = ""
         if src is not None and src.server_count() > 1:
-            others = [src.server_name(k) for k in src.order if k != src.home_id]
-            others = [n for n in others if n]
-            if others:
-                more = " +%d" % (len(others) - 1) if len(others) > 1 else ""
-                out.append(("text", "servers", "Other Servers", others[0] + more))
+            extra = " +%d" % (src.server_count() - 1)
+        out.append(("action", "server", "Server", srv + extra))
+        prof = app.secrets.get("profile") or {}
         if users:
-            prof = app.secrets.get("profile") or {}
             out.append(("action", "user", "Switch User", prof.get("title") or "Owner"))
+        if users or prof.get("protected"):
             out.append(ch("auto_sign_in", "Automatically Sign In"))
         if boot_ok:
             out.append(("boot", "boot", "Start on Boot", "On" if boot_on else "Off"))
@@ -449,20 +484,37 @@ class SettingsPage(_SettingsList):
                 i = min(len(opts) - 1, i + 1)
             else:
                 i = (i + 1) % len(opts)            # A steps through and wraps
-            st[key] = opts[i]
+            new_val = opts[i]
+            prof = self.app.secrets.get("profile") or {}
+            if key == "auto_sign_in" and new_val is True and not st[key] and prof.get("protected"):
+                name = prof.get("title") or "this user"
+                def apply_auto():
+                    st[key] = True
+                    self.app.saved(st.save())
+                self.app.overlay(ConfirmDialog(
+                    self.app, self, "Skip PIN for %s at startup?" % name, "Turn On", apply_auto))
+                return
+            st[key] = new_val
             self.app.saved(st.save())
         elif kind == "boot":
             on = {inputs.LEFT: False, inputs.RIGHT: True}.get(a, not self.boot_on)
             def apply_boot():
-                if self.app.saved(boot.set_enabled(on)):
+                ok = boot.set_enabled(on)
+                if ok:
                     self.boot_on = on
                     L.info("start on boot: %s", "on" if on else "off")
+                else:
+                    if hasattr(self.app, "toast"):
+                        self.app.toast("Couldn't update Start on Boot")
+                if hasattr(self.app, "saved"):
+                    self.app.saved(ok)
 
             if on != self.boot_on:
                 if on and boot.replaces_game():
-                    self.app.push(ConfirmDialog(
-                        self.app, self, "Replace Batocera's startup game with Batoplex?",
-                        "Replace", apply_boot))
+                    old = boot.replaced_name()
+                    msg = ("Replace %s at startup with Batoplex?" % old if old
+                           else "Replace Batocera's startup game with Batoplex?")
+                    self.app.overlay(ConfirmDialog(self.app, self, msg, "Replace", apply_boot))
                 else:
                     apply_boot()
         elif a != inputs.OK or kind != "action":
@@ -475,6 +527,8 @@ class SettingsPage(_SettingsList):
         elif key == "patterns":
             from .patterns import PatternsScreen
             self.app.push(PatternsScreen(self.app))
+        elif key == "server":
+            self.app.push(ServersScreen(self.app))
         elif key == "user":
             self.app.saved(st.save())
             self.app.open_profiles()
@@ -485,6 +539,76 @@ class SettingsPage(_SettingsList):
                                            self.app.sign_out))
 
 
+class ServersScreen(Screen):
+    """Account & System > Server: inspect connected/saved servers and pick Home server."""
+    name = "SERVERS"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.focus = 0
+        self.top = 0
+
+    def _rows(self):
+        src = getattr(self.app, "sources", None)
+        home_id = getattr(src, "home_id", None) or self.app.secrets.get("server_id")
+        rows, seen = [], set()
+        if src is not None:
+            for sid in src.order:
+                p = src.providers.get(sid)
+                name = getattr(p, "server_name", "") or (
+                    self.app.secrets.get("server_name") if sid == home_id else "") or "Server"
+                owned = "Owned" if getattr(p, "owned", True) else "Shared"
+                tag = "Home • %s" % owned if sid == home_id else "Online • %s" % owned
+                rows.append(("srv", sid, name, tag))
+                seen.add(sid)
+        for sid, srv in sorted((self.app.secrets.v.get("servers") or {}).items(),
+                               key=lambda kv: (kv[1] or {}).get("name") or ""):
+            if sid in seen or sid == "legacy":
+                continue
+            name = (srv or {}).get("name") or "Server"
+            tag = "Home • Server offline" if sid == home_id else "Server offline"
+            rows.append(("srv", sid, name, tag))
+        rows.append(("gap", "srv-gap", "", ""))
+        rows.append(("reconnect", "reconnect", "Reconnect Servers", ""))
+        return rows
+
+    def handle(self, a):
+        its = listlayout.items(self._rows())
+        if a == inputs.BACK:
+            self.app.pop()
+            return
+        if a == inputs.QUIT:
+            self.app.quit()
+            return
+        if not its:
+            return
+        if a in (inputs.UP, inputs.DOWN):
+            self.focus = max(0, min(len(its) - 1, self.focus + (1 if a == inputs.DOWN else -1)))
+        elif a == inputs.OK:
+            r = its[max(0, min(self.focus, len(its) - 1))]
+            if r[0] == "reconnect":
+                self.app.toast("Reconnecting servers…")
+                self.app._connect_others()
+            elif r[0] == "srv":
+                sid = r[1]
+                home_id = getattr(self.app.sources, "home_id", None)
+                if sid == home_id:
+                    self.app.toast("%s is already your Home server" % r[2])
+                else:
+                    self.app.set_home_server(sid)
+
+    def draw(self, s):
+        draw.background(s)
+        self.topbar(s, "Servers")
+        rows = self._rows()
+        its = listlayout.items(rows)
+        self.focus = max(0, min(self.focus, len(its) - 1)) if its else 0
+        home_id = getattr(getattr(self.app, "sources", None), "home_id", None)
+        listlayout.draw_list(self, s, rows, self.focus,
+                             current=lambda r: r[0] == "srv" and r[1] == home_id)
+        self.hintbar(s, [("A", "Set Home"), ("B", "Back")])
+
+
 class CalibrateScreen(Screen):
     """Measure the visible picture independently of the menu safe area."""
     no_saver = True
@@ -492,26 +616,63 @@ class CalibrateScreen(Screen):
     menu_title = "SCREEN CALIBRATION"
     menu_app_rows = False
     STEPS = ("Top-left corner", "Bottom-right corner", "Subtitle position", "Pixel shape")
+    SUB_SCALES = (0.85, 1.0, 1.25)
 
     def __init__(self, app):
         super().__init__(app)
         self.step = 0
+        st = app.settings
+        self._orig_cal = dict(st["calibration"])
+        self._orig_sub = st["sub_scale"]
+
+    def _modified(self):
+        st = self.app.settings
+        return dict(st["calibration"]) != self._orig_cal or st["sub_scale"] != self._orig_sub
 
     def menu_items(self):
-        return [("Reset", self.reset)]
+        return [("Reset", self._confirm_reset)]
+
+    def _confirm_reset(self):
+        self.app.overlay(ConfirmDialog(
+            self.app, self, "Reset all screen calibration?", "Reset", self.reset))
 
     def reset(self):
         self.app.settings["calibration"] = dict(aspect.CALIBRATION)
+        self.app.settings["sub_scale"] = 1.0
+        if hasattr(self.app, "toast"):
+            self.app.toast("Calibration reset")
+
+    def _finish(self):
+        st = self.app.settings
+        ok = self.app.saved(st.save()) if hasattr(self.app, "saved") else st.save()
+        if ok and hasattr(self.app, "toast"):
+            self.app.toast("Calibration saved")
+        if hasattr(self.app, "pop"):
+            self.app.pop()
+
+    def _discard(self):
+        st = self.app.settings
+        st["calibration"] = dict(self._orig_cal)
+        st["sub_scale"] = self._orig_sub
+        self.app.pop()
 
     def handle(self, a):
         st = self.app.settings
-        if a in (inputs.OK, inputs.RB, inputs.LB):
+        if a == inputs.OK:
+            if self.step == len(self.STEPS) - 1:
+                self._finish()
+            else:
+                self.step += 1
+        elif a in (inputs.RB, inputs.LB):
             self.step = (self.step + (-1 if a == inputs.LB else 1)) % len(self.STEPS)
         elif a == inputs.BACK:
-            self.app.saved(st.save())
-            self.app.pop()
+            if self._modified():
+                self.app.overlay(ConfirmDialog(
+                    self.app, self, "Discard calibration changes?", "Discard", self._discard))
+            else:
+                self.app.pop()
         elif a == inputs.X:
-            self.reset()
+            self._confirm_reset()
         elif a in (inputs.UP, inputs.DOWN, inputs.LEFT, inputs.RIGHT):
             cal = dict(st["calibration"])
             dx = int(a == inputs.RIGHT) - int(a == inputs.LEFT)
@@ -520,9 +681,16 @@ class CalibrateScreen(Screen):
                 x, y, sign = ("left", "top", 1) if self.step == 0 else ("right", "bottom", -1)
                 for edge, delta in ((x, dx), (y, dy)):
                     cal[edge] += sign * delta * tokens.CAL_STEP
-            elif self.step == 2 and dy:
-                value = aspect.subtitle_bottom(st) - dy * tokens.CAL_STEP
-                cal["subtitle"] = max(cal["bottom"] + tokens.CAL_SUB_GAP, value)
+            elif self.step == 2:
+                if dy:
+                    floor = cal["bottom"] + tokens.CAL_SUB_GAP
+                    value = aspect.subtitle_bottom(st) - dy * tokens.CAL_STEP
+                    cal["subtitle"] = 0 if value <= floor else value
+                if dx:
+                    cur = aspect.subtitle_scale(st)
+                    idx = min(range(len(self.SUB_SCALES)),
+                              key=lambda k: abs(self.SUB_SCALES[k] - cur))
+                    st["sub_scale"] = self.SUB_SCALES[max(0, min(len(self.SUB_SCALES) - 1, idx + dx))]
             elif self.step == 3:
                 cal["square"] += dx * 2
             st["calibration"] = cal
@@ -551,28 +719,47 @@ class CalibrateScreen(Screen):
                 color = C["focus"] if i == self.step else C["dim"]
                 draw.rect(s, color, (cx, cy, n, 4))
                 draw.rect(s, color, (vx, vy, 4, n))
-            prompt = "Move the bright corner until you can see both lines."
+            prompt = ("Press Right and Down until both lines appear." if not self.step
+                      else "Press Left and Up until both lines appear.")
             value = ("Left  %d px      Top  %d px" % (cal["left"], cal["top"]) if not self.step
                      else "Right  %d px      Bottom  %d px" % (cal["right"], cal["bottom"]))
             draw.text(s, value, "label", C["text"], x, y + 124)
         elif self.step == 2:
-            prompt = "Press Up or Down to move the subtitles."
-            hints_y = y + 100
-            size = round(tokens.SUB_SAMPLE_SIZE * aspect.subtitle_scale(st))
+            prompt = "Up/Down moves height • Left/Right changes size."
+            hints_y = y + 132
+            scale = aspect.subtitle_scale(st)
+            size_lbl = dict(CHOICES["sub_scale"]).get(
+                min(self.SUB_SCALES, key=lambda v: abs(v - scale)), "Normal")
+            h_lbl = "Auto" if not cal["subtitle"] else "%d px" % cal["subtitle"]
+            draw.text(s, "Height: %s • Size: %s" % (h_lbl, size_lbl), "label", C["text"],
+                      x, y + 96, w=width)
+            size = round(tokens.SUB_SAMPLE_SIZE * scale)
             font = fonts.get("semi", size)
-            sample = font.render("Sample subtitles", True, C["text"])
-            sy = tokens.MODE_H - aspect.subtitle_bottom(st) - sample.get_height()
-            s.blit(sample, ((tokens.MODE_W - sample.get_width()) // 2, draw.even(sy)))
+            lines = ("Sample subtitles", "Second line preview")
+            lh = font.get_height() + 4
+            sy = tokens.MODE_H - aspect.subtitle_bottom(st) - lh * len(lines)
+            for idx, ln in enumerate(lines):
+                outline = font.render(ln, True, (0, 0, 0))
+                fg = font.render(ln, True, C["text"])
+                sx = (tokens.MODE_W - fg.get_width()) // 2
+                ly = draw.even(sy + idx * lh)
+                for ox, oy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                    s.blit(outline, (sx + ox, ly + oy))
+                s.blit(fg, (sx, ly))
         else:
             prompt = "Press Left or Right until the circle looks round."
+            ratio = cal["square"] / float(tokens.CAL_SQUARE)
+            r_lbl = "Shape: %.2f%s" % (ratio, " (Default)" if cal["square"] == tokens.CAL_SQUARE else "")
+            draw.text(s, r_lbl, "label", C["text"], x, y + 92, w=width)
             sw, sh = cal["square"], tokens.CAL_SQUARE
             box = pygame.Rect(0, 0, sw, sh)
-            box.center = (l + w // 2, draw.even((y + 76 + hints_y) // 2))
+            box.center = (l + w // 2, draw.even((y + 124 + hints_y) // 2))
             draw.frame(s, C["text2"], box, 2)
             pygame.draw.ellipse(s, C["focus"], box, 4)
         draw.paragraph(s, prompt, "body", C["text2"], x, y + 44, width, 2)
         if not getattr(self, "hide_hints", False):
-            draw.hints(s, [("dpad", "Adjust"), ("A", "Next"), ("menu", "Options"),
+            ok_lbl = "Done" if self.step == len(self.STEPS) - 1 else "Next"
+            draw.hints(s, [("dpad", "Adjust"), ("A", ok_lbl), ("menu", "Options"),
                            ("B", "Back")], x, hints_y, width)
 
 

@@ -51,6 +51,18 @@ def replaces_game(conf=CONF, launcher=LAUNCHER):
         return False
 
 
+def replaced_name(conf=CONF, launcher=LAUNCHER):
+    """Display name of the startup game that would be replaced, or None."""
+    try:
+        p = _value(_lines(conf), PATH_KEY)
+    except OSError:
+        return None
+    if p in (None, "", launcher):
+        return None
+    base = os.path.splitext(os.path.basename(p.strip()))[0]
+    return base or None
+
+
 def set_enabled(on, conf=CONF, launcher=LAUNCHER):
     """On: Batoplex becomes the boot game (ES has one; this replaces another one).
     Off: removes the boot game only when it is Batoplex. Returns False if the write failed."""

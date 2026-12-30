@@ -498,8 +498,9 @@ def connect_server(client_id, server, override="", probe_timeout=4.0, settle=1.5
     cands = [(5 if urllib.parse.urlsplit(uri).scheme == "http" and not _is_loopback(uri) else rank, uri)
              for rank, uri in cands if allowed_server(uri, allow_insecure_local)]
     if not cands:
+        sname = server.get("name") or "your server"
         raise PlexError("No permitted server address. Check HTTPS or allow_insecure_local.",
-                        screen="Can't connect securely to your server")
+                        screen="Can't connect securely to %s" % sname)
     want = server.get("id")
     lock, hits, done = threading.Lock(), [], threading.Event()
     pending = collections.Counter(r for r, _ in cands)

@@ -232,7 +232,7 @@ class WatchlistScreen(Screen):
         g.press_band()
         r = g.handle(a)
         if r == "left" and self.root:
-            self.app.open_panel()
+            self.app.open_panel(via="left")
             return
         pb = g.press_band()
         if pb is not None:

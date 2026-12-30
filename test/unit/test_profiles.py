@@ -259,7 +259,7 @@ class TestProfileSignIn(unittest.TestCase):
                     mock.patch.object(plex, "discover_servers", return_value=[server]) as discover, \
                     mock.patch.object(prof_mod, "ProfileScreen") as picker:
                 app.finish_signin("account", screen)
-                self.assertIn("retry", screen.error)
+                self.assertIn("Plex Home users", screen.error)
                 self.assertFalse(screen.finding)
                 self.assertIsNone(app.secrets.get("server_token"))
                 discover.assert_not_called()

@@ -21,8 +21,8 @@ from test_bands import Bench, fake_app  # noqa: E402
 OLD_KEYS = {"skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
             "passout_protection_h", "rewind_on_resume_s", "night_audio", "theme_music",
             "theme_volume", "quality_home", "quality_remote", "theme", "button_hints",
-            "margins", "patterns", "flicker_filter", "aspect", "saver", "boot",
-            "server", "servers", "user", "auto_sign_in", "signout"}
+            "sub_scale", "margins", "patterns", "flicker_filter", "aspect", "saver", "boot",
+            "server", "user", "auto_sign_in", "signout"}
 
 
 class TwoServers:
@@ -66,18 +66,13 @@ class TestPages(unittest.TestCase):
                     limit = 40 if r[0] == "cat" or r[1] == "exit" else 52
                     self.assertLessEqual(len(system.HELP[r[1]]), limit, r)
 
-    def test_text_rows_not_focusable(self):
+    def test_account_rows_focusable(self):
         app = full_app()
         page = system.SettingsPage(app, "account", "Account")
-        rows = page.rows()
-        self.assertEqual([r[1] for r in rows if r[0] == "text"], ["server", "servers"])
-        self.assertEqual([r[1] for r in page.items()], ["user", "auto_sign_in", "signout"])
-        for a in [inputs.UP] * 3 + [inputs.DOWN] * 3 + [inputs.UP] * 3:
+        self.assertEqual([r[1] for r in page.items()], ["server", "user", "auto_sign_in", "signout"])
+        for a in [inputs.UP] * 3 + [inputs.DOWN] * 4 + [inputs.UP] * 4:
             page.handle(a)
-            self.assertIn(page.items()[page.focus][1], ("user", "auto_sign_in", "signout"))
-        # the renderer counts the same rows: focus 0 is Switch User, below the two text rows
-        pos, _top, _total = draw.list_layout(rows, 0, 300, 0)
-        self.assertEqual(len(pos), 6)
+            self.assertIn(page.items()[page.focus][1], ("server", "user", "auto_sign_in", "signout"))
 
     def test_category_list_and_pages(self):
         app = full_app()
@@ -120,7 +115,7 @@ class TestPages(unittest.TestCase):
                           "autoplay_countdown_s", "passout_protection_h", "rewind_on_resume_s"])
         self.assertEqual([r[1] for r in tv], ["margins", "flicker_filter", "patterns"])
         self.assertEqual([r[1] for r in account],
-                         ["server", "servers", "user", "auto_sign_in", "boot",
+                         ["server", "user", "auto_sign_in", "boot",
                           "signout-gap", "signout"])
 
     def test_conditional_controls(self):
@@ -132,9 +127,9 @@ class TestPages(unittest.TestCase):
             return [r[1] for r in system.page_rows(app, cat) if draw.focusable(r)]
 
         self.assertEqual(keys("playback"), ["skip_intro", "skip_credits", "auto_play",
-                                            "rewind_on_resume_s"])
+                                            "passout_protection_h", "rewind_on_resume_s"])
         self.assertEqual(keys("appearance"), ["theme", "button_hints", "theme_music"])
-        self.assertEqual(keys("account"), ["signout"])
+        self.assertEqual(keys("account"), ["server", "signout"])
 
     def test_page_choice_and_back(self):
         app = full_app()
@@ -159,6 +154,7 @@ class TestPages(unittest.TestCase):
         app.pop = lambda result=None: app.stack.pop()
         app.sign_out = mock.Mock()
         page = system.SettingsPage(app, "account", "Account")
+        page.handle(inputs.DOWN)                      # Switch User
         page.handle(inputs.DOWN)                      # Automatically Sign In
         page.handle(inputs.DOWN)                      # Sign Out
         page.handle(inputs.OK)
@@ -278,24 +274,33 @@ class TestCalibrateVideo(unittest.TestCase):
     def test_four_steps_save_and_reset(self):
         app = fake_app()
         app.saved = self.assertTrue
-        app.pop = lambda: None
+        app.popped = 0
+        app.pop = lambda: setattr(app, "popped", app.popped + 1)
+        app.overlays = []
+        app.overlay = lambda scr, kind="menu": app.overlays.append(scr)
         scr = system.CalibrateScreen(app)
         st = app.settings
         for action in (inputs.RIGHT, inputs.DOWN, inputs.OK, inputs.LEFT, inputs.UP,
-                       inputs.RB, inputs.UP, inputs.OK, inputs.RIGHT, inputs.BACK):
+                       inputs.RB, inputs.UP, inputs.RIGHT, inputs.OK, inputs.RIGHT, inputs.OK):
             scr.handle(action)
+        self.assertEqual(app.popped, 1)
         self.assertEqual(st["calibration"], dict(left=4, top=4, right=4, bottom=4,
                                                  square=162, subtitle=48))
+        self.assertEqual(st["sub_scale"], 1.25)
         self.assertEqual(type(st)(st.path)["calibration"], st["calibration"])
         self.assertEqual(st["safe"], system.tokens.SAFE)
         scr.handle(inputs.LB)
         self.assertEqual(scr.step, 2)
-        scr.menu_items()[0][1]()
+        scr.menu_items()[0][1]()                      # opens Reset confirmation dialog
+        app.overlays[-1].on_yes()
         self.assertEqual(st["calibration"], system.aspect.CALIBRATION)
+        self.assertEqual(st["sub_scale"], 1.0)
 
     def test_limits_and_safe_area(self):
         pygame.init()
         app = fake_app()
+        app.saved = lambda ok: ok
+        app.pop = lambda: None
         scr = system.CalibrateScreen(app)
         for step, actions in enumerate(((inputs.RIGHT, inputs.DOWN), (inputs.LEFT, inputs.UP),
                                         (inputs.DOWN,), (inputs.LEFT,))):
@@ -304,7 +309,7 @@ class TestCalibrateVideo(unittest.TestCase):
             self.assertEqual(scr.step, step)
             scr.draw(app.canvas)
             scr.handle(inputs.OK)
-        self.assertEqual(scr.step, 0)
+        self.assertEqual(scr.step, 3)                 # Step 4 OK saves & finishes (no wrap)
         self.assertEqual(app.settings["safe"], dict.fromkeys(system.tokens.SAFE, 72))
         self.assertEqual(system.aspect.subtitle_bottom(app.settings), 80)
 

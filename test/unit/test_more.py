@@ -80,9 +80,10 @@ class TestMore(unittest.TestCase):
         self.assertEqual([(r[0], r[2], r[3]) for r in m.rows()], [
             ("head", "Home Server", ""), ("lib", "Movies", "Pinned"), ("lib", "TV", ""),
             ("head", "Friend • Shared", ""), ("lib", "Anime", ""),
-            ("head", "Cabin", ""), ("info", "Unavailable", ""),
+            ("head", "Cabin", ""), ("text", "Server offline", ""),
             ("gap", "", ""), ("head", "Channels & Radio", ""), ("live", "Set Up Channels", ""),
-            ("add", "Add Radio Stations", "")])
+            ("add", "Add Radio Stations", ""), ("gap", "", ""),
+            ("text", "Pin a library from a server to include it in Home and Search", "")])
         self.assertEqual(m._focused().title, "Movies")   # opens on the first library
 
     def test_pin_unpin_and_order(self):
@@ -92,7 +93,7 @@ class TestMore(unittest.TestCase):
         m.handle(inputs.X)
         self.assertEqual(app.settings.pin_list(), [("A", 6), ("B", 2)])
         labels = [r[0] for r in m.menu_items()]
-        self.assertEqual(labels, ["Unpin", "Move Up"])
+        self.assertEqual(labels, ["Unpin", "Move Up", "Refresh"])
         dict(m.menu_items())["Move Up"]()
         self.assertEqual(app.settings.pin_list(), [("B", 2), ("A", 6)])
         m.handle(inputs.X)
@@ -100,16 +101,12 @@ class TestMore(unittest.TestCase):
         m.handle(inputs.OK)
         self.assertEqual([i.title for i in app.opened], ["Anime"])
 
-    def test_info_row_does_nothing(self):
+    def test_status_row_is_skipped_by_focus(self):
         app, m = self.make()
-        m.handle(inputs.RT)                          # the last row: Add Radio Stations
-        m.handle(inputs.UP)
-        m.handle(inputs.UP)                          # above Set Up Channels: Unavailable
-        self.assertIsNone(m._focused())
-        m.handle(inputs.OK)
-        m.handle(inputs.X)
-        self.assertEqual(app.opened, [])
-        self.assertEqual(m.menu_items(), [])
+        m.handle(inputs.RT)                          # the last focusable row: Add Radio Stations
+        m.handle(inputs.UP)                          # Set Up Channels
+        m.handle(inputs.UP)                          # skips "Server offline" -> Anime
+        self.assertEqual(m._focused().title, "Anime")
 
 
 class TestMoreLate(unittest.TestCase):
@@ -119,7 +116,7 @@ class TestMoreLate(unittest.TestCase):
         app = App([a], servers={"B": {"name": "Friend", "owned": False}})
         app.settings.set_pins([{"server": "A", "section": 6}])
         m = MoreScreen(app)
-        self.assertIn(("info", "Unavailable"), [(r[0], r[2]) for r in m.rows()])
+        self.assertIn(("text", "Server offline"), [(r[0], r[2]) for r in m.rows()])
         app.sources.add(Prov("B", "Friend", False, [(2, "Anime")]))
         m.run_bg = lambda fn, done, fail=None: done(fn())
         m.sources_changed()
@@ -162,7 +159,7 @@ class TestRadioEntries(unittest.TestCase):
         m = MoreScreen(app)
         m.handle(inputs.DOWN)
         m.handle(inputs.DOWN)                        # past Set Up Live TV and Movies
-        self.assertEqual(m.menu_items(), [])
+        self.assertEqual([r[0] for r in m.menu_items()], ["Refresh"])
         m.handle(inputs.OK)
         self.assertIsInstance(app.pushed[-1], StationsScreen)
 

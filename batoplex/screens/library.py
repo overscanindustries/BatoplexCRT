@@ -335,7 +335,7 @@ class LibraryScreen(_LibraryBase):
                 self.in_tabs = True
                 return
             if a == inputs.LEFT and v.row is not None and v.row.focus == 0 and self.root:
-                self.app.open_panel()
+                self.app.open_panel(via="left")
                 return
             v.handle(a)
         elif isinstance(v, GridView):
@@ -343,7 +343,7 @@ class LibraryScreen(_LibraryBase):
             if r == "up":
                 self.in_tabs = True
             elif r == "left" and self.root:
-                self.app.open_panel()
+                self.app.open_panel(via="left")
         else:
             self._cat_handle(a)
 
@@ -370,7 +370,7 @@ class LibraryScreen(_LibraryBase):
             elif a in (inputs.RIGHT, inputs.OK) and vals:
                 self.cat_side = 1
             elif a == inputs.LEFT and self.root:
-                self.app.open_panel()
+                self.app.open_panel(via="left")
         else:
             if a == inputs.UP and self.vi == 0:
                 self.in_tabs = True

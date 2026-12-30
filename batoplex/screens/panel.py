@@ -13,8 +13,9 @@ EDGE = tokens.PANEL_EDGE  # panel width from the safe left edge
 class PanelScreen(Overlay):
     name = "PANEL"
 
-    def __init__(self, app, under, focus=None):
+    def __init__(self, app, under, focus=None, via="back"):
         super().__init__(app, under)
+        self.via = via
         self.top = 0
         self.rows = self._rows()
         keys = [r[0] for r in self.rows]
@@ -52,14 +53,28 @@ class PanelScreen(Overlay):
         self._clamp()
 
     def _clamp(self):
-        """Keep the focused row inside the nav window (the pitch changes with server tags)."""
-        n, nav = self.geo()["n"], len(self.rows) - 1
-        if self.focus < nav:
-            if self.focus < self.top:
-                self.top = self.focus
-            elif self.focus >= self.top + n:
-                self.top = self.focus - n + 1
-        self.top = max(0, min(self.top, max(0, nav - n)))
+        """Keep the focused row inside the nav window."""
+        g = self.geo()
+        nav = self.rows[:-1]
+        if not nav or self.focus >= len(nav):
+            return
+        if self.focus < self.top:
+            self.top = self.focus
+        else:
+            # Ensure focused row fits within visible pixel height.
+            while self.top < self.focus and self._nav_height(self.top, self.focus + 1) > g["nav_h"]:
+                self.top += 1
+        self.top = max(0, min(self.top, max(0, len(nav) - 1)))
+
+    def _row_pitch(self, r):
+        return tokens.ROW_TWO_PITCH if r[2] else tokens.ROW_PITCH
+
+    def _row_h(self, r):
+        return tokens.ROW_TWO_H if r[2] else tokens.ROW_H
+
+    def _nav_height(self, start, end):
+        nav = self.rows[:-1]
+        return sum(self._row_pitch(nav[i]) for i in range(start, min(end, len(nav))))
 
     def _rows(self):
         """[(key, title, server tag or "", down)]; Settings is drawn at the bottom."""
@@ -88,7 +103,7 @@ class PanelScreen(Overlay):
                 if lib is None:
                     continue
                 down = bool(lib.extra.get("down"))
-                tag = ("Unavailable" if down else src.server_name(lib.server_id)) if many or down else ""
+                tag = ("Server offline" if down else src.server_name(lib.server_id)) if many or down else ""
                 rows.append(((lib.server_id, lib.section_id), lib.title, tag, down))
         n = len(getattr(self.app, "vqueue", None) or [])
         if n:                                        # the local video queue
@@ -112,17 +127,25 @@ class PanelScreen(Overlay):
             return "playlists", "Playlists"
         return None, None
 
-    def two_line(self):
-        return any(r[2] for r in self.rows)
-
     def geo(self):
         sf = self.safe
         x0, top, y1 = sf["left"], sf["top"], 480 - sf["bottom"]
-        pitch, h = ((tokens.ROW_TWO_PITCH, tokens.ROW_TWO_H) if self.two_line()
-                    else (tokens.ROW_PITCH, tokens.ROW_H))
-        settings_y = y1 - 48
-        n = max(1, (settings_y - 20 - top) // pitch)
-        return dict(x0=x0, top=top, settings_y=settings_y, pitch=pitch, h=h, n=n)
+        hint_y = y1 - 24
+        settings_y = hint_y - 8 - tokens.ROW_H
+        div_y = settings_y - 10
+        nav_h = max(tokens.ROW_PITCH, div_y - 6 - top)
+        return dict(x0=x0, top=top, settings_y=settings_y, div_y=div_y, hint_y=hint_y, nav_h=nav_h)
+
+    def _visible_end(self, g):
+        nav = self.rows[:-1]
+        used, i = 0, self.top
+        while i < len(nav):
+            h = self._row_h(nav[i])
+            if i > self.top and used + h > g["nav_h"]:
+                break
+            used += self._row_pitch(nav[i])
+            i += 1
+        return i
 
     def handle(self, a):
         if a in (inputs.UP, inputs.DOWN):
@@ -137,12 +160,19 @@ class PanelScreen(Overlay):
         elif a == inputs.RIGHT:
             self.app.pop()
         elif a == inputs.BACK:
+            if getattr(self, "via", "back") == "left":
+                self.app.pop()
+                return
             key = self.rows[self.focus][0]
             self.app.pop()                           # cancel comes back here
             self.app.confirm_exit(on_no=lambda: self.app.open_panel(focus=key))
         elif a == inputs.OK:
-            key, _t, _tag, down = self.rows[self.focus]
+            key, title, _tag, down = self.rows[self.focus]
             if down:
+                name = (self.app.sources.server_name(key[0])
+                        if isinstance(key, tuple) and getattr(self.app, "sources", None) else "")
+                if hasattr(self.app, "toast"):
+                    self.app.toast("%s is offline" % (name or title))
                 return
             self.app.pop()
             if key == self.app.source_key:
@@ -212,6 +242,12 @@ class PanelScreen(Overlay):
         x0 = self.safe["left"]
         draw.scrim(s, (x0 + EDGE, 0, 641 - x0 - EDGE, 480))
 
+    def _is_pin_focused(self):
+        if not self.rows or getattr(self.app.sources, "local_images", False):
+            return False
+        key = self.rows[self.focus][0]
+        return key in SPECIAL_PINS or isinstance(key, tuple)
+
     def draw(self, s):
         self.draw_under(s)
         g = self.geo()
@@ -219,23 +255,30 @@ class PanelScreen(Overlay):
         draw.rect(s, C["raised"], (0, 0, x0 + EDGE, 480))
         s.fill(C["track"], (x0 + EDGE - 2, 0, 2, 480))
         nav = self.rows[:-1]
+        end = self._visible_end(g)
         y = g["top"]
-        for i in range(self.top, min(len(nav), self.top + g["n"])):
-            self._row(s, i, x0, y, g)
-            y += g["pitch"]
+        for i in range(self.top, end):
+            self._row(s, i, x0, y)
+            y += self._row_pitch(nav[i])
         # Scroll cues in the 16 px between the rows and the panel edge, inside the safe area.
         cue = tokens.CUE
         if self.top > 0:
             draw.triangle(s, C["text2"], x0 + W + 1, g["top"] + 4, up=True, size=cue)
-        if self.top + g["n"] < len(nav):
-            draw.triangle(s, C["text2"], x0 + W + 1, g["settings_y"] - 32, up=False, size=cue)
-        self._row(s, len(self.rows) - 1, x0, g["settings_y"], dict(g, h=tokens.ROW_H))
+        if end < len(nav):
+            draw.triangle(s, C["text2"], x0 + W + 1, g["div_y"] - 18, up=False, size=cue)
+        draw.rect(s, C["track"], (x0, g["div_y"], W, 2))
+        self._row(s, len(self.rows) - 1, x0, g["settings_y"])
+        if not getattr(self, "hide_hints", False):
+            back_lbl = "Close" if getattr(self, "via", "back") == "left" else "Exit"
+            hints = ([("menu", "Edit"), ("B", back_lbl)] if self._is_pin_focused()
+                     else [("B", back_lbl)])
+            draw.hints(s, hints, x0, g["hint_y"], W)
 
-    def _row(self, s, i, x0, y, g):
+    def _row(self, s, i, x0, y):
         key, title, tag, down = self.rows[i]
         foc = i == self.focus
         cur = key == self.app.source_key
-        if g["h"] == tokens.ROW_TWO_H:               # one height for all rows in the list
+        if tag:
             draw.row_two(s, (x0, y, W), title, tag, focused=foc, current=cur, enabled=not down)
         else:
             draw.row(s, (x0, y, W), title, focused=foc, current=cur, enabled=not down)

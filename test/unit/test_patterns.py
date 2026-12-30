@@ -30,14 +30,19 @@ class TestPatterns(unittest.TestCase):
         self.assertEqual(s.get_at((150, 200))[:3], (0, 0, 0))
         self.assertEqual(s.get_at((260, 200))[:3], (5, 5, 5))
 
-    def test_temporary_filter_status_matches_saved_off_mode(self):
+    def test_temporary_filter_cycles_even_when_saved_off(self):
         class App:
             settings = {"flicker_filter": "off"}
 
         scr = patterns.PatternsScreen(App())
+        self.assertEqual(scr.effective_filter(), "off")
+        scr.toggle_filter()
+        self.assertEqual(scr.effective_filter(), "light")
+        self.assertEqual(scr.menu_items()[0][0], "Flicker Filter: Light")
+        scr.toggle_filter()
+        self.assertEqual(scr.effective_filter(), "normal")
         scr.toggle_filter()
         self.assertEqual(scr.effective_filter(), "off")
-        self.assertEqual(scr.menu_items()[0][0], "Flicker Filter: Off in Settings")
 
 
 if __name__ == "__main__":

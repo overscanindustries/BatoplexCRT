@@ -18,6 +18,8 @@ DIGITS = {"d%d" % n: str(n) for n in range(10)}
 
 class ProfileScreen(Screen):
     name = "PROFILES"
+    menu_title = "PLEX HOME"
+    menu_app_rows = False
 
     def __init__(self, app, at_launch=False):
         super().__init__(app)
@@ -30,6 +32,11 @@ class ProfileScreen(Screen):
         self.avatars = {}                 # thumb URL -> round Surface, None (failed), or ... (busy)
         self.dirty = True
         self.load()
+
+    def menu_items(self):
+        if self.at_launch and not self.busy:
+            return [("Sign Out", self.app.sign_out)]
+        return []
 
     def load_avatars(self):
         """Each user's plex.tv avatar, once; a user with none (or a failed fetch) keeps the
@@ -91,7 +98,7 @@ class ProfileScreen(Screen):
                 and bool(self.app.secrets.get("server_token"))
             self.users = [dict(prof, stored=True)] if ok else []
             self.load_avatars()                       # the disk copy, when there is one
-            self.error = "Can't reach plex.tv • Press A to try again" if not self.users else None
+            self.error = ("Can't reach plex.tv • %s" % self.retry_line) if not self.users else None
             self.dirty = True
         self.run_bg(lambda: account.home_users(cid, tok), done, fail)
 
@@ -132,8 +139,12 @@ class ProfileScreen(Screen):
             self.focus = max(0, min(len(self.users) - 1, self.focus + (1 if a == inputs.RIGHT else -1)))
         elif a == inputs.OK:
             u = self.users[self.focus]
+            cur_uid = (self.app.secrets.get("profile") or {}).get("uuid")
+            u_uid = u.get("uuid") or str(u.get("id") or "")
             if u.get("stored"):
                 self.app.enter_stored()              # offline: the profile kept on this box
+            elif not self.at_launch and cur_uid and u_uid == cur_uid and not u.get("protected"):
+                self.app.pop()                       # already active and unprotected
             elif u.get("protected"):
                 self.app.push(PinScreen(self.app, self, u))
             else:
@@ -159,7 +170,9 @@ class ProfileScreen(Screen):
         self.late(False)
         if self.error and not self.users:
             draw.error_line(s, self.error, x0, T + 132, x1 - x0, style="body")
-            self.hintbar(s, [("A", "Retry"), ("B", back_lbl)])
+            hints = [("A", "Retry")] + ([("menu", "Options")] if self.at_launch else []) + [
+                ("B", back_lbl)]
+            self.hintbar(s, hints)
             return
         n_view = max(1, (x1 - x0 + PITCH - TILE) // PITCH)
         if self.focus < self.first:
@@ -167,6 +180,7 @@ class ProfileScreen(Screen):
         elif self.focus >= self.first + n_view:
             self.first = self.focus - n_view + 1
         y = T + 132
+        cur_uid = (self.app.secrets.get("profile") or {}).get("uuid")
         for k in range(self.first, min(len(self.users), self.first + n_view)):
             u = self.users[k]
             x = x0 + (k - self.first) * PITCH
@@ -186,8 +200,15 @@ class ProfileScreen(Screen):
             name = u.get("title") or ("Continue" if u.get("stored") else "User")
             draw.text(s, name, "label", C["text"] if foc else C["text2"], x, y + TILE + 16,
                       w=TILE, align="center")
-            if u.get("protected"):
-                draw.text(s, "PIN", "tag", C["text2"], x, y + TILE + 44, w=TILE, align="center")
+            u_uid = u.get("uuid") or str(u.get("id") or "")
+            is_cur = not self.at_launch and cur_uid and u_uid == cur_uid
+            tag = "Current • PIN" if (is_cur and u.get("protected")) else (
+                "Current" if is_cur else ("PIN" if u.get("protected") else ""))
+            if tag:
+                draw.text(s, tag, "tag", C["text2"], x, y + TILE + 44, w=TILE, align="center")
+        if self.first > 0:
+            draw.triangle_left(s, C["text2"], x0 - tokens.CUE - 4, y + TILE // 2 - 6,
+                               size=tokens.CUE)
         if self.first + n_view < len(self.users):   # more users to the right
             draw.triangle_right(s, C["text2"], x1 - tokens.CUE // 2 - 2, y + TILE // 2 - 6,
                                 size=tokens.CUE)
@@ -196,9 +217,11 @@ class ProfileScreen(Screen):
         elif self.error:
             draw.error_line(s, self.error, x0, T + 92, x1 - x0)
         elif any(u.get("stored") for u in self.users):
-            draw.text(s, "Can't reach plex.tv — continue offline", "small", C["text2"], x0,
+            draw.text(s, "Can't reach plex.tv • Continue offline", "small", C["text2"], x0,
                       T + 92, w=x1 - x0)
-        self.hintbar(s, [("A", "Select"), ("B", back_lbl)])
+        hints = [("A", "Select")] + ([("menu", "Options")] if self.at_launch else []) + [
+            ("B", back_lbl)]
+        self.hintbar(s, hints)
 
 
 class PinScreen(Screen):
@@ -230,22 +253,31 @@ class PinScreen(Screen):
 
     def handle(self, a):
         self.dirty = True
+        if a == inputs.QUIT:
+            self.app.quit()
+            return
+        if self.picker.busy:
+            return
         if a == inputs.BACK:
             self.app.pop()
-        elif a == inputs.QUIT:
-            self.app.quit()
         elif a in DIGITS:
             self._type(DIGITS[a])
         elif a in (inputs.X, inputs.BACKSPACE):
             self._delete()
         elif a in (inputs.LEFT, inputs.RIGHT):
-            col = self.key % 3 + (1 if a == inputs.RIGHT else -1)
-            if 0 <= col < 3:
-                self.key += 1 if a == inputs.RIGHT else -1
+            row_start = (self.key // 3) * 3
+            row_keys = [i for i in range(row_start, row_start + 3) if KEYS[i]]
+            idx = row_keys.index(self.key) if self.key in row_keys else 0
+            step = 1 if a == inputs.RIGHT else -1
+            self.key = row_keys[(idx + step) % len(row_keys)]
         elif a in (inputs.UP, inputs.DOWN):
-            k = self.key + (3 if a == inputs.DOWN else -3)
+            step = 3 if a == inputs.DOWN else -3
+            k = self.key + step
             if 0 <= k < len(KEYS):
-                self.key = k
+                if KEYS[k]:
+                    self.key = k
+                elif a == inputs.DOWN and k == 9:
+                    self.key = 10            # 7 -> 0 (skipping the blank bottom-left slot)
         elif a == inputs.OK:
             k = KEYS[self.key]
             if k == "del":

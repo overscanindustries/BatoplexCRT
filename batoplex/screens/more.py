@@ -89,11 +89,11 @@ class MoreScreen(Screen):
             out.append(("head", sid, name if owned else "%s • Shared" % name, ""))
             libs = self.libs.get(sid, "down")
             if libs == "down":
-                out.append(("info", ("server", sid), "Unavailable", ""))
+                out.append(("text", ("server", sid), "Server offline", ""))
             elif libs is None:
-                out.append(("info", ("server", sid), "Loading…", ""))
+                out.append(("text", ("server", sid), "Loading…", ""))
             elif not libs:
-                out.append(("info", ("server", sid), "No libraries", ""))
+                out.append(("text", ("server", sid), "No libraries", ""))
             else:
                 for l in libs:
                     on = local or (l.server_id, l.section_id) in pins
@@ -124,6 +124,10 @@ class MoreScreen(Screen):
                        ("add", "add_stations", "Add Radio Stations", "")])
         for g in groups:
             out += ([("gap", ("gap", len(out)), "", "")] if out else []) + g
+        if len(self._servers()) > 1:
+            out += [("gap", ("gap", len(out)), "", ""),
+                    ("text", "pin-note",
+                     "Pin a library from a server to include it in Home and Search", "")]
         return out
 
     def _focused(self):
@@ -180,13 +184,21 @@ class MoreScreen(Screen):
         from .actions import toggle_pin
         toggle_pin(self.app, (lib.server_id, lib.section_id), lib.title)
 
+    def refresh_servers(self):
+        self.libs.clear()
+        self._load()
+        if hasattr(self.app, "toast"):
+            self.app.toast("Refreshing libraries…")
+
     def menu_items(self):
-        """The one pin menu order."""
+        """The one pin menu order, plus Refresh."""
+        rows = []
         lib = self._pin_target()
-        if lib is None:
-            return []
-        from .actions import pin_rows
-        return pin_rows(self.app, (lib.server_id, lib.section_id), lib.title)
+        if lib is not None:
+            from .actions import pin_rows
+            rows += pin_rows(self.app, (lib.server_id, lib.section_id), lib.title)
+        rows.append(("Refresh", self.refresh_servers))
+        return rows
 
     # ---------------------------------------------------------------- input
     def handle(self, a):

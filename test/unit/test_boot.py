@@ -76,6 +76,7 @@ class TestSettingsRow(unittest.TestCase):
                 mock.patch.object(boot, "set_enabled", lambda on: writes.append(on) or True):
             pages = []
             app.push = lambda scr, panel=None: pages.append(scr)
+            app.overlay = lambda scr, kind="menu": pages.append(scr)
             top = SettingsScreen(app)
             top.focus = [r[1] for r in top.items()].index("cat:account")
             top.handle(inputs.OK)
