@@ -51,7 +51,7 @@ Stop if the check does not report `OK`.
 
 3. In EmulationStation, open **Ports > Batoplex**.
 4. Visit [plex.tv/link](https://plex.tv/link) on a phone or computer and enter the code shown on screen.
-5. If needed, press **Menu** and open **Settings > TV Setup > Screen Calibration** to fit the corners, subtitle height, and pixel shape to your CRT. Press **B** to save.
+5. If needed, press **Menu** and open **Settings > TV Setup > Screen Calibration** to fit the corners, subtitle height and size, and pixel shape to your CRT. Press **A** on the final step to save.
    - If the picture is off-center across all of Batocera, center it first with **CRT > Grid Tool** and **Geometry** in EmulationStation (Batocera CRT Script).
 
 ## Start on Boot
