@@ -290,7 +290,7 @@ cat > $H15/settings.json <<J
  "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":9},{"server":"mock2","section":6},{"server":"playlists","section":0}],"seeded":true,"watch_seeded":true}}}
 J
 BATOPLEX_HOME=$H15 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,down,wait:20,shot:$OUT/p70-panel-playlists.png,ok,wait:150,rb,wait:150,shot:$OUT/p71-playlists-music.png,ok,wait:120,shot:$OUT/p72-playlist.png,ok,waitmusic:playing,wait:30,back,wait:20,back,wait:20,lb,wait:90,shot:$OUT/p73-playlists-video.png,ok,wait:120,shot:$OUT/p74-playlist-video.png,ok,waitstart,wait:60,right,waitstate:starting,waitstart,waitstate:starting,waitstart,wait:30,right,wait:60,back,wait:10,back,wait:10,back,waitplay,wait:60,shot:$OUT/p75-playlist-after.png,back,wait:30,back,wait:30,up,up,ok,wait:150,rb,rb,rb,wait:150,shot:$OUT/p76-music-playlists-tab.png,exit"
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,down,wait:20,shot:$OUT/p70-panel-playlists.png,ok,wait:150,rb,wait:150,shot:$OUT/p71-playlists-music.png,ok,wait:120,shot:$OUT/p72-playlist.png,ok,waitmusic:playing,wait:30,back,wait:20,back,wait:20,lb,wait:90,shot:$OUT/p73-playlists-video.png,ok,wait:120,shot:$OUT/p74-playlist-video.png,ok,waitstart,wait:60,right,waitstate:starting,waitstart,waitstate:starting,waitstart,wait:30,right,wait:60,back,wait:10,back,waitplay,wait:60,shot:$OUT/p75-playlist-after.png,back,wait:30,back,wait:30,up,up,ok,wait:150,rb,rb,rb,wait:150,shot:$OUT/p76-music-playlists-tab.png,exit"
 echo "run15 exit: $?"
 python3 - <<'P'
 import json
