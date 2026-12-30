@@ -2271,3 +2271,40 @@ class TestWorkstream5UX(UpNextBase):
         self.c.action(inputs.BACK)
         self.c.action(inputs.RIGHT)
         self.assertEqual(self.c.toast[0], "Live TV can't seek")
+
+    def test_options_menu_with_legacy_airplay_module(self):
+        from types import SimpleNamespace
+        self.make()
+        self.start()
+        # Optional airplay.py is excluded from release bundles, so an older copy without
+        # summary() may stay installed alongside a newer playback.py.
+        self.c.airplay = SimpleNamespace(
+            settings={"host": "127.0.0.1"},
+            rooms={"1": "Kitchen", "2": "Bedroom"},
+            selected={},
+        )
+        # Path 1: MENU button
+        self.c.action(inputs.MENU)
+        self.assertIsNotNone(self.c.pmenu)
+        self.assertIn(("airplay", "AirPlay"), self.c.pmenu["rows"])
+        self.c.action(inputs.BACK)
+        self.assertIsNone(self.c.pmenu)
+        # Path 2: Pause -> control bar Options (...) -> OK
+        self.c.airplay.selected = {"1": 20}
+        self.c.action(playback.PLAYPAUSE)
+        self.c.action(inputs.DOWN)
+        btns = [k for k, _ in self.c._bar_buttons()]
+        self.c.bar_btn = btns.index("more")
+        self.c.action(inputs.OK)
+        self.assertIsNotNone(self.c.pmenu)
+        self.assertIn(("airplay", "AirPlay: Kitchen"), self.c.pmenu["rows"])
+        # Multiple speakers
+        self.c.action(inputs.BACK)
+        self.c.airplay.selected = {"1": 20, "2": 30}
+        self.c.action(inputs.MENU)
+        self.assertIn(("airplay", "AirPlay: 2 speakers"), self.c.pmenu["rows"])
+        # Newer AirPlay with summary() is preferred
+        self.c.action(inputs.BACK)
+        self.c.airplay.summary = lambda: "Custom"
+        self.c.action(inputs.MENU)
+        self.assertIn(("airplay", "AirPlay: Custom"), self.c.pmenu["rows"])

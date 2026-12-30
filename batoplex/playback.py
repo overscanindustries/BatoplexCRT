@@ -1469,7 +1469,7 @@ class PlaybackController:
         if s.pi is not None and hasattr(s.provider, "transcode_choice") and not _no_state(s):
             rows.append(("quality", "Quality: %s" % (s.pi.quality or "Original")))
         if getattr(self, "airplay", None) and self.airplay.settings:
-            ap = self.airplay.summary()
+            ap = self._airplay_summary()
             rows.append(("airplay", "AirPlay: %s" % ap if ap else "AirPlay"))
         rows.append(("aspect", "Display Mode: %s" % aspect.LABEL[self.aspect]))
         rows.append(("night", "Night Audio: %s" % ("On" if self._night_audio() else "Off")))
@@ -1484,6 +1484,20 @@ class PlaybackController:
             rows.append(("next", "Next" if q.fixed else "Next Episode"))
         rows.append(("stop", "Stop"))
         return rows
+
+    def _airplay_summary(self):
+        ap = getattr(self, "airplay", None)
+        if ap is None:
+            return ""
+        fn = getattr(ap, "summary", None)
+        if callable(fn):
+            return fn() or ""
+        sel = getattr(ap, "selected", None) or {}
+        if not sel:
+            return ""
+        rooms = getattr(ap, "rooms", None) or {}
+        names = [rooms.get(k, k) for k in sel]
+        return names[0] if len(names) == 1 else "%d speakers" % len(names)
 
     def _night_audio(self):
         try:
