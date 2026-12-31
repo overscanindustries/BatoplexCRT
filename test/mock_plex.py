@@ -367,7 +367,10 @@ def container(items, start=0, size=None, total=None):
 
 def photo(path, w, h):
     if "/clearLogo/" in path:
-        logo = pygame.font.Font(None, 42).render("Four Three Show", True, (255, 218, 112))
+        logo = pygame.Surface((180, 68), pygame.SRCALPHA)
+        font = pygame.font.Font(None, 42)
+        for i, word in enumerate(("Four Three", "Show")):
+            logo.blit(font.render(word, True, (255, 218, 112)), (0, i * 32))
         buf = io.BytesIO()
         pygame.image.save(logo, buf, "logo.png")
         return buf.getvalue()

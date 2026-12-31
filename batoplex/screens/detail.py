@@ -419,9 +419,9 @@ class DetailScreen(Screen):
         badges = it.ratings
         lines = draw.wrap(title, "title", cw, 2 if room >= 40 * 2 + 28 + 4 + 24 + 52 + (
             BADGE_H + 4 if badges else 0) else 1)
-        lw, lh = tokens.DETAIL_LOGO
-        if self.title_logo(s, it.logo, cx, y, min(cw, lw), lh):
-            y += lh
+        logo_w, logo_h = tokens.DETAIL_LOGO
+        if self.title_logo(s, it.logo, cx, y, min(cw, logo_w), logo_h):
+            y += logo_h
         else:
             for ln in lines:
                 draw.text(s, ln, "title", C["text"], cx, y, w=cw)
