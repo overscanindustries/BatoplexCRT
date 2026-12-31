@@ -594,7 +594,7 @@ def tabs(surf, labels, sel, focused, x0, x1, y, off=0, rec=None, ox=0, oy=0, bg=
     return off
 
 
-def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0, oy=0):
+def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0, oy=0, right=False):
     """32 high, text + 32 wide, raised, list text. arrow "up"/"down": the
     sort direction, an 8 px triangle after the text. maxw: a longer label ends in an
     ellipsis. Returns the width."""
@@ -602,6 +602,8 @@ def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0
     if maxw is not None:
         tw = min(tw, maxw)
     w = tw + 32 + (16 if arrow else 0)
+    if right:
+        x -= w
     if focused:
         focus_fill(surf, (x, y, w, tokens.CHIP_H))
     else:
@@ -973,6 +975,17 @@ def browse_backdrop(img):
         plate.blit(img, (0, 0))
         plate.blit(tint, (0, 0))
     return plate
+
+
+def tab_shade(surf, bottom):
+    """Protect the tabs over bright artwork without covering the logo below them."""
+    def make():
+        strip = pygame.Surface((tokens.MODE_W, bottom), pygame.SRCALPHA)
+        for y in range(0, bottom, 2):
+            alpha = min(1, (bottom - y) / 16)
+            strip.fill((*C["bg"], round(204 * alpha)), (0, y, tokens.MODE_W, 2))
+        return strip
+    surf.blit(cached(("tab_shade", bottom), make), (0, 0))
 
 
 def home_scrim(w=tokens.MODE_W, h=tokens.BACKDROP[1]):

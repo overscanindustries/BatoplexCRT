@@ -12,30 +12,36 @@ FW, FH = HOME["poster_f"]
 SQUARE = ("artist", "album", "track", "station")
 
 
-def geometry(safe, hints):
+def geometry(safe, hints, tabs=0):
     """Give up preview space first on displays with large calibration margins."""
-    top = safe["top"]
+    top = safe["top"] + tabs
     end = tokens.CANVAS_H - safe["bottom"] - (HOME["hint_space"] if hints else 0)
     line = tokens.TYPE["home_row"][2]
     meta = tokens.TYPE["small"][2]
-    before = HOME["gap_title_meta"] + meta + HOME["meta_gap"]
-    after = line + HOME["gap_label_row"] + FH
-    step = after + HOME["row_spacing"]
+    # On Recommended the tab line shares the vertical budget with the shelves.
+    inset = tokens.SPACE[0]
+    tighten = inset if tabs else 0
+    before = HOME["gap_title_meta"] + meta + HOME["meta_gap"] - tighten
+    after = line + HOME["gap_label_row"] + FH - tighten
+    step = after + HOME["row_spacing"] - tighten
     preview_top = step + line + HOME["preview_gap"]
     space = end - top - before
-    preview = min(HOME["preview"], space - preview_top - HOME["min_title_h"])
+    available = space - preview_top
+    preview = min(HOME["preview"], available - HOME["min_title_h"])
     if preview < HOME["min_preview"]:
         preview = 0
-    inset = tokens.SPACE[0]
+    elif tabs:
+        # Keep the Home logo size on Recommended when the preview still fits.
+        preview = min(preview, max(HOME["min_preview"], available - HOME["logo"][1]))
     if preview:
         room = space - preview_top - preview
     else:
         # With the largest margins and hints, reclaim four pixels from each gap.
         before -= inset
         room = space - after
-    room = min(HOME["logo"][1], room)
+    room = min(HOME["title_height"], room)
     label = top + room + before
-    ftop = label + line + HOME["gap_label_row"]
+    ftop = label + after - FH
     return {"x": safe["left"], "right": tokens.CANVAS_W - safe["right"],
             "title_min_top": top, "title_bottom": top + room,
             "meta_y": top + room + HOME["gap_title_meta"], "label_y": label, "ftop": ftop,
@@ -46,13 +52,22 @@ def geometry(safe, hints):
 def title(screen, s, item, g):
     x, top, bottom = g["x"], g["title_min_top"], g["title_bottom"]
     w = min(HOME["title_w"], g["right"] - x)
-    if item.type != "season" and screen.title_logo(s, item.logo, x, top, HOME["logo"][0],
-                                                    bottom - top, bottom=True):
+    # Use the same height for most logos. Only unusually wide artwork hits the width cap.
+    logo_w, logo_h = HOME["logo"]
+    height = min(logo_h, bottom - top)
+    if item.type != "season" and screen.title_logo(s, item.logo, x, bottom - height, logo_w,
+                                                    height, bottom=True):
         return
-    line = tokens.TYPE["home_title"][2]
-    lines = draw.wrap(item.hero_title, "home_title", w, min(2, (bottom - top) // line))
+    name = item.hero_title
+    style = "home_title"
+    if bottom - top < tokens.TYPE[style][2]:
+        style = "heading"
+    elif bottom - top < 2 * tokens.TYPE[style][2] and draw.width(name, style) > w:
+        style = "heading" if bottom - top >= 2 * tokens.TYPE["heading"][2] else "title"
+    line = tokens.TYPE[style][2]
+    lines = draw.wrap(name, style, w, min(2, (bottom - top) // line))
     for i, text in enumerate(lines):
-        draw.text(s, text, "home_title", C["text"], x, bottom - (len(lines) - i) * line,
+        draw.text(s, text, style, C["text"], x, bottom - (len(lines) - i) * line,
                   w=w, shadow_safe=screen.safe, outline_ramp=HOME["outline_ramp"])
 
 
@@ -77,7 +92,7 @@ def heading(row):
     return row.title
 
 
-def paint(screen, s, g):
+def paint(screen, s, g, focused=True):
     item = screen.item
     width = min(HOME["title_w"], g["right"] - g["x"])
     # Fade in the new selection as the row settles. Never overlay two titles.
@@ -110,11 +125,12 @@ def paint(screen, s, g):
                   outline_ramp=HOME["outline_ramp"])
         active = selected and abs(offset) < g["step"] // 2
         top = y + (g["ftop"] - start if active else tokens.TYPE["home_row"][2] + HOME["preview_gap"])
-        posters(s, screen.app.images, row, g, top, active, int(screen.slide.value) if selected else 0)
+        posters(s, screen.app.images, row, g, top, active,
+                int(screen.slide.value) if selected else 0, focused)
     s.set_clip(clip)
 
 
-def posters(s, cache, row, g, top, active, offset):
+def posters(s, cache, row, g, top, active, offset, show_frame):
     pitch = HOME["pitch"]
     clip = s.get_clip()
     key = tokens.FOCUS_KEYLINE
@@ -147,7 +163,7 @@ def posters(s, cache, row, g, top, active, offset):
             sub = meta_line(item).split(" • ")[0] if item.type != "artist" else ""
             if sub:
                 draw.text(s, sub, "small", C["dim"], r.x, r.bottom + 28, w=r.w)
-    if active:
+    if active and show_frame:
         square = row.items[row.focus].type in SQUARE
         draw.home_frame(s, pygame.Rect(g["x"], top - key, FW + 2 * key,
                                        (FW if square else FH) + 2 * key))

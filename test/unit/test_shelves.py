@@ -6,8 +6,9 @@ import pygame
 import test_bands
 
 from batoplex import anim, draw, images, inputs, tokens
-from batoplex.model import Item
-from batoplex.screens import shelves
+from batoplex.model import Item, Logo
+from batoplex.screens import Screen, shelves
+from batoplex.screens.library import LibraryScreen
 from batoplex.screens.home import HomeScreen
 
 
@@ -39,6 +40,19 @@ class HomeLayoutTests(unittest.TestCase):
             y = fitted.get_height() // 2
             self.assertEqual(next(x for x in range(fitted.get_width()) if fitted.get_at((x, y)).r > 200), 2)
             self.assertEqual(fitted.get_height() % 2, 0)
+
+    def test_tall_and_wide_logos_share_a_baseline(self):
+        for ratio in (1, 2, 3, 5, 7, 9):
+            logo = pygame.Surface((ratio * 100, 100), pygame.SRCALPHA)
+            logo.fill("white")
+            ref = self.page.item.logo = Logo("A", str(ratio))
+            img = images.fit_logo(logo, *tokens.LOGO)
+            self.app.images.kept[(ref, *tokens.LOGO)] = img
+            self.page.draw(self.app.canvas)
+            rect = self.page.logo_layer[1]
+            self.assertEqual((rect.x, rect.bottom), (40, 116))
+            self.assertEqual(rect.h if ratio <= 5 else rect.w, 68 if ratio <= 5 else 344)
+            self.assertAlmostEqual(rect.w / img.get_width(), rect.h / img.get_height(), delta=0.05)
 
     def test_episode_name_when_only_the_logo_identifies_the_series(self):
         episode = Item("ep", "episode", "Pilot", season_index=1, index=1, duration_ms=1200000)
@@ -153,3 +167,96 @@ class HomeLayoutTests(unittest.TestCase):
         self.assertFalse(cache.failed_image(*args))
         page.update()
         self.assertEqual(page.back_ref, page.item.art)
+
+
+class VideoLibraryTests(unittest.TestCase):
+    def setUp(self):
+        self.app = test_bands.fake_app()
+        self.app.sources.recommended = lambda lib: test_bands.home_rows()
+
+    def library(self, tab):
+        self.app.lib_tabs[("A", 1)] = tab
+        with patch.object(Screen, "run_bg", lambda _, fn, done, fail=None: done(fn())):
+            return LibraryScreen(self.app, Item("1", "library", "Movies", section_id=1, server_id="A"))
+
+    def test_recommended_tab_and_poster_never_both_have_focus(self):
+        page = self.library(0)
+        g = page.view._geo()
+        self.assertEqual((g["title_min_top"], g["title_bottom"], g["preview"]), (72, 140, 20))
+        with patch.object(draw, "home_frame", wraps=draw.home_frame) as frame:
+            page.draw(self.app.canvas)
+            self.assertEqual(frame.call_count, 1)
+            page.handle(inputs.UP)
+            self.assertTrue(page.in_tabs)
+            page.draw(self.app.canvas)
+            self.assertEqual(frame.call_count, 1)
+            page.handle(inputs.DOWN)
+            page.draw(self.app.canvas)
+            self.assertEqual(frame.call_count, 2)
+
+    def test_recommended_safe_area_with_tabs(self):
+        for top in range(36, 73, 4):
+            for bottom in range(36, 73, 4):
+                for hints in (False, True):
+                    safe = dict(tokens.SAFE, top=top, bottom=bottom)
+                    g = shelves.geometry(safe, hints, 36)
+                    self.assertGreaterEqual(g["title_bottom"] - g["title_min_top"], 28)
+                    self.assertGreaterEqual(g["end"], g["bottom"] + tokens.FOCUS_KEYLINE)
+                    self.assertLessEqual(g["end"], 480 - bottom - (32 if hints else 0))
+                    self.assertGreaterEqual(g["label_y"] - g["meta_y"], tokens.TYPE["small"][2])
+
+    def test_episode_name_and_series_fit_with_maximum_margins_and_hints(self):
+        self.app.settings["safe"] = dict.fromkeys(tokens.SAFE, 72)
+        self.app.settings["button_hints"] = True
+        page = self.library(0)
+        episode = Item("ep", "episode", "Pilot", show_title="Series", season_index=1, index=2,
+                       duration_ms=1200000)
+        page.view.row.items[0] = episode
+        with patch.object(draw, "text", wraps=draw.text) as labels:
+            page.draw(self.app.canvas)
+            shown = [c.args[1] for c in labels.call_args_list]
+            self.assertIn("Series", shown)
+            self.assertIn("S1 E2 • Pilot • 20m", shown)
+
+    def test_video_grid_keeps_the_focused_row_visible(self):
+        view = self.library(1).view
+        for margin in (36, 56, 72):
+            for hints in (False, True):
+                self.app.settings["button_hints"] = hints
+                self.app.settings["safe"] = dict(tokens.SAFE, top=margin, bottom=margin)
+                g = view.geo()
+                self.assertEqual(g["top_a"], margin + 80)
+                if margin == 36:
+                    self.assertEqual(g["top_a"], 116)
+                    self.assertLessEqual(g["top_a"] + g["pitch"] + g["ph"], g["y1"])
+                for row in range(4):
+                    view.focus = row * view.L["cols"]
+                    y = g["top_a"] + row * g["pitch"] - view._target()
+                    self.assertGreaterEqual(y, g["clip_top"])
+                    self.assertLessEqual(y + g["ph"], g["y1"])
+
+    def test_tab_focus_suppresses_the_letter_rail_highlight(self):
+        page = self.library(1)
+        page.view.zone = "rail"
+        page.in_tabs = True
+        with patch.object(draw, "focus_fill", wraps=draw.focus_fill) as fills:
+            page.draw(self.app.canvas)
+            self.assertEqual(fills.call_count, 1)
+            self.assertEqual(fills.call_args.args[1][1], page.safe["top"])
+
+    def test_long_filter_and_sort_stay_inside_the_toolbar(self):
+        self.app.settings["safe"] = dict.fromkeys(tokens.SAFE, 72)
+        page = self.library(1)
+        view = page.view
+        view.filters = {"genre": "1"}
+        view.filter_label = "Genre: Science Fiction"
+        view.sort["title"] = "Originally Available At"
+        with patch.object(draw, "rect", wraps=draw.rect) as rect, \
+                patch.object(draw, "text", wraps=draw.text) as text:
+            view._video_toolbar(self.app.canvas, view.geo())
+            filt, sort = [pygame.Rect(c.args[2]) for c in rect.call_args_list]
+            self.assertEqual(filt.right, 640 - 72)
+            self.assertEqual(sort.right + tokens.BTN_GAP, filt.left)
+            title = text.call_args_list[-1]
+            self.assertEqual(title.args[1], "Title 0 • 2000")
+            self.assertLess(title.args[4] + title.kwargs["w"], sort.left)

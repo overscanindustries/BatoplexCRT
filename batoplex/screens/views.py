@@ -1,8 +1,8 @@
 """GridView: the poster grid of a library.
 
-A wall of posters (five to a row; four square cells for music). On the first row the tabs
-and the chip line show over the grid; from the second row on they slide up off the screen
-and the focused row is the second row on screen. The topbar shows the focused title. With
+A row has five posters or four square cells for music. The tabs slide off the screen
+when the selection reaches the second row. The compact video toolbar keeps the title
+and controls visible. Other grids show the focused title in the top bar. With
 the title sort, an A-Z rail on the right edge (stock Plex's jump bar) and LT/RT jump letters.
 
 Data comes in pages of 48 from a worker. A page loads when the focus comes within 3 rows of
@@ -35,7 +35,7 @@ MOVES = (inputs.UP, inputs.DOWN, inputs.LEFT, inputs.RIGHT, inputs.LT, inputs.RT
 class GridView:
     def __init__(self, scr, fetch, top, chips=("sort", "filter"), letters=None, meta=None,
                  head=None, sort=None, empty="Nothing here yet", actions=None, music=False,
-                 error="Can't load this library", empty_line=None):
+                 error="Can't load this library", empty_line=None, compact=False):
         """fetch(sort, filters, start, size) -> (items, total), on a worker.
         top: y of the chip line. chips: which chips show (() for none).
         letters(filters) -> [(letter, count)] or None, on a worker (title sort only).
@@ -43,6 +43,7 @@ class GridView:
         head(total) -> text for the chip line when there are no chips.
         actions: {chip: (label(), run())} for chips other than sort and filter (music:
         the Artists/Albums kind, Shuffle, Play)."""
+        self.compact = compact    # Video library tabs share one toolbar with the focused title.
         self.actions = dict(actions or {})
         self.L = MUSIC if music else VIDEO
         self.scroll, self.overlay = 0, 0
@@ -478,6 +479,8 @@ class GridView:
     def grid_rect(self):
         """Everything under the top bar line: the grid, the toolbar, the rail and the tab line
         that slides with them."""
+        if self.compact:
+            return self.content_rect()
         g = self.geo()
         return pygame.Rect(0, g["clip_top"], 641, g["y1"] - g["clip_top"])
 
@@ -500,7 +503,7 @@ class GridView:
         L = self.L
         x0, x1 = sf["left"], 640 - sf["right"]
         y1 = 480 - sf["bottom"] - (28 if getattr(self.scr, "show_hints", False) else 0)
-        clip_top = sf["top"] + 32                   # under the topbar line
+        clip_top = sf["top"] + (tokens.VIDEO_TABS["toolbar"] if self.compact else 32)
         room = x1 - x0 - (RAIL_W + 12 if self.by_title else 0)
         cols = L["cols"]
         pw, ph, pitch = L["pw"], L["ph"], L["pitch"]
@@ -512,7 +515,10 @@ class GridView:
             pitch = L["pitch"] - (L["ph"] - ph)
             pitch = (pitch + 3) // 4 * 4             # scroll steps stay on 4 px
         gap = min(L["gap"], gap)
-        top_a = self.top + (60 if self.has_button else 52)   # a 40 px toolbar with a button
+        if self.compact:
+            top_a = self.scr._content_top() + tokens.VIDEO_TABS["toolbar"]
+        else:
+            top_a = self.top + (60 if self.has_button else 52)
         lift = max(0, top_a - clip_top)
         return dict(x0=x0, x1=x1, y1=y1, gap=gap, clip_top=clip_top, top_a=top_a, lift=lift,
                     pw=pw, ph=ph, pitch=pitch, grid_w=cols * pw + (cols - 1) * gap)
@@ -522,28 +528,56 @@ class GridView:
         return any(c in BUTTONS for c in self.chips)
 
     def _target(self):
-        """The scroll in px for the focus: 0 on the first row (the tabs and chips show); then
-        the chrome is gone and the focused row is the second row on screen."""
+        """Keep the focused row fully visible after the tabs slide away."""
         fr = self.focus // self.L["cols"]
         if fr == 0 or getattr(self.scr, "in_tabs", False) or self.zone == "chips":
             return 0                                 # the chrome shows
         g = self.geo()
-        return g["lift"] + (fr - 1) * g["pitch"]
+        target = g["lift"] + (fr - 1) * g["pitch"]
+        if self.compact:
+            # Large margins can leave less than two rows under the fixed toolbar.
+            overflow = g["clip_top"] + g["pitch"] + g["ph"] - g["y1"]
+            target += max(0, (overflow + 3) // 4 * 4)
+        return target
 
     def focused_grid(self):
         """The focus is on a poster (not on the chips, nor on the screen's tab line)."""
         return self.zone == "grid" and not getattr(self.scr, "in_tabs", False)
 
+    def _video_toolbar(self, s, g):
+        """Keep the title beside the controls as the tabs scroll out of view."""
+        spec = tokens.VIDEO_TABS
+        y = self._rail_top(g) - spec["toolbar"]
+        right = g["x1"]
+        for k in reversed(range(len(self.chips))):
+            sort = self.chips[k] == "sort"
+            label = self.sort["title"] if sort else (self.filter_label if self.filters else "Filter")
+            arrow = ("down" if self.sort["dir"] == "desc" else "up") if sort else None
+            focused = self.zone == "chips" and self.chip == k and not self.scr.in_tabs
+            right -= draw.chip(s, right, y, label, focused, arrow=arrow, right=True,
+                               maxw=spec["chip_text"])
+            right -= tokens.BTN_GAP
+        if self.head and self.total is not None:
+            right -= draw.text(s, self.head(self.total), "small", C["text2"], right, y + 4, align="right")
+        item = self.item()
+        if item:
+            title = item.title
+            if item.year and item.type != "collection":
+                title += " • %s" % item.year
+            draw.text(s, title, "body", C["text"], g["x0"], y + 2,
+                      w=right - g["x0"] - spec["heading_gap"])
+
     def draw(self, s):
         g = self.geo()
         x0 = g["x0"]
         clip = s.get_clip()
+        if self.compact:
+            self._video_toolbar(s, g)
         s.set_clip((0, g["clip_top"], 641, g["y1"] - g["clip_top"]))
         ty = self.top - self.scroll
-        # The toolbar (or a count): chips, and Play / Shuffle as buttons.
-        # The focused title is in the topbar.
+        # Other grids use the top bar for the title and scroll the controls with the posters.
         cx = x0
-        if self.chips:
+        if self.chips and not self.compact:
             cy = ty + (4 if self.has_button else 0)
             for k, c in enumerate(self.chips):
                 label = (self.actions[c][0]() if c in self.actions else
@@ -559,7 +593,7 @@ class GridView:
                         arrow = "down" if self.sort["dir"] == "desc" else "up"
                     w = draw.chip(s, cx, cy, label, foc, arrow=arrow, maxw=180)
                 cx += w + tokens.BTN_GAP
-        elif self.head and self.total is not None:
+        elif not self.compact and self.head and self.total is not None:
             draw.text(s, self.head(self.total), "list", C["text2"], x0, ty + 4)
         top = g["top_a"] - self.scroll
         w = g["x1"] - x0
@@ -597,12 +631,13 @@ class GridView:
         y0 = self._rail_top(g)
         slots = max(1, (g["y1"] - 8 - y0) // RAIL_PITCH)
         cur = self._letter_index()
-        ci = self.letter_i if self.zone == "rail" else cur
+        on_rail = self.zone == "rail" and not getattr(self.scr, "in_tabs", False)
+        ci = self.letter_i if on_rail else cur
         start = max(0, min(n - slots, ci - slots // 2))
         x = g["x1"] - RAIL_W
         for k in range(start, min(n, start + slots)):
             y = y0 + (k - start) * RAIL_PITCH
-            foc = self.zone == "rail" and k == self.letter_i
+            foc = on_rail and k == self.letter_i
             if foc:
                 draw.focus_fill(s, (x, y, RAIL_W, RAIL_PITCH))
             col = C["ink"] if foc else (C["text"] if k == cur else C["dim"])
@@ -645,9 +680,14 @@ class GridView:
                     music_cell(s, it, rect, img, foc, getattr(self, "cell_sub", None))
                     continue
                 img = self.app.images.get(it.poster, pw, ph, gain)
-                poster(s, it, rect, img)
-                if foc:
-                    draw.focus_frame(s, rect)
+                if self.compact:
+                    draw.home_poster(s, it, rect, img)
+                    if foc:
+                        draw.home_frame(s, rect)
+                else:
+                    poster(s, it, rect, img)
+                    if foc:
+                        draw.focus_frame(s, rect)
             r += 1
 
 

@@ -130,7 +130,9 @@ class LibraryScreen(_LibraryBase):
 
     # ---------------------------------------------------------------- views
     def _content_top(self):
-        return self.safe["top"] + 76
+        if self.music:
+            return self.safe["top"] + 76
+        return self.safe["top"] + tokens.VIDEO_TABS["height"] + tokens.VIDEO_TABS["gap"]
 
     def _view(self):
         """The view of the current tab, made on first use."""
@@ -140,7 +142,8 @@ class LibraryScreen(_LibraryBase):
         app, lib = self.app, self.lib          # app.sources is read at call time (reconnect)
         if t == "Recommended":
             v = HomeScreen(self.app, title=lib.title, loader=lambda: app.sources.recommended(lib),
-                           library=lib, root=False, top_extra=40, embedded=True)
+                           library=lib, root=False, embedded=True, video_tabs=not self.music,
+                           top_extra=40 if self.music else self._content_top() - self.safe["top"])
         elif t == "Library" and self.music:
             v = GridView(self, lambda so, f, st, n: app.sources.library_page(
                              lib, so, f, st, n, kind=self.kind),
@@ -152,11 +155,11 @@ class LibraryScreen(_LibraryBase):
                          music=True)
         elif t == "Library":
             v = GridView(self, lambda so, f, st, n: app.sources.library_page(lib, so, f, st, n),
-                         self._content_top(), letters=lambda f: app.sources.first_characters(lib, f),
+                         self._content_top(), compact=True, letters=lambda f: app.sources.first_characters(lib, f),
                          meta=lambda: app.sources.library_meta(lib))
         elif t == "Collections":
             v = GridView(self, lambda so, f, st, n: app.sources.collections(lib, st, n),
-                         self._content_top(), chips=(),
+                         self._content_top(), chips=(), compact=not self.music,
                          head=lambda n: "%d Collection%s" % (n, "" if n == 1 else "s"),
                          empty="No collections", music=self.music)
         elif t == "Playlists":
@@ -452,7 +455,7 @@ class LibraryScreen(_LibraryBase):
         self.logo_layer = None
         if isinstance(v, HomeScreen):
             v.hide_hints = getattr(self, "hide_hints", False)   # a menu or panel is over us
-            v.draw(s)                                 # backdrop and rows, under the tabs
+            v.draw(s, focused=not self.in_tabs)       # backdrop and rows, under the tabs
             self.logo_layer = v.logo_layer
         else:
             s.fill(C["bg"])
@@ -460,21 +463,50 @@ class LibraryScreen(_LibraryBase):
                 v.draw(s)
             else:
                 self._cat_draw(s)
-        line = v.focus_line() if isinstance(v, GridView) and not self.in_tabs else None
-        # Keep the tabs at the same height when the heading is absent.
-        if not isinstance(v, HomeScreen):
-            self.topbar(s, line or self.label(self.lib.title), root=self.root, title=bool(line))
         lift = v.scroll if isinstance(v, GridView) else 0
-        if lift < 40:                                 # the tabs slide up with the grid
-            clip = s.get_clip()
-            s.set_clip((0, self.safe["top"] + 32, 641, 448))
-            self._tabs(s, -lift)
-            s.set_clip(clip)
+        if not self.music:
+            if isinstance(v, HomeScreen):
+                draw.tab_shade(s, self._content_top())
+            self._video_tabs(s, lift)
+        else:
+            line = v.focus_line() if isinstance(v, GridView) and not self.in_tabs else None
+            if not isinstance(v, HomeScreen):
+                self.topbar(s, line or self.label(self.lib.title), root=self.root, title=bool(line))
+            if lift < 40:
+                clip = s.get_clip()
+                s.set_clip((0, self.safe["top"] + 32, 641, 448))
+                self._tabs(s, -lift)
+                s.set_clip(clip)
         if self.show_hints:
             hints = [("A", "Select"), ("X", "Sort"), ("Y", "Filter"), ("LB", "Tabs")] \
                 if self.is_pad and isinstance(v, GridView) else (
                 [("A", "Select"), ("menu", "Options"), ("B", "Back")])
             self.hintbar(s, hints)
+
+    def _video_tabs(self, s, lift):
+        spec = tokens.VIDEO_TABS
+        if lift >= spec["height"]:
+            return
+        sf = self.safe
+        clip = s.get_clip()
+        x, y = sf["left"], sf["top"] - lift
+        end = tokens.CANVAS_W - sf["right"]
+        s.set_clip(clip.clip((x, sf["top"], end - x, spec["height"])))
+        pad = spec["padding"]
+        widths = [draw.width(label, "body") + 2 * pad for label in self.tabs]
+        gap = (end - x - sum(widths)) // (len(widths) - 1)
+        for i, (label, w) in enumerate(zip(self.tabs, widths)):
+            col = C["text2"]
+            if i == self.tab:
+                if self.in_tabs:
+                    draw.focus_fill(s, (x, y, w, spec["height"]))
+                    col = C["ink"]
+                else:
+                    col = C["text"]
+                    draw.rect(s, C["accent"], (x + pad, y + spec["height"] - 4, w - 2 * pad, 4))
+            draw.text(s, label, "body", col, x + pad, y)
+            x += w + gap
+        s.set_clip(clip)
 
     def _tabs(self, s, dy=0):
         sf = self.safe
@@ -487,6 +519,8 @@ class LibraryScreen(_LibraryBase):
         sf = self.safe
         x0, x1, y1 = sf["left"], 640 - sf["right"], 480 - sf["bottom"]
         top = self._content_top()
+        if self.show_hints:
+            y1 -= 24
         w = x1 - x0
         if self.fields is None and self.fields_failed:
             draw.state(s, x0, top, w, "Can't load categories", self.retry_line)

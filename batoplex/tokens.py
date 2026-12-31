@@ -53,7 +53,7 @@ HOME = {
     "title_w": 360,
     "poster": (112, 168), "poster_f": (114, 172), "poster_radius": 6,
     "outline_ramp": (220, 320),  # Fade the text outline in as the backdrop gets brighter.
-    "logo": (280, 80), "min_title_h": 56, "preview": 32, "min_preview": 20,
+    "logo": (344, 68), "title_height": 80, "min_title_h": 56, "preview": 32, "min_preview": 20,
     "row_spacing": 16, "preview_gap": 8, "meta_gap": 12, "hint_space": 32,
     "embedded_f": (124, 184), "poster_mid": (118, 176),
     "gap": 20, "pitch": 132,
@@ -73,6 +73,8 @@ BACKDROP = (640, 360)
 FOCUS_OUTLINE, FOCUS_KEYLINE = 4, 2
 PROGRESS_H, PROGRESS_INSET = 4, 8
 
+VIDEO_TABS = {"height": 28, "gap": 8, "padding": 8, "toolbar": 44,
+              "chip_text": 100, "heading_gap": 16}
 DETAIL = {"poster": (144, 216), "gap_col": 20, "btn": (48, 40), "btn_gap": 8}
 # Detail page rows: the cell of a row by its item type. Art ends on the focused
 # art's bottom (ftop + fh_end), so the two text lines under it align.

@@ -126,8 +126,8 @@ class BrowseTests(unittest.TestCase):
         app.images.kept[(movie_item.logo, *tokens.LOGO)] = img
         home.draw(app.canvas)
         rect = home.logo_layer[1]
-        self.assertEqual(rect.size, (234, 80))
-        self.assertEqual(rect.top, home.safe["top"])
+        self.assertEqual(rect.size, (199, 68))
+        self.assertEqual(rect.bottom, home._geo()["title_bottom"])
         self.assertLess(rect.bottom, home._geo()["meta_y"])
         for normal, selected in zip(tokens.HOME["poster"], tokens.HOME["poster_f"]):
             self.assertAlmostEqual(selected / normal, 1.02, delta=0.005)
@@ -217,7 +217,7 @@ class BrowseTests(unittest.TestCase):
         with patch.object(draw, "text", wraps=draw.text) as txt:
             home.draw(app.canvas)
             self.assertIn("S1 E1 • Blue Water • 16m left", [c.args[1] for c in txt.call_args_list])
-        self.assertEqual(home.logo_layer[1].height, 80)
+        self.assertEqual(home.logo_layer[1].height, 68)
         app.pre = app.canvas.copy()
         app.comp = app.canvas.copy()
         app.pg, app._mode = pygame, "normal"

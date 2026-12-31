@@ -48,16 +48,15 @@ def live_row(lineup, now):
 
 class HomeScreen(Screen):
     def __init__(self, app, title="Home", rows=None, loader=None, library=None, root=None,
-                 top_extra=0, embedded=False, backdrop=True):
+                 top_extra=0, embedded=False, backdrop=True, video_tabs=False):
         super().__init__(app)
-        # The rows view inside the library screen: the tab line takes
-        # top_extra px under the top bar, and the library screen draws the bar and the tabs.
+        # The parent library draws the tabs in the space above the rows.
         self.top_extra = top_extra
         self.embedded = embedded
         # backdrop=False (the detail page rows): no backdrops of its
         # own and no background draws; the parent draws the page backdrop and its scrim.
         self.backdrop = backdrop
-        self.browse = backdrop and not embedded and library is None
+        self.browse = video_tabs or (backdrop and not embedded and library is None)
         self.scroll = anim.Anim(tokens.BASE, q=tokens.Q_Y, min_step=tokens.MIN_STEP_Y)
         self._round = {}              # (ref, d, gain) -> round cut of a person image
         self.root = (library is None) if root is None else root    # a source in the side panel
@@ -388,7 +387,7 @@ class HomeScreen(Screen):
 
     def _geo(self):
         if self.browse:
-            return shelves.geometry(self.safe, self.show_hints)
+            return shelves.geometry(self.safe, self.show_hints, self.top_extra)
         sf, H = self.safe, tokens.HOME
         hint_pad = 32 if self.show_hints else H["row_bottom_inset"]
         bottom = 480 - sf["bottom"] - hint_pad   # outline ends 4 px inside safe
@@ -545,7 +544,7 @@ class HomeScreen(Screen):
         self._band = band if dirty else None
         return dirty
 
-    def draw(self, s):
+    def draw(self, s, focused=True):
         self.logo_layer = None
         g = self._geo()
         if self.browse:
@@ -589,7 +588,7 @@ class HomeScreen(Screen):
             draw.state(s, g["x"], sy, sw, "Nothing here yet")
             return
         if self.browse:
-            shelves.paint(self, s, g)
+            shelves.paint(self, s, g, focused)
             self._hints(s)
             return
         # Title steps: with less than 40 px of room, the meta line goes and
