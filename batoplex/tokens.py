@@ -59,6 +59,7 @@ LOGO = (300, 80)
 DETAIL_LOGO = (240, 40)
 EPISODE_LOGO = (200, 28)
 LOGO_MIN_H = 18
+LOGO_WAIT = 250               # ms to wait for a logo before showing a stable text title
 SEEK_PREVIEW = (160, 96)
 PREVIEW_GAP = 8
 BACKDROP = (640, 360)

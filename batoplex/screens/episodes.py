@@ -361,7 +361,7 @@ class EpisodeScreen(Screen):
         if ep:
             g = self._geo()
             self.app.images.prefetch(ep.still, g["sw"], g["sh"], tokens.GAIN["art"])
-        return d or self.late_due() or self.app.images.version != getattr(self, "_iv", -1)
+        return d or self.logo_due() or self.late_due() or self.app.images.version != getattr(self, "_iv", -1)
 
     def _geo(self):
         """Layout from the live safe area: rows of 40 on a 44 pitch,
@@ -410,7 +410,7 @@ class EpisodeScreen(Screen):
         if self.in_title and self.logo_layer:
             rect = self.logo_layer[1]
             draw.rect(s, C["focus"], (x, top + tokens.EPISODE_LOGO[1], rect.w, tokens.FOCUS_OUTLINE))
-        elif self.in_title:                         # the show title has the control focus
+        elif self.in_title and self._logo_wait is None:
             tw = min(draw.width(self.show_title, "heading") + 2 * tokens.INSET,
                      cx - 16 - iw - x)
             draw.focus_fill(s, (x, top - 2, tw, tokens.CHIP_H))

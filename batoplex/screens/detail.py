@@ -325,7 +325,7 @@ class DetailScreen(Screen):
         wv = getattr(getattr(self.app, "watchlist", None), "version", None)
         if wv != getattr(self, "_wv", None):         # the Watchlist button state changed
             self._wv, d = wv, True
-        return d or self.app.images.version != getattr(self, "_iv", -1)
+        return d or (self.zone == "top" and self.logo_due()) or self.app.images.version != getattr(self, "_iv", -1)
 
     def band(self):
         return self._band

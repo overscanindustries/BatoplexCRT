@@ -3,7 +3,7 @@
 import threading
 import time
 
-from .. import draw, lineup, log, tokens
+from .. import anim, draw, lineup, log, tokens
 from ..tokens import C
 
 L = log.get("screen")
@@ -18,6 +18,7 @@ class Screen:
     def __init__(self, app):
         self.app = app
         self.anim = False
+        self.reset_logo()
 
     @property
     def safe(self):
@@ -121,17 +122,43 @@ class Screen:
         pass
 
     # helpers
-    def title_logo(self, s, ref, x, y, w, h, bottom=False, request=True):
-        """Use one cached image across pages. Keep the pixels under it for page fades."""
+    def reset_logo(self):
+        self._logo_key = self._logo_img = self._logo_wait = None
+
+    def logo_due(self):
+        """Redraw on a miss or timeout even when no image entered the cache."""
+        if self._logo_wait is None:
+            return False
+        ref, deadline = self._logo_wait
+        return anim.now() >= deadline or not self.app.images.logo_pending(ref)
+
+    def title_logo(self, s, ref, x, y, w, h, bottom=False):
+        """Reserve the title slot briefly, then keep one title for this selection."""
         self.logo_layer = None
         if not ref or not self.app.settings["title_logos"] or h < tokens.LOGO_MIN_H:
+            self.reset_logo()
             return False
-        img = self.app.images.get(ref, *tokens.LOGO, request=request)
-        if img is None and ref.path:
-            # The Home hub can omit the versioned path that the detail page receives.
-            from ..model import Logo
-            img = self.app.images.get(Logo(ref.server_id, ref.key), *tokens.LOGO, request=False)
+        key = ref.server_id, ref.key
+        if self._logo_key != key:
+            self.reset_logo()
+            self._logo_key = key
+        img = self._logo_img
         if img is None:
+            cache = self.app.images
+            img = cache.get(ref, *tokens.LOGO)
+            if img is None and ref.path:
+                # A hub can omit the versioned path that the detail page receives.
+                from ..model import Logo
+                img = cache.get(Logo(*key), *tokens.LOGO, request=False)
+            if img is None and cache.logo_pending(ref):
+                deadline = self._logo_wait[1] if self._logo_wait else anim.now() + tokens.LOGO_WAIT
+                if anim.now() < deadline:
+                    self._logo_wait = ref, deadline
+                    return True
+            self._logo_wait = None
+            # A late reply stays cached for the next visit. Never replace visible text.
+            self._logo_img = img or False
+        if not img:
             return False
         import pygame
         scale = min(1, w / img.get_width(), h / img.get_height())

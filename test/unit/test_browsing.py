@@ -32,6 +32,11 @@ def png(surface):
     return buf.getvalue()
 
 
+def titles(text):
+    # Poster placeholders use the same name in a smaller font.
+    return [c.args[1] for c in text.call_args_list if c.args[2] in ("display", "title", "heading")]
+
+
 def mark(color="white"):
     img = pygame.Surface((320, 120), pygame.SRCALPHA)
     img.fill(color, (10, 10, 300, 100))
@@ -115,6 +120,59 @@ class BrowseTests(unittest.TestCase):
         self.assertEqual((q["url"], q["format"], q["minSize"]), (path, "png", "0"))
 
     @patch.object(Screen, "run_bg")
+    def test_pending_logo_never_flashes_the_text_title(self, worker):
+        app = self.app
+        film = self.p._item(movie(1, 1.33))
+        for page in (HomeScreen(app, rows=[Row("recent", "Recent", [film])]),
+                     DetailScreen(app, film), EpisodeScreen(app, film.id, film.title, show=film)):
+            cache = app.images = images.ImageCache(app.sources, os.path.dirname(app.settings.path), workers=0,
+                                                   prune_disk=False)
+            with patch.object(draw, "text", wraps=draw.text) as text:
+                page.draw(app.canvas)
+                self.assertTrue(cache.logo_pending(film.logo))
+                if isinstance(page, EpisodeScreen):
+                    page.in_title = True
+                    page.draw(app.canvas)
+                self.assertNotIn(film.title, titles(text))
+                cache._land(cache.key(film.logo, *tokens.LOGO, 1.0), images.fit_logo(mark(), *tokens.LOGO))
+                self.assertTrue(page.update())
+                page.draw(app.canvas)
+                self.assertIsNotNone(page.logo_layer)
+                self.assertNotIn(film.title, titles(text))
+            cache.close()
+
+    def test_logo_timeout_or_failure_keeps_text_until_focus_moves(self):
+        app = self.app
+        a, b = [self.p._item(movie(n, 1.33)) for n in (1, 2)]
+        page = HomeScreen(app, rows=[Row("recent", "Recent", [a, b])])
+        cache = app.images = images.ImageCache(app.sources, os.path.dirname(app.settings.path),
+                                               workers=0, prune_disk=False)
+        with patch.object(anim, "now", return_value=1000) as now:
+            page.draw(app.canvas)
+            now.return_value += tokens.LOGO_WAIT + 1
+            self.assertTrue(page.update())
+            with patch.object(draw, "text", wraps=draw.text) as text:
+                page.draw(app.canvas)
+                self.assertIn(a.title, titles(text))
+            cache._land(cache.key(a.logo, *tokens.LOGO, 1.0), images.fit_logo(mark(), *tokens.LOGO))
+            page.draw(app.canvas)
+            self.assertIsNone(page.logo_layer)
+            page.set_rows([Row("recent", "Recent", [a, b])], keep_focus=True)
+            page.draw(app.canvas)
+            self.assertIsNone(page.logo_layer)
+            page.handle(inputs.RIGHT)
+            page.draw(app.canvas)
+            cache._land(cache.key(b.logo, *tokens.LOGO, 1.0), None)
+            self.assertTrue(page.update())
+            with patch.object(draw, "text", wraps=draw.text) as text:
+                page.draw(app.canvas)
+                self.assertIn(b.title, titles(text))
+            page.handle(inputs.LEFT)
+            page.draw(app.canvas)
+            self.assertIsNotNone(page.logo_layer)
+        cache.close()
+
+    @patch.object(Screen, "run_bg")
     def test_logo_transition_and_episode_line(self, worker):
         app = self.app
         ep = self.p._item({"type": "episode", "ratingKey": "8", "grandparentRatingKey": "7",
@@ -122,8 +180,8 @@ class BrowseTests(unittest.TestCase):
                            "parentIndex": 1, "duration": 1200000, "viewOffset": 240000})
         home = HomeScreen(app, rows=[Row("continue", "Continue Watching", [ep])])
         app.images.kept[(ep.logo, *tokens.LOGO)] = images.fit_logo(mark(), *tokens.LOGO)
-        home.settle_t = anim.now() - tokens.SETTLE
-        self.assertTrue(home.update())
+        # A cached logo must be present on the very first frame.
+        home.update()
         with patch.object(draw, "text", wraps=draw.text) as txt:
             home.draw(app.canvas)
             self.assertIn("S1 E1 • Blue Water • 16m left", [c.args[1] for c in txt.call_args_list])

@@ -468,6 +468,8 @@ class GridView:
                     h = g["pw"] if p.type in SQUARE_TYPES else g["ph"]
                     self.app.images.prefetch(p.poster, g["pw"], h,
                                              tokens.GAIN["art" if i == self.focus else "unfocused"])
+            if self.zone == "grid" and it.logo and self.app.settings["title_logos"]:
+                self.app.images.prefetch(it.logo, *tokens.LOGO)
         return d
 
     def band(self):

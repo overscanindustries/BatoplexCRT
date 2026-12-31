@@ -208,6 +208,11 @@ class ImageCache:
                     self._request(k)
         return None
 
+    def logo_pending(self, ref):
+        """Include replies that still need decoding on the display thread."""
+        with self.lock:
+            return self.key(ref, *tokens.LOGO, 1.0) in self.pending
+
     def forget(self, ref):
         """Drop an image whose ref stays the same while its picture changed (a playlist
         composite after an edit): memory, failures and disk."""

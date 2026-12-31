@@ -403,6 +403,8 @@ class SearchScreen(Screen):
                 cache.prefetch(it.poster, PW, h, gain["unfocused"])
                 if gi == 0:
                     cache.prefetch(it.poster, PW, h, gain["art"])
+        if self.zone == "results" and self.item and self.item.logo and self.app.settings["title_logos"]:
+            cache.prefetch(self.item.logo, *tokens.LOGO)
 
     # ------------------------------------------------------------ geometry
     def geo(self):

@@ -170,6 +170,7 @@ class HomeScreen(Screen):
 
     def _set(self, rows, keep_focus=True):
         """Replace rows; keep the current row (by key) and the focused item (by server and id)."""
+        previous = self.focus_identity() if keep_focus else None
         if keep_focus and self.rows:
             cur_key = self.rows[self.r].key if self.r < len(self.rows) else None
             old = {row.key: row for row in self.rows}
@@ -191,7 +192,7 @@ class HomeScreen(Screen):
             self.back_ref = self.back_cur = self.back_old = self.fade_img = None
             self.back_fade.set(255)
         self.r = min(self.r, max(0, len(self.rows) - 1))
-        self._settle()
+        self._settle(keep_logo=previous == self.focus_identity())
         self.anim = True
 
     def apply_files(self, files, exact=False, reload=True):
@@ -426,10 +427,11 @@ class HomeScreen(Screen):
                 out.add(k)
         return out
 
-    def _settle(self):
-        """The focus moved: the backdrop waits BACKDROP_WAIT ms for the new item."""
+    def _settle(self, keep_logo=False):
+        """Keep the chosen title when a row refresh preserves the focus."""
         self.settle_t = anim.now()
-        self.logo_ready = False
+        if not keep_logo:
+            self.reset_logo()
         self._near = False
 
     def _back_rect(self):
@@ -486,9 +488,7 @@ class HomeScreen(Screen):
             # Music: the item's own art as the backdrop, else none.
             ref = it.art if it.type in SQUARE else (it.art or it.poster)
             waited = anim.now() - self.settle_t
-            if (it.logo and it.type != "season" and not self.logo_ready and waited >= BACKDROP_WAIT
-                    and self.app.settings["title_logos"]):
-                self.logo_ready = True
+            if self.logo_due():
                 dirty = True
                 add(self._move_rect())
             if ref is None and self.back_ref is not None and waited >= BACKDROP_WAIT:
@@ -515,6 +515,8 @@ class HomeScreen(Screen):
                         qref = q.art if q.type in SQUARE else (q.art or q.poster)
                         if qref:
                             cache.prefetch(qref, 641, BH, tokens.GAIN["backdrop"])
+                        if abs(k - row.focus) == 1 and q.logo and self.app.settings["title_logos"]:
+                            cache.prefetch(q.logo, *tokens.LOGO)
         if self.back_fade.active:
             dirty = True
             add(self._back_rect())
@@ -569,6 +571,7 @@ class HomeScreen(Screen):
             g = dict(g, title_bottom=g["meta_y"] + 28)
         episode = self.backdrop and it.type == "episode" and it.title
         if episode and not show_meta:
+            self.reset_logo()
             # With large margins only a single line fits below the top bar.
             line = " • ".join(p for p in (ep_code(it, sep=" "), it.title, it.show_title) if p)
             draw.text(s, line, "label", C["text"], g["x"], g["title_min_top"], w=min(sw, HOME["title_w"]))
@@ -625,7 +628,7 @@ class HomeScreen(Screen):
         room = g["title_bottom"] - g["title_min_top"]
         if self.backdrop and it.type != "season" and self.title_logo(
                 s, it.logo, g["x"], g["title_min_top"], min(w, tokens.LOGO[0]), room,
-                bottom=True, request=self.logo_ready):
+                bottom=True):
             return
         if draw.width(title, "display") <= w and room >= 52:
             draw.text(s, title, "display", C["text"], g["x"], g["title_bottom"] - 52)
