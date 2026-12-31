@@ -178,21 +178,23 @@ def _moon(s):
 
 
 def _fog(s, legend):
-    """Two headlights seen through mist. The concentric halos share a silhouette."""
+    """A low cloud bank above staggered layers of ground fog."""
     dim, mist, light = W["fog"]
-    # Broad overlapping halos fade into the panel. Keep the two bright cores distinct.
-    for i in range(10):
-        for cx in (50, 94):
-            rect = pygame.Rect(0, 0, 100-10*i, 80-8*i)
-            rect.center = cx, 40 if legend else 53
-            color = mix(dim, mist, i/9) if i < 9 else light
-            pygame.draw.ellipse(s, (*color, min(255, 48+i*35)), rect)
+    y = 4 if legend else 10
+    _cloud(s, [(48, y, 62, 40), (22, y+16, 62, 24), (76, y+18, 48, 22)])
+    # The small symbols on maps and the travel page need room for the label.
+    bands = [(6, 124)] if legend else [(6, 124), (26, 112), (10, 102)]
+    for i, (x, width) in enumerate(bands):
+        band = pygame.Rect(x, y+34+20*i, width, 10)
+        pygame.draw.rect(s, SHADOW, band.inflate(6, 6), border_radius=8)
+        pygame.draw.rect(s, dim, band, border_radius=5)
+        pygame.draw.rect(s, mix(mist, dim, .16*i), (x, band.y, width-2, 8), border_radius=4)
+        pygame.draw.ellipse(s, light, (x+6, band.y, width-26, 4))
     if not legend:
         return
-    # The regional map has no separate condition label.
-    for x, y in ((-3, 0), (3, 0), (0, -3), (0, 3)):
-        text(s, "fog", 48, 72+x, 72+y, 118, SHADOW, "center", 1.14)
-    text(s, "fog", 48, 72, 72, 118, W["sun"][1], "center", 1.14)
+    for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3)):
+        text(s, "fog", 44, 72+dx, 74+dy, 118, SHADOW, "center", 1.24)
+    text(s, "fog", 44, 72, 74, 118, W["sun"][1], "center", 1.24)
 
 
 def _flake(s, x, y):
