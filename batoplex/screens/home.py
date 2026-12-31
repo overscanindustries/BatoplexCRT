@@ -570,7 +570,7 @@ class HomeScreen(Screen):
         if show_meta:
             mw = min(HOME["title_w"], sw)
             meta = meta_line(it)
-            if episode:
+            if episode and (it.show_title or self.logo_layer):
                 # Reserve the number and duration before fitting the episode name.
                 rest = meta[len(ep_code(it)):].lstrip(" •")
                 code = ep_code(it, sep=" ")

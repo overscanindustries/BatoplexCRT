@@ -2065,9 +2065,8 @@ class App:
                 t = anim.EASE_OUT(a.value)
                 x, y, w, h = (round(v + (u - v) * t) for v, u in zip(src[1], dst[1]))
                 y, h = draw.even(y), draw.even(h)
-                tile = comp.subsurface((x, y - 2, w, h + 4)).copy()
-                tile.blit(self.pg.transform.smoothscale(dst[2], (w, h)), (0, 2))
-                comp.blit(draw.FlickerFilter(tile.get_size()).apply(tile, self._mode), (x, y - 2))
+                logo = self.pg.transform.smoothscale(dst[2], (w, h))
+                draw.moving_logo(comp, logo, x, y, self._mode)
             return
         w, x = tr["w"], int(a.value)
         p = tr["dim"].value

@@ -917,6 +917,23 @@ def _no_blend(s):
     return s
 
 
+def moving_logo(surf, logo, x, y, mode):
+    """Filter only the moving artwork. The two backgrounds are already filtered."""
+    if mode == "off":
+        surf.blit(logo, (x, y))
+        return
+    # Apply the same vertical weights to premultiplied colour and alpha.
+    weight = 32 if mode == "light" else 64
+    center = logo.premul_alpha()
+    side = center.copy()
+    side.fill((weight,) * 4, special_flags=pygame.BLEND_RGBA_MULT)
+    center.fill((256 - 2 * weight,) * 4, special_flags=pygame.BLEND_RGBA_MULT)
+    tile = pygame.Surface((logo.get_width(), logo.get_height() + 2), pygame.SRCALPHA)
+    for image, dy in ((side, 0), (center, 1), (side, 2)):
+        tile.blit(image, (0, dy), special_flags=pygame.BLEND_RGBA_ADD)
+    surf.blit(tile, (x, y - 1), special_flags=pygame.BLEND_PREMULTIPLIED)
+
+
 class FlickerFilter:
     """Vertical low-pass on the final UI frame. normal = [1 2 1]/4, light = [1 6 1]/8.
     Built from pygame.transform.average_surfaces (C code), so it is cheap enough per frame."""
