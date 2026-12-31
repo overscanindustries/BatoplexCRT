@@ -248,23 +248,29 @@ class HomeScreen(Screen):
         def done(_):
             if gen != app.src_gen:
                 return
-            rows = []
-            for row in self._base:
-                if row.key == "continue":
-                    items = [i for i in row.items if (i.server_id, i.id) != (it.server_id, it.id)]
-                    row = replace(row, items=items, total=len(items))
-                if row.items:
-                    rows.append(row)
-            self.set_rows(rows)
-            if self.loading and self.loader:
-                # Replace an older request that can still include the removed item.
-                self.reload(keep_focus=True)
+            # Home can be replaced while the server handles the request.
+            homes = [scr for scr in app.stack if isinstance(scr, HomeScreen) and scr.library is None]
+            for home in homes or [self]:
+                home._forget_continue(it)
             app.toast("Removed from Continue Watching")
 
         def fail(_):
             if gen == app.src_gen:
                 app.toast("Could not remove from Continue Watching")
         self.run_bg(lambda: provider.remove_continue(it), done, fail)
+
+    def _forget_continue(self, it):
+        rows = []
+        for row in self._base:
+            if row.key == "continue":
+                items = [i for i in row.items if (i.server_id, i.id) != (it.server_id, it.id)]
+                row = replace(row, items=items, total=len(items))
+            if row.items:
+                rows.append(row)
+        self.set_rows(rows)
+        if self.loading and self.loader:
+            # Replace an older request that can still include the removed item.
+            self.reload(keep_focus=True)
 
     def scr_for_bg(self):
         """The screen that runs a worker for a menu row: an embedded view's parent library
