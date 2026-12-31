@@ -71,9 +71,13 @@ class TestBundle(unittest.TestCase):
         self.assertNotIn("batoplex/airplay.py", files)
         self.assertFalse(any(n.startswith("native/") or n.endswith((".json", ".log", ".pem")) for n in files))
 
-    def test_no_third_party_presets(self):
-        manifest = (bundle.ROOT / "tools/bundle-files.txt").read_text()
-        self.assertNotIn(".milk", manifest.lower())
+    def test_native_preset_manifest(self):
+        manifest = (bundle.ROOT / "tools/bundle-files.txt").read_text().splitlines()
+        presets = [name for name in manifest if name.endswith(".milk")]
+        self.assertEqual(len(set(presets)), 12)
+        for name in presets:
+            self.assertEqual(Path(name).parent, Path("native/presets"))
+            self.assertIn(b"[preset00]", (bundle.ROOT / name).read_bytes(), name)
 
     def test_unexpected_file_and_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:

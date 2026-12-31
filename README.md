@@ -45,7 +45,8 @@
 
 - **[Channels](docs/configuration.md#channels):** Auto-generate themed channels (Sitcoms, Cartoons, Sci-Fi, Horror, 80s/90s TV, Anime, marathons) or build custom daily schedules, then channel-surf with an on-screen Mini-Guide or full EPG guide.
 - **Music & Queues:** Keep music playing in the background while you browse, with album playback, Library Radio, ReplayGain volume leveling, shuffle, repeat, and editable music and video queues and playlists.
-- **[Internet Radio](docs/configuration.md#radio) & [Visualizer](docs/configuration.md#visualizer):** Search, preview, and save stations on the TV (or add your own `radio.m3u`), with an automatic audio spectrum visualizer during playback.
+- **[Internet Radio](docs/configuration.md#radio):** Search, preview, and save stations on the TV, or add your own with `radio.m3u`.
+- **[Music Visualizer](docs/configuration.md#visualizer):** Automatic `mpv` audio spectrum during music and radio playback, plus an optional [projectM / MilkDrop build](native/THIRD-PARTY.md#build-for-local-use) with [12 bundled presets](native/presets) and support for your own `.milk` files.
 - **Themes:** Three high-contrast CRT palettes (`Stock`, `Midnight`, `Hearth`).
 
 | Episode list | Midnight theme |
@@ -101,7 +102,8 @@ To launch automatically with Batocera, enable **Settings > Account & System > St
 ## Compatibility & notes
 
 - Targets **Batocera 43 (`x86_64`)** at **480i** and scales cleanly to **576i** (240p is not supported).
-- The built-in audio spectrum visualizer uses `mpv` and `parec`. Optional [projectM / MilkDrop builds](native/THIRD-PARTY.md) and an experimental [AirPlay bridge](tools/airplay/README.md) are available from source.
+- The standard installer uses `mpv` and `parec` for the audio spectrum. To use MilkDrop, [build BatoplexCRT with projectM](native/THIRD-PARTY.md#build-for-local-use).
+- The experimental [AirPlay bridge](tools/airplay/README.md) is available from source.
 - Have a working setup or hit an issue? Submit a [hardware report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=hardware_report.yml) or [bug report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=bug_report.yml), and please scrub private addresses/tokens from logs. Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 
 <details>
@@ -109,7 +111,7 @@ To launch automatically with Batocera, enable **Settings > Account & System > St
 
 - [240-MP](https://github.com/anthonycaccese/240-MP) by Anthony Caccese, whose Plex and `mpv` integration inspired this project.
 - [mpv](https://mpv.io), [pygame](https://www.pygame.org), and [Batocera](https://batocera.org).
-- [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) for optional source builds.
+- [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) and the [MilkDrop preset authors](native/THIRD-PARTY.md#milkdrop-presets) for the optional music visualizer.
 - [Barlow](https://github.com/jpt/barlow), [Noto Sans JP](https://github.com/notofonts/noto-cjk) (Digital Rain subset), and [Liberation Sans Bold](https://github.com/liberation-fonts/liberation-fonts) (SIL OFL 1.1).
 - [Weather data providers](docs/configuration.md#weather) and [map & artwork notices](art/NOTICE.md).
 

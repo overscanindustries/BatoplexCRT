@@ -12,9 +12,21 @@ Optional local builds can include `bpx-milkdrop`, which statically links [projec
    ```
 
 3. Install the archive from `dist/` and keep the matching `projectm-4.1.8-src.tar.gz` source archive.
-4. Place your `.milk` presets and textures in `/userdata/system/batoplex/data/visualizer/`.
+4. Press **Y** on **Now Playing** to open the visualizer.
 
-Inside the visualizer, press **Left / Right** to switch presets and **X** to toggle automatic preset cycling.
+## MilkDrop presets
+
+The projectM build includes [12 MilkDrop presets](presets/). Press **Left / Right** to change presets. Press **X** to stop or resume automatic changes.
+
+To add more presets, copy your `.milk` files and textures to `/userdata/system/batoplex/data/visualizer/`.
+
+Nine presets come from `Milkdrop(phalex).zip`. The archive contains no separate license file. BatoplexCRT increases the brightness of Glowsticks and Digital Smoke. Digital Smoke also has stronger color changes. Staring Into the Sun has an amber outline.
+
+Three presets come from [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop).
+
+- Flexi — reality tunnel
+- LuxXx — Absinthe with MC Escher
+- ORB — Waaa
 
 ## Rebuild with a modified projectM
 
