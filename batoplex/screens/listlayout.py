@@ -16,13 +16,12 @@ def items(rows):
 
 
 def area(scr, width=None, skip=0):
-    """(x, full width, y0, y1) of the list: first row at T+44, 48 px above the safe bottom
-    (the hint line and a 24 px gap). width: a narrower list, left-aligned. skip: px kept free
-    above the first row (state text)."""
+    """(x, full width, y0, y1) of the list: first row at T+44, with space for hints or help.
+    Set width for a narrower list. Use skip to leave space above the first row."""
     sf = scr.safe
     full = 640 - sf["left"] - sf["right"]
     return (sf["left"], min(full, width or full), sf["top"] + 44 + skip,
-            480 - sf["bottom"] - 48)
+            480 - sf["bottom"] - (48 if scr.has_help_line or scr.show_hints else 8))
 
 
 def draw_list(scr, s, rows, focus, enabled=None, current=None, width=None, skip=0):

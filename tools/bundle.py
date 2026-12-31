@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 
 
-def sources(native):
+def sources(native=False):
     files = {}
     for line in (ROOT / "tools/bundle-files.txt").read_text().splitlines():
         if line.startswith("native/") and not native:
@@ -39,7 +39,7 @@ def verify(archive, folder, names):
 
 
 def build():
-    native = os.environ.get("BATOPLEX_NO_NATIVE") != "1"
+    native = os.environ.get("BATOPLEX_WITH_NATIVE") == "1" and os.environ.get("BATOPLEX_NO_NATIVE") != "1"
     files = sources(native)
     version = re.search(r'^VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"$',
                         files["batoplex/config.py"].read_text(), re.M)[1]

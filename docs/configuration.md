@@ -1,6 +1,6 @@
 # Configuration
 
-[Settings](#settings) · [Side panel & More](#side-panel-and-more) · [Screen saver](#screen-saver) · [Playback menu](#playback-menu) · [Queue & playlists](#queue-and-playlists) · [Channels](#channels) · [Radio](#radio) · [Visualizer](#visualizer) · [Server connections](#server-connections) · [`settings.json`](#settingsjson)
+[Settings](#settings) · [Side panel & More](#side-panel-and-more) · [Screen saver](#screen-saver) · [Playback menu](#playback-menu) · [Videos in multiple files](#videos-in-multiple-files) · [Queue & playlists](#queue-and-playlists) · [Channels](#channels) · [Radio](#radio) · [Visualizer](#visualizer) · [Server connections](#server-connections) · [`settings.json`](#settingsjson)
 
 ## Settings
 
@@ -11,11 +11,17 @@ Open **Settings** from the side panel or from any item menu (**Menu** or hold **
 | **Playback** | Skip Intro, Skip Credits, Auto Play, Show Up Next, Auto Play Countdown, Passout Protection, Rewind on Resume |
 | **Video & Audio** | Home Streaming, Remote Streaming, Display Mode, Subtitle Size, Night Audio |
 | **Appearance** | Theme, Button Hints, Theme Music, Theme Music Volume |
-| **Screen Saver** | Type, Start After, During Music, Customize, Preview Full Screen |
+| **Screen Saver** | Type, Customize, Start After, Preview Full Screen |
 | **TV Setup** | Screen Calibration, Flicker Filter, Test Patterns |
 | **Account & System** | Server, Switch User, Automatically Sign In, Start on Boot, Sign Out |
 
 Each profile keeps its own **Playback** and **Appearance** settings (labeled in Settings when multiple Plex Home users exist). Turning on **Auto Play** reveals **Show Up Next** and **Auto Play Countdown**. **Display Mode** sets the default framing for videos that don't have a per-title choice.
+
+### Button Hints
+
+Use **Settings > Appearance > Button Hints** to show or hide optional button prompts throughout the app. Each profile starts with hints off. The setting does not change the controls.
+
+Sign-in instructions, screen calibration steps, and confirmation buttons stay visible. Settings descriptions and playback status also stay visible.
 
 ### Screen Calibration
 
@@ -37,7 +43,9 @@ In **TV Setup > Test Patterns**, press **Left** or **Right** to switch patterns 
 
 ### Account & System
 
-- **Server** opens the server list where you can check connection status, switch your Home server, or reconnect all servers.
+- **Server** shows connection status and lets you select a different Home server.
+  Select **Reconnect Servers** to retry connections to your Home server and other servers.
+  If an item shows **Server offline**, reconnect its original server before you retry.
 - **Automatically Sign In** skips profile selection and personal identification number (PIN) entry at startup for the last profile you used (confirming first if the profile has a PIN). Each profile has its own setting. Use this option only on a trusted television.
 - **Sign Out** clears recent searches and disables automatic sign-in for all profiles on this device. The first update from a version without these protections also resets these two settings.
 - If Batoplex cannot verify a new account, press **A** to retry. Offline access requires a stored profile that Plex previously identified as unprotected.
@@ -68,9 +76,15 @@ Open **Settings > Screen Saver**. New installs default to **Aquarium** after 5 m
 
 - Press **Left** / **Right** on **Type** to cycle savers, or press **A** for a list with live previews (**A** accepts, **B** cancels).
 - **Start After** offers **Off**, **1 Minute**, **3 Minutes**, **5 Minutes**, **10 Minutes**, **15 Minutes**, or **30 Minutes**. You can still customize savers and use **Preview Full Screen** when the timer is off.
-- **During Music** is a global setting choosing **Visualizer**, **Album Art**, or **Screen Saver** across all savers including **Shuffle**. **Weather** plays its own selected playlist. **Preview Full Screen** always shows the selected saver even while music is playing.
+- When music plays, the automatic screen saver shows the **Visualizer**. If the visualizer is unavailable, Batoplex shows the selected screen saver.
+- **Preview Full Screen** shows the selected screen saver while music plays.
 
-> Upgrading from an earlier version keeps your previous screen saver. **Starfield** replaces the retired Polygons and Tunnel savers (and replaces them in Shuffle if nothing else was selected).
+### Changes after an update
+
+Batoplex replaces **3D Maze**, **Fireplace**, **Flying Objects**, **Library Art**, and **Night City** with **Aquarium**.
+**Shuffle** keeps your remaining selections. If none remain, it uses **Aquarium**.
+To show library posters, select **Bounce > Customize > Show > Posters**.
+The automatic visualizer replaces the **During Music** setting.
 
 ### Aquarium
 
@@ -85,21 +99,75 @@ The planted tank includes two red shrimp, two blue shrimp, and a mystery snail. 
 - **Lighting** defaults to **Day & Night** (or choose **Daylight** or **Moonlight**).
 - **Feeding** defaults to **Normal** (or choose **Off**, **Rarely**, or **Often**).
 - During **Preview Full Screen**, press **Left** or **Right** to trigger tank events such as feeding or a shrimp hitching a ride on the snail.
-- **Restore Defaults** asks for confirmation and resets only Aquarium (keeping **Start After**, **During Music**, and other savers intact).
+- **Restore Defaults** asks for confirmation and resets only Aquarium. It keeps **Start After** and the settings for other screen savers.
 
 *(Upgrading from Mixed, Reef, or Freshwater switches to **Classic**; older custom populations display **Custom** until you pick a Tank Style.)*
 
 ### Other screen savers
 
-- **Bounce** — Posters from pinned libraries or a DVD Video logo; **Change Color** tints the logo on wall bounces.
+- **Bounce** shows the DVD Video logo by default. Select **Customize > Show > Posters** to use posters from pinned libraries. **Change Color** changes the logo color when it hits an edge.
 - **Digital Rain** — Controls for **Color**, **Speed**, **Density**, **Text Size**, and **Characters**.
-- **Library Art** — Rotating artwork from pinned libraries with the clock and title.
-- **Flying Objects** — Toasters, TVs, or both.
-- **Weather** — Local forecast using **Automatic** location or a manual **City or ZIP**, with an optional music playlist.
-- **Shuffle** — Rotates savers every 5, 10, or 30 minutes (at least one saver must stay on; Library Art and Weather are off by default).
-- **3D Maze**, **Fireplace**, **Night City**, **Pong**, and **Starfield** — Ready out of the box with no extra options.
+- **Weather** — Local forecast using **Automatic** location or a manual **ZIP or City**, with regional conditions, a 36-hour forecast, an extended forecast and local radar.
+- **Shuffle** changes the screen saver every 5, 10, or 30 minutes. Keep at least one screen saver on. **Weather** is off by default.
+- **Pong** and **Starfield** have no extra options.
 
-**Weather privacy:** **Automatic** location uses the network address seen by `plex.tv`. Saving a manual location sends your city or ZIP to [Open-Meteo](https://open-meteo.com). Forecast requests send coordinates rounded to two decimal places and never include a Plex token.
+### Weather
+
+Weather shows ten pages in three minutes when city forecasts are available for a United States location.
+Other locations and incomplete city forecasts use eight pages in two minutes.
+Each page lasts 15 seconds except for the 45-second Travel Forecast.
+
+1. **Current Conditions** shows the local report. An arrow shows the pressure trend when a local station reports it.
+2. **Latest Observations** shows seven nearby cities in alphabetical order.
+   After four seconds, the list scrolls to show up to six more cities. Short lists stay still.
+3. **Regional Observations** shows temperatures and weather symbols on a map.
+4. **Local Forecast** starts the forecast for the next 36 hours.
+5. **Local Forecast** continues with the later periods.
+6. **Extended Forecast** shows the next three days.
+7. **Almanac** shows sunrise and sunset for two days and the next four moon phases.
+   The bottom line shows normal and record temperatures when a nearby station supplies them for that date.
+8. **Travel Forecast** scrolls through up to 24 cities. It shows low and high temperatures and a weather symbol for each city.
+9. **Forecast for** the selected day shows regional highs and weather symbols on a map.
+10. **Local Radar** uses the full screen.
+
+The two city forecasts use today before local noon and tomorrow after local noon.
+Both pages require at least 12 travel reports and three regional reports.
+
+The clock shows local time. The bottom line scrolls from right to left across page changes.
+It includes current readings, monthly precipitation, climate records and a labeled forecast.
+Local Radar replaces the clock and the bottom line.
+
+Batoplex uses a local station report when its city matches and the report is less than two hours old.
+Open-Meteo supplies current conditions when no matching report is available.
+The bottom line uses the pressure format from [December 1993](https://twcclassics.com/watch.php?file=asleep-the-snow-came-flyingb).
+In Fahrenheit mode, the pressure reading is in inches of mercury. In Celsius mode, it is in millibars.
+**R** means rising, **F** means falling and **S** means steady. A missing letter means the trend is unknown.
+The trend uses the station's three-hour pressure change.
+The monthly total and records require a local climate report for the current date.
+
+The radar shows the newest image first. It plays up to six images three times and stops on the newest image. The time shows when the service generated each image.
+When radar is unavailable, **Precipitation Forecast** shows hourly predictions on a grid.
+**No Report Available** indicates missing data.
+
+**Location and network requests**
+
+- **Automatic** uses the network address that `plex.tv` sees. Batoplex saves the result for one day.
+- When you save a manual location, Batoplex sends your city or ZIP code to Open-Meteo.
+- Forecast and radar requests use coordinates rounded to two decimal places. Station requests specify the surrounding area.
+- For United States locations, one request includes the coordinates of the travel cities and up to 12 regional cities.
+- Climate requests use a station code. Moon phase requests use a date.
+- These requests do not include your Plex token. Weather does not start or stop music.
+
+**Sources and licenses**
+
+- [Open-Meteo](https://open-meteo.com/) supplies forecasts and location search under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+  Batoplex summarizes hourly forecasts and interpolates precipitation values.
+- The [Aviation Weather Center](https://aviationweather.gov/data/api/) supplies local and regional station reports.
+  Batoplex calculates [wind chill](https://www.weather.gov/safety/cold-faqs) and [heat index](https://www.weather.gov/tbw/heatindex) when conditions apply.
+- The [National Weather Service](https://api.weather.gov/products/types/CLI) supplies daily climate reports for United States stations.
+- The [United States Naval Observatory](https://aa.usno.navy.mil/data/MoonPhases) supplies moon phases. Batoplex converts each event to the local date.
+- [RainViewer](https://www.rainviewer.com/) supplies radar images. Batoplex changes the colors and resolution for television.
+- The [map credits](../art/NOTICE.md) identify the sources for roads, borders, coastlines and cities.
 
 ## Playback menu
 
@@ -117,6 +185,20 @@ Press **Menu** during video playback:
 - **Quality** — Applies to the current video only. On **Automatic**, Batoplex steps down quality if a remote stream keeps buffering.
 - **Night Audio** — Toggle dialogue-boosted dynamic range compression live during playback.
 - **Sleep Timer** — Stops playback after 15 to 90 minutes, or at the end of the episode, video, or track, with a 1-minute warning toast. Also available from the **Now Playing** menu.
+
+## Videos in multiple files
+
+If Plex groups several files as one title, Batoplex plays them in sequence.
+You can seek across files and resume from a single position for the entire title.
+Plex must supply a duration for each file.
+
+Batoplex plays these files directly. **Automatic** uses the original files for these titles.
+If you use a fixed streaming quality, change it before playback.
+
+1. Open **Settings > Video & Audio**.
+2. Select **Home Streaming** for a local server or **Remote Streaming** for a remote server.
+3. Select **Original**.
+4. Start the title again.
 
 ## Queue and playlists
 
@@ -137,7 +219,17 @@ To customize your lineup, open **More > Channels & Radio > Manage Channels** (or
 - **Schedule** lets you add time blocks that play different content at different hours or days. Each broadcast day starts at **4:00 AM**, so blocks cannot start at 4:00 AM.
 - **Start Over** resets all channels (after confirmation) and runs **Make Channels for Me** again.
 
-Channels behave like live TV, so seeking is disabled. Press **Menu** while watching for **Mini-Guide**, **Full Guide**, **Catch Up to Live** (when paused), and **Last Channel**.
+**Play Order** appears when the source supports more than one order.
+
+| Source | Choices |
+|---|---|
+| Show, playlist, or collection | **In Order** or **Shuffle** |
+| Series library, series genre, or network | **Show Runs** or **Shuffle** |
+| Movie library or movie genre | **Shuffle** only |
+
+Channels follow a live schedule. You cannot seek.
+When the server converts a channel stream, you cannot change its audio or subtitles.
+Press **Menu** while watching for **Mini-Guide**, **Full Guide**, **Catch Up to Live** (when paused), and **Last Channel**.
 
 | Button | Channels |
 |---|---|
@@ -163,11 +255,12 @@ https://example.com/stream.aac
 
 ## Visualizer
 
-Open the visualizer from **Now Playing** by pressing **Y** or selecting the last button in the bar. Press **Left/Right** to switch presets (displaying the preset name), **X** to lock/unlock automatic preset rotation, **LT/RT** to change tracks, **A** to pause, and **B** to return while music keeps playing. When **During Music** is set to **Visualizer**, it launches automatically when the screen saver triggers during audio playback.
+Press **Y** on **Now Playing** to open the audio spectrum. Press **LT/RT** to change tracks. Press **A** to pause or resume. Press **B** or **Y** to return while the music continues.
 
-Batoplex limits the average brightness of each preset frame to 60%. Individual highlights can stay brighter. The limit applies to built-in and custom presets.
-
-To add your own presets, place `.milk` files and any textures in a `visualizer/` folder next to `settings.json` (subfolders are supported). Batoplex mixes them in with the 12 built-in presets.
+The idle timer starts the spectrum while music or radio plays.
+Press a direction button to return to the previous screen.
+If you pause playback or the spectrum is unavailable, the selected screen saver takes its place.
+The spectrum requires `parec`. The standard installer excludes projectM and MilkDrop presets.
 
 ## Server connections
 

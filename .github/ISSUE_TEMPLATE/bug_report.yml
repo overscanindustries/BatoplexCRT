@@ -13,8 +13,8 @@ body:
     id: version
     attributes:
       label: Batoplex version
-      description: In `/userdata/system/batoplex/VERSION`.
-      placeholder: 0.1.1
+      description: Read `/userdata/system/batoplex/VERSION`.
+      placeholder: 1.0.0
     validations:
       required: true
   - type: input

@@ -133,6 +133,32 @@ class TestInstaller(unittest.TestCase):
             self.install()
         self.assertEqual(self.snapshot(), before)
 
+    def test_recovery_keeps_edits_to_shared_game_list(self):
+        self.ports.mkdir()
+        listing = self.ports / "gamelist.xml"
+        listing.write_text("<gameList><game><path>./First.sh</path></game></gameList>")
+        replace = Path.replace
+
+        def interrupt(src, dest):
+            if dest == self.app / "INSTALLED" or (dest == listing and src.suffix == ".old"):
+                raise OSError("Interrupted")
+            return replace(src, dest)
+
+        with patch.object(Path, "replace", interrupt), self.assertRaises(OSError):
+            self.install()
+        original = listing.read_bytes()
+        changed = original.replace(b"</gameList>", b"<game><path>./Other.sh</path></game></gameList>")
+        self.assertNotEqual(original, changed)
+        listing.write_bytes(changed)
+        with self.assertRaisesRegex(ValueError, "File changed during recovery"):
+            self.install()
+        self.assertEqual(listing.read_bytes(), changed)
+        self.assertTrue((self.app / ".batoplex-update").exists())
+        listing.write_bytes(original)
+        self.install()
+        self.assertFalse((self.app / ".batoplex-update").exists())
+        self.assertIn("./First.sh", listing.read_text())
+
     def test_reject_linked_directory(self):
         self.app.symlink_to(self.src, target_is_directory=True)
         with self.assertRaises(ValueError):

@@ -56,13 +56,17 @@ class TestPortsArtwork(unittest.TestCase):
 
 class TestBundle(unittest.TestCase):
     def test_standard_bundle(self):
-        files = bundle.sources(False)
+        files = bundle.sources()
         self.assertIn("ports_art.py", files)
         self.assertIn("art/batoplex-cover.png", files)
         self.assertIn("art/batoplex-icon.png", files)
         self.assertIn("batoplex/savers/planted.py", files)
         self.assertNotIn("batoplex/airplay.py", files)
         self.assertFalse(any(n.startswith("native/") or n.endswith((".json", ".log", ".pem")) for n in files))
+
+    def test_no_third_party_presets(self):
+        manifest = (bundle.ROOT / "tools/bundle-files.txt").read_text()
+        self.assertNotIn(".milk", manifest.lower())
 
     def test_unexpected_file_and_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:

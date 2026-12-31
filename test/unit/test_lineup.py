@@ -42,7 +42,7 @@ class TestGuideFocus(unittest.TestCase):
         with patch("time.time", return_value=now):
             app.settings.live_recent.return_value = []
             guide = GuideScreen(app, focus="A")
-            app.settings = {"safe": tokens.SAFE}
+            app.settings = {"button_hints": False, "safe": tokens.SAFE}
             guide.rows = lambda: [channel("A", 10800), channel("B", 1800)]
             for action in (inputs.RIGHT, inputs.LEFT, inputs.DOWN):
                 guide.handle(action)
@@ -436,6 +436,9 @@ class TestTiming(unittest.TestCase):
         now = loc(2026, 5, 1, 12)
         cache = S.freeze(plan, {"main": pool}, now, tz)
         self.assertTrue(LU.needs_pools(None, plan, now, tz))
+        first = cache["rows"][0][0]
+        self.assertTrue(LU.needs_pools(cache, plan, first - 1, tz))
+        self.assertFalse(LU.needs_pools(cache, plan, first, tz))
         self.assertFalse(LU.needs_pools(cache, plan, now + 3600, tz))        # same day
         self.assertTrue(LU.needs_pools(cache, plan, loc(2026, 5, 2, 4, 1), tz))  # after 04:00
         self.assertTrue(LU.needs_pools(cache, plan._replace(rev="r2"), now, tz))

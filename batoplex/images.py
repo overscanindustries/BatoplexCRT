@@ -121,6 +121,8 @@ class ImageCache:
         self.pending = set()
         self.failed = {}             # key -> time of failure; retried after 60 s
         self.sizes = {}              # ref -> {(w, h)} asked for (forget() clears the disk)
+        self.revisions = {}          # A playlist can change its picture at the same URL.
+        self.disk_lock = threading.Lock()
         self.lock = threading.Lock()
         self.cv = threading.Condition(self.lock)
         self.q = collections.deque()   # newest request at the right: the focused item wins
@@ -157,14 +159,14 @@ class ImageCache:
         self.cv.notify()
 
     def key(self, ref, w, h, gain):
-        return (ref, w, h, round(gain, 2))
+        return (ref, w, h, round(gain, 2), self.revisions.get(ref, 0))
 
     def get(self, ref, w, h, gain=1.0, request=True):
         """Return a Surface or None (and queue it)."""
         if not ref:
             return None
-        k = self.key(ref, w, h, gain)
         with self.lock:
+            k = self.key(ref, w, h, gain)
             self.sizes.setdefault(ref, set()).add((w, h))
             s = self.mem.get(k)
             if s is not None:
@@ -184,6 +186,7 @@ class ImageCache:
         """Drop an image whose ref stays the same while its picture changed (a playlist
         composite after an edit): memory, failures and disk."""
         with self.lock:
+            self.revisions[ref] = self.revisions.get(ref, 0) + 1
             keys = [k for k in list(self.mem) + list(self.failed) if k[0] == ref]
             for k in keys:
                 s = self.mem.pop(k, None)
@@ -192,11 +195,12 @@ class ImageCache:
                 self.failed.pop(k, None)
             self.version += 1
             sizes = self.sizes.pop(ref, set()) | {(k[1], k[2]) for k in keys}
-        for w, h in sizes:
-            try:
-                os.remove(self._disk(ref, w, h))
-            except OSError:
-                pass
+        with self.disk_lock:
+            for w, h in sizes:
+                try:
+                    os.remove(self._disk(ref, w, h))
+                except OSError:
+                    pass
 
     def clear_failed(self):
         """Drop failure backoffs after reconnecting to servers."""
@@ -220,7 +224,7 @@ class ImageCache:
                 if self.done:
                     return
                 k = self.q.pop()
-            ref, w, h, gain = k
+            ref, w, h, _gain, revision = k
             data, path, cached = None, None, False
             try:
                 path = self._disk(ref, w, h)
@@ -246,7 +250,9 @@ class ImageCache:
                     data = self.provider.image(ref, w, h)
                     if data:
                         os.makedirs(os.path.dirname(path), exist_ok=True)
-                        config.atomic_write(path, data, fsync=False)    # a cache
+                        with self.disk_lock:
+                            if revision == self.revisions.get(ref, 0):
+                                config.atomic_write(path, data, fsync=False)
             except Exception as e:  # network
                 L.info("image failed %s: %s", ref and str(ref)[:60], e)
             if data:
@@ -258,6 +264,8 @@ class ImageCache:
         """retry: a damaged disk file was deleted; the next get() fetches it again."""
         with self.lock:
             self.pending.discard(k)
+            if k[-1] != self.revisions.get(k[0], 0):
+                return
             if surf is None:
                 if not retry:
                     self.failed[k] = time.time()
@@ -296,7 +304,10 @@ class ImageCache:
         end = time.perf_counter() + budget_s
         while self.ready and time.perf_counter() < end:
             k, data, path, cached = self.ready.pop()
-            ref, w, h, gain = k
+            ref, w, h, gain, revision = k
+            if revision != self.revisions.get(ref, 0):
+                self._land(k, None)
+                continue
             surf = None
             try:
                 if data is None:

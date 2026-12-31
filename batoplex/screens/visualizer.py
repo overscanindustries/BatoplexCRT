@@ -87,15 +87,19 @@ class VisualizerScreen(Screen):
 
     def update(self):
         m = self.app.music
-        if not m.active:
-            if self.saver_mode:                 # the art screensaver takes over at once
+        if not m.active or (self.saver_mode and m.state == "paused"):
+            if self.saver_mode:
                 d = self.app.saver_delay_s()
                 if d is not None:
                     self.app.idle_t -= d
             self.close()
             return False
         if self._started and not self.vis.active:
-            self.close()                        # the engine stopped (B in its window, crash)
+            # If the window closes outside the app, the underlying saver
+            # would start the visualizer again on the next frame.
+            if self.saver_mode and not self.vis.unavailable:
+                self.app.drop_saver()
+            self.close()
             return False
         running = self.vis.state == "running"
         if running:
@@ -104,12 +108,12 @@ class VisualizerScreen(Screen):
                 first = not self._hint_shown and not self.saver_mode
                 self._key, self._shown, self._hint_shown = k, True, True
                 self._preset_v = self.vis.preset_version
-                if first:
-                    title, line = self.lines()
+                if first and self.show_hints:
+                    title, _ = self.lines()
                     hint = ("◀▶ Preset • LT/RT Track • A Pause • X Lock • B Back"
                             if self.vis.engine == "projectm"
                             else "LT/RT Track • A Pause • B Back")
-                    self.show_banner(title, hint if not line else "%s" % hint)
+                    self.show_banner(title, hint)
                 else:
                     self.show_title()
             elif self.vis.preset_version != self._preset_v:

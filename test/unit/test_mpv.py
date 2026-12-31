@@ -115,6 +115,7 @@ class TestSpawn(unittest.TestCase):
         self.assertNotIn("--no-osc", m.proc.args)
         m.kill()
         self.assertFalse(m.alive)
+        self.assertTrue(wait_for(lambda: m.proc.stderr.closed))
         self.assertFalse(os.path.exists(os.path.join(d, "a.sock")))
 
     def test_cancel_during_start(self):

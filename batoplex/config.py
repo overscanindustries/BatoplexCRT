@@ -15,7 +15,7 @@ L = log.get("config")
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_DIR = os.path.join(APP_DIR, "fonts")
-VERSION = "0.1.1"
+VERSION = "1.0.0"
 
 
 def atomic_write(path, data, mode=None, fsync=True, prefix=None):
@@ -142,7 +142,6 @@ DEFAULTS = {
     # the type (saver.SAVERS), and the changed options of each type {type: {option: value}}.
     "screensaver_min": 5,
     "screensaver_type": "aquarium",
-    "screensaver_music": "vis",       # vis | album | keep (global During Music)
     "saver_opts": {},
     # Video Quality, per device: auto | original | 8000 | 4000 | 2000 | 480p
     # (1.5 Mbps) | 720k.
@@ -180,48 +179,34 @@ PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_
                 "button_hints", "auto_sign_in")
 
 
-RETIRED_SAVERS = ("polygons", "tunnel")
+RETIRED_SAVERS = ("polygons", "tunnel", "flying", "fire", "city", "maze", "art")
 
 
-def migrate_saver(v, had_music=False):
+def migrate_saver(v):
     """Keep old selections usable, including explicit Shuffle lists."""
     from . import saveropts
     kind = v.get("screensaver_type")
-    if kind in RETIRED_SAVERS:
-        v["screensaver_type"] = "stars"
-    elif not isinstance(kind, str) or kind not in saveropts.SAVERS:
+    if kind in ("posters", "name"):
         # Early builds offered Server Name and Posters separately.
         v["screensaver_type"] = "bounce"
+    elif not isinstance(kind, str) or kind not in saveropts.SAVERS:
+        v["screensaver_type"] = DEFAULTS["screensaver_type"]
     if not isinstance(v.get("saver_opts"), dict):
         v["saver_opts"] = {}
     opts = v["saver_opts"]
     for key in list(opts):
         if key in RETIRED_SAVERS or not isinstance(opts[key], dict):
             del opts[key]
-    # Migrate legacy per-saver "music" option to global screensaver_music once.
-    if not had_music or v.get("screensaver_music") not in ("vis", "album", "keep"):
-        cur_kind = v.get("screensaver_type")
-        migrated = None
-        if isinstance(opts.get(cur_kind), dict) and opts[cur_kind].get("music") in ("vis", "album", "keep"):
-            migrated = opts[cur_kind]["music"]
-        else:
-            for d in opts.values():
-                if isinstance(d, dict) and d.get("music") in ("vis", "album", "keep"):
-                    migrated = d["music"]
-                    break
-        if migrated is not None:
-            v["screensaver_music"] = migrated
-        elif v.get("screensaver_music") not in ("vis", "album", "keep"):
-            v["screensaver_music"] = "vis"
-    for key in list(opts):
-        if isinstance(opts[key], dict) and "music" in opts[key]:
-            opts[key].pop("music", None)
-            if not opts[key]:
-                del opts[key]
-    pool = opts.get("shuffle", {}).get("set")
-    if isinstance(pool, list) and any(k in RETIRED_SAVERS for k in pool):
-        opts["shuffle"]["set"] = [k for k in pool if isinstance(k, str)
-                                  and k in saveropts.SAVERS and k != "shuffle"] or ["stars"]
+            continue
+        opts[key].pop("music", None)
+        if key == "weather":
+            opts[key].pop("playlist", None)
+        if not opts[key]:
+            del opts[key]
+    if kind == "posters":
+        opts.setdefault("bounce", {}).setdefault("art", "posters")
+    if "set" in opts.get("shuffle", {}):
+        opts["shuffle"]["set"] = saveropts.shuffle_set(v)
     tank = opts.get("aquarium")
     if tank is not None:
         if tank.pop("tank", "classic") != "classic":
@@ -261,17 +246,14 @@ class Settings:
         self.on_profile = None               # called after each profile set (the app: theme)
         d = load_dict(self.path)
         if d is not None:
-            # An existing file without a type always meant Bounce.
-            self.v["screensaver_type"] = "bounce"
-            # Retire the old combined menu and video margins and the old display modes.
-            self.removed.update({"safe", "video_margins"}.intersection(d))
+            self.removed.update({"safe", "video_margins", "screensaver_music"}.intersection(d))
             if "aspect" in d and aspect.valid(d["aspect"]) != d["aspect"]:
                 self.removed.add("aspect")
             for key in self.removed:
                 del d[key]
             self.v.update(d)
             self.saved = set(d)
-        migrate_saver(self.v, had_music="screensaver_music" in self.saved)
+        migrate_saver(self.v)
         if not isinstance(self.v.get("profiles"), dict):
             self.v["profiles"] = {}
         migrate_old_pins(self.v)
@@ -353,7 +335,7 @@ class Settings:
         for k, v in self.v.items():
             if k == "safe":  # Derived from calibration.
                 continue
-            # A missing type means Bounce on disk, even after a change to Aquarium.
+            # Save the type explicitly for older versions that default to Bounce.
             if k == "screensaver_type":
                 disk[k] = v
             elif k in self.defaults and v == self.defaults[k]:
@@ -615,18 +597,19 @@ class Secrets:
         return self.v.get(k, default)
 
     def set(self, **kw):
+        # Select the destination before updating its fields, in any keyword order.
+        if "server_id" in kw:
+            sid = kw.pop("server_id")
+            servers = self.v.setdefault("servers", {})
+            if self.v.get("home_server") == "legacy" and sid != "legacy":
+                servers.setdefault(sid, servers.pop("legacy", {}))
+            servers.setdefault(sid, {})
+            self.v["home_server"] = sid
         for k, val in kw.items():
             if k == "user_token":
                 if val and val != self.v.get("account_token"):
                     self.v["login_id"] = uuid.uuid4().hex
                 self.v["account_token"] = val
-            elif k == "server_id":
-                servers = self.v.setdefault("servers", {})
-                old = self.v.get("home_server")
-                if old is not None and old != val and old in servers:
-                    servers[val] = servers.pop(old)
-                servers.setdefault(val, {})
-                self.v["home_server"] = val
             elif k in self.V1:
                 h = self.v.setdefault("home_server", "legacy")
                 self.v.setdefault("servers", {}).setdefault(h, {})[self.V1[k]] = val

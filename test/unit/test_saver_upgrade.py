@@ -11,7 +11,7 @@ import pygame  # noqa: E402
 
 from batoplex import config, saveropts  # noqa: E402
 from batoplex.app import App  # noqa: E402
-from test_config import settings_with  # noqa: E402
+from test_config import read, settings_with  # noqa: E402
 
 
 class TestSaverUpgrade(unittest.TestCase):
@@ -24,7 +24,7 @@ class TestSaverUpgrade(unittest.TestCase):
             self.assertEqual(config.Settings(path)["screensaver_type"], "aquarium")
         for old in ({}, {"screensaver_min": 0}, {"screensaver_type": "rain"}):
             st, path = settings_with(old)
-            want = old.get("screensaver_type", "bounce")
+            want = old.get("screensaver_type", "aquarium")
             self.assertEqual(st["screensaver_type"], want)
             self.assertTrue(st.save())
             self.assertEqual(config.Settings(path)["screensaver_type"], want)
@@ -33,18 +33,21 @@ class TestSaverUpgrade(unittest.TestCase):
             self.assertEqual(config.Settings(path)["screensaver_type"], "aquarium")
 
     def test_retired_savers_and_shuffle(self):
-        for kind in ("polygons", "tunnel"):
-            for pool, want in (([kind, "rain"], ["rain"]), (["polygons", "tunnel"], ["stars"])):
+        for kind in ("polygons", "tunnel", "flying", "fire", "city", "maze", "art"):
+            for pool, want in (([kind, "rain"], ["rain"]), ([kind], ["aquarium"])):
                 st, path = settings_with({"screensaver_type": kind, "saver_opts": {
-                    kind: {"music": "album"}, "shuffle": {"set": pool, "every": 30}}})
+                    kind: {"objects": "mixed"},
+                    "bounce": {"art": "posters"},
+                    "shuffle": {"set": pool, "every": 30}}})
                 self.assertTrue(st.save())
                 st = config.Settings(path)
-                self.assertEqual(st["screensaver_type"], "stars")
+                self.assertEqual(st["screensaver_type"], "aquarium")
                 self.assertNotIn(kind, st["saver_opts"])
+                self.assertEqual(saveropts.get(st, "bounce", "art"), "posters")
                 self.assertEqual(saveropts.shuffle_set(st), want)
                 self.assertEqual(saveropts.get(st, "shuffle", "every"), 30)
 
-    def test_wide_tanks_keep_lighting_feeding_and_music(self):
+    def test_wide_tanks_keep_lighting_and_feeding(self):
         kept = {"moon": "always", "feed": "rare", "bursts": False}
         for tank in ("mixed", "reef", "fresh"):
             st, path = settings_with({"screensaver_type": "aquarium", "saver_opts": {
@@ -53,36 +56,126 @@ class TestSaverUpgrade(unittest.TestCase):
             self.assertTrue(st.save())
             st = config.Settings(path)
             self.assertEqual(st["saver_opts"]["aquarium"], kept)
-            self.assertEqual(st["screensaver_music"], "keep")
+            self.assertNotIn("music", st["saver_opts"]["aquarium"])
             self.assertEqual(saveropts.get(st, "aquarium", "style"), "classic")
 
-    def test_preview_ignores_visualizer_and_album_art(self):
+    def test_old_music_options_are_removed_without_losing_other_choices(self):
+        st, path = settings_with({"screensaver_music": "keep", "screensaver_type": "bounce",
+                                  "saver_opts": {"bounce": {"music": "album", "art": "posters"},
+                                                 "shuffle": {"music": "keep"}}})
+        self.assertTrue(st.save())
+        self.assertNotIn("screensaver_music", read(path))
+        self.assertEqual(read(path)["saver_opts"], {"bounce": {"art": "posters"}})
+
+    def music_app(self, visualizer=None):
+        from batoplex.screens import Screen
+
         pygame.init()
-        st, _ = settings_with({"screensaver_type": "rain"})
-        app = SimpleNamespace(settings=st, src_gen=1, sources=None, secrets={},
-                              music=SimpleNamespace(state="playing"),
-                              visualizer=SimpleNamespace(unavailable=False),
-                              open_visualizer=Mock(), _snapshot=Mock(), saver=None)
-        for mode in ("vis", "album", "keep"):
-            saveropts.put(st, "rain", "music", mode)
-            App.start_saver(app, "rain", preview=True)
-            app.open_visualizer.assert_not_called()
-            self.assertEqual(app.saver.type, "rain")
-            self.assertFalse(app.saver.music_on)
-            App.drop_saver(app)
-            App.start_saver(app)
-            if mode == "vis":
-                app.open_visualizer.assert_called_once_with(saver=True)
-                app.open_visualizer.reset_mock()
-            else:
-                self.assertEqual(app.saver.music_on, mode == "album")
-                App.drop_saver(app)
+        app = App.__new__(App)
+        app.settings, _ = settings_with({"screensaver_type": "rain"})
+        app.src_gen, app.sources, app.secrets, app.saver = 1, None, {}, None
+        app.music = SimpleNamespace(state="playing", active=True)
+        app.visualizer = visualizer or SimpleNamespace(unavailable=False)
+        if visualizer is None:
+            app.open_visualizer = Mock()
+        app._snapshot = Mock()
+        app.playback = SimpleNamespace(session="idle")
+        app.stack = [Screen(app)]
+        app.args = SimpleNamespace()
+        return app
+
+    def test_music_uses_visualizer_for_every_type(self):
+        app = self.music_app()
+        for kind in saveropts.SAVERS:
+            for state in ("playing", "loading"):
+                with self.subTest(kind=kind, state=state):
+                    app.settings["screensaver_type"] = kind
+                    app.music.state = state
+                    app.start_saver()
+                    app.open_visualizer.assert_called_once_with(saver=True)
+                    app.open_visualizer.reset_mock()
+                    self.assertIsNone(app.saver)
+
+    def test_preview_and_unavailable_visualizer_show_selected_type(self):
+        app = self.music_app()
+        app.start_saver("rain", preview=True)
+        app._saver_tick()
+        self.assertEqual(app.saver.type, "rain")
+        app.drop_saver()
+        app.visualizer.unavailable = True
+        app.start_saver()
+        self.assertEqual(app.saver.type, "rain")
+        app.open_visualizer.assert_not_called()
+
+    def test_music_resumes_while_saver_runs(self):
+        app = self.music_app()
+        app.music.state = "paused"
+        app.start_saver()
+        self.assertEqual(app.saver.type, "rain")
+        app.open_visualizer.assert_not_called()
+        app.music.state = "playing"
+        app._saver_tick()
+        app.open_visualizer.assert_called_once_with(saver=True)
+
+    def test_external_window_close_wakes_underlying_saver(self):
+        from test_visualizer import Rig
+
+        rig = Rig(binary=False)
+        app = self.music_app(rig.v)
+        app.music.state = "paused"
+        app.start_saver()
+        app.music.state = "playing"
+        app._saver_tick()
+        self.assertTrue(app.top.saver_mode)
+        app._saver_tick()
+        rig.main.returncode = 0  # The window closes without an input event.
+        app.visualizer.tick()
+        app.top.update()
+        app._saver_tick()
+        self.assertEqual(len(app.stack), 1)
+        self.assertIsNone(app.saver)
+        self.assertFalse(app.visualizer.active)
+        self.assertEqual(app.music.state, "playing")
+
+    def test_visualizer_startup_failure_restores_selected_saver_immediately(self):
+        from test_visualizer import Rig
+
+        rig = Rig(binary=False)
+        app = self.music_app(rig.v)
+        app.start_saver()
+        self.assertTrue(app.top.saver_mode)
+        rig.main.returncode = 1
+        app.visualizer.tick()
+        app.top.update()
+        app._saver_tick()
+        self.assertEqual(len(app.stack), 1)
+        self.assertEqual(app.saver.type, "rain")
+        self.assertEqual(app.music.state, "playing")
+
+    def test_wake_closes_visualizer_without_stopping_music(self):
+        app = self.music_app()
+        app.music.stop = Mock(side_effect=lambda: setattr(app.music, "active", False))
+        app.music.state, app.music.active = "idle", False
+        app.start_saver("weather")
+        app.music.state, app.music.active = "playing", True
+        app._saver_tick()
+        app.open_visualizer.assert_called_once_with(saver=True)
+        app.stack.append(SimpleNamespace(saver_mode=True, no_saver=True, close=Mock()))
+        app._saver_tick()
+        app.music.stop.assert_not_called()
+        queue = [("playpause", False)]
+        app.inputs = SimpleNamespace(take_activity=lambda: True, queue=queue, flush=queue.clear)
+        app._idle_tick()
+        app.top.close.assert_called_once()
+        app.music.stop.assert_not_called()
+        self.assertIsNone(app.saver)
+        self.assertEqual(queue, [("playpause", False)])
 
     def test_custom_tank_survives_until_style_change_or_confirmed_reset(self):
         from batoplex import inputs
         from batoplex.screens.saverset import CustomizeScreen
         tank = {"sp_classic": ["tetra"], "shrimp": False, "activity": "calm",
-                "bursts": False, "music": "album", "moon": "always", "feed": "rare"}
+                "bursts": False, "moon": "always", "feed": "rare"}
         st, path = settings_with({"screensaver_min": 0, "screensaver_type": "aquarium",
                                   "saver_opts": {"aquarium": tank, "rain": {"size": "large"}}})
         stack = []
@@ -112,17 +205,16 @@ class TestSaverUpgrade(unittest.TestCase):
         stack[-1].handle(inputs.OK)
         saved = config.Settings(path)
         self.assertEqual(saved["screensaver_min"], 0)
-        self.assertEqual(saved["screensaver_music"], "album")
         self.assertEqual(saved["saver_opts"], {"rain": {"size": "large"}})
 
-    def test_weather_place_and_playlist_callbacks(self):
+    def test_weather_place_survives_playlist_removal(self):
         from batoplex import inputs
         from batoplex.screens.saverset import CustomizeScreen
-        st, path = settings_with({"screensaver_type": "weather"})
+        st, path = settings_with({"screensaver_type": "weather",
+                                  "saver_opts": {"weather": {"playlist": {"id": "1"}}}})
         stack = []
         app = SimpleNamespace(settings=st, saved=lambda ok: self.assertTrue(ok),
-                              stack=stack, push=stack.append, pop=stack.pop,
-                              sources=SimpleNamespace(has_playlists=lambda: True))
+                              stack=stack, push=stack.append, pop=stack.pop)
         page = CustomizeScreen(app, "weather")
         stack.append(page)
         page.handle(inputs.RIGHT)
@@ -134,15 +226,10 @@ class TestSaverUpgrade(unittest.TestCase):
         prompt.on_done("Chicago")
         from batoplex import draw
         self.assertEqual(page.rows()[1][3], draw.with_chevron("Chicago"))
-        page.focus = 3
-        tracklist = SimpleNamespace(id="1", server_id="A", title="Jazz", type="playlist")
-        page.run_bg = lambda work, done, fail: done(([tracklist], 0, 1))
-        page.handle(inputs.OK)
-        menu = stack[-1]
-        menu.handle(inputs.DOWN)
-        menu.handle(inputs.OK)
-        self.assertEqual(saveropts.extra(config.Settings(path), "weather", "playlist"),
-                         {"id": "1", "server_id": "A", "title": "Jazz"})
+        self.assertNotIn("playlist", [row[1] for row in page.rows()])
+        saved = config.Settings(path)["saver_opts"]["weather"]
+        self.assertEqual(saved["where"]["name"], "Chicago")
+        self.assertNotIn("playlist", saved)
 
     def test_type_picker_cancel_accept_and_off_timer(self):
         from batoplex import inputs
@@ -153,7 +240,7 @@ class TestSaverUpgrade(unittest.TestCase):
                               stack=stack, push=stack.append, pop=stack.pop)
         page = SaverScreen(app)
         stack.append(page)
-        self.assertEqual(page.rows()[1][3], "Off")
+        self.assertEqual(page.rows()[2][3], "Off")
         for action, expected in ((inputs.BACK, "aquarium"), (inputs.OK, "bounce")):
             page.handle(inputs.OK)
             stack[-1].handle(inputs.DOWN)
@@ -174,10 +261,8 @@ class TestSaverUpgrade(unittest.TestCase):
             st["screensaver_type"] = kind
             rows = page.rows()
             keys = [r[1] for r in rows]
-            self.assertEqual(keys[:2], ["type", "min"])
-            self.assertEqual("opt:music" in keys, kind not in ("weather",))
-            self.assertEqual("opt:objects" in keys, kind == "flying")
-            self.assertEqual("customize" in keys, kind in custom)
+            expected = ["type", "customize"] if kind in custom else ["type"]
+            self.assertEqual(keys, expected + ["min", "preview"])
             self.assertEqual(rows[-1][2], "Preview Full Screen")
             if kind in custom:
                 rows += CustomizeScreen(app, kind).rows()

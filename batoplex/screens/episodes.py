@@ -15,9 +15,7 @@ class EpisodeScreen(Screen):
         self.show_id = show_id
         self.show_title = show_title
         self.show = show
-        sid = getattr(focus_episode, "server_id", None) or getattr(show, "server_id", None)
-        self.sid = sid
-        self.prov = app.sources.provider(sid)     # the show's own server
+        self.sid = getattr(focus_episode, "server_id", None) or getattr(show, "server_id", None)
         self.seasons = []
         self.s = 0
         self.eps = {}          # season id -> list
@@ -50,6 +48,11 @@ class EpisodeScreen(Screen):
         self.run_bg(lambda: self.prov.details(base), done, lambda e: None)
 
     def _load_seasons(self):
+        sources = self.app.sources
+        self.prov = sources.strict(self.sid) if self.sid else sources.provider(None)
+        if self.prov is None:
+            self._fail("Server offline")
+            return
         self.loading, self.error = True, None
         self.run_bg(lambda: self.prov.seasons(self.show_id), self._seasons, self._fail)
 
@@ -152,6 +155,9 @@ class EpisodeScreen(Screen):
 
     def open_show(self):
         from .detail import DetailScreen
+        if self.sid and self.app.sources.strict(self.sid) is None:
+            self.app.toast("Server offline")
+            return
         self.app.push(DetailScreen(self.app, self.show_item()))
 
     def theme_ref(self):

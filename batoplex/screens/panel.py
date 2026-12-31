@@ -130,7 +130,7 @@ class PanelScreen(Overlay):
     def geo(self):
         sf = self.safe
         x0, top, y1 = sf["left"], sf["top"], 480 - sf["bottom"]
-        hint_y = y1 - 24
+        hint_y = y1 - (24 if self.show_hints else 0)
         settings_y = hint_y - 8 - tokens.ROW_H
         div_y = settings_y - 10
         nav_h = max(tokens.ROW_PITCH, div_y - 6 - top)
@@ -268,11 +268,10 @@ class PanelScreen(Overlay):
             draw.triangle(s, C["text2"], x0 + W + 1, g["div_y"] - 18, up=False, size=cue)
         draw.rect(s, C["track"], (x0, g["div_y"], W, 2))
         self._row(s, len(self.rows) - 1, x0, g["settings_y"])
-        if not getattr(self, "hide_hints", False):
-            back_lbl = "Close" if getattr(self, "via", "back") == "left" else "Exit"
-            hints = ([("menu", "Edit"), ("B", back_lbl)] if self._is_pin_focused()
-                     else [("B", back_lbl)])
-            draw.hints(s, hints, x0, g["hint_y"], W)
+        back_lbl = "Close" if getattr(self, "via", "back") == "left" else "Exit"
+        hints = ([("menu", "Edit"), ("B", back_lbl)] if self._is_pin_focused()
+                 else [("B", back_lbl)])
+        self.hintbar(s, hints, bounds=(x0, g["hint_y"], W))
 
     def _row(self, s, i, x0, y):
         key, title, tag, down = self.rows[i]

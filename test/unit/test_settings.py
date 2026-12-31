@@ -148,6 +148,73 @@ class TestPages(unittest.TestCase):
         page.handle(inputs.BACK)
         self.assertEqual(app.popped, 1)
 
+    def test_button_hints_follow_the_active_profile(self):
+        from batoplex.screens import Screen
+        from batoplex.screens.panel import PanelScreen
+        from batoplex.screens.search import SearchScreen
+        pygame.font.init()
+        app = fake_app()
+        app.saved = self.assertTrue
+        app.auth_lost = mock.Mock()
+        page = system.SettingsPage(app, "appearance", "Appearance")
+        panel = PanelScreen(app, Screen(app))
+        search = SearchScreen(app)
+
+        def check(enabled):
+            for screen in (panel, search):
+                with self.subTest(screen=screen.name, enabled=enabled), mock.patch.object(draw, "hints") as hints:
+                    screen.draw(app.canvas)
+                    self.assertEqual(hints.called, enabled)
+
+        check(False)
+        bottom = panel.geo()["settings_y"]
+        page.handle(inputs.DOWN)
+        page.handle(inputs.OK)
+        check(True)
+        self.assertLess(panel.geo()["settings_y"], bottom)
+        app.settings.profile = "second"
+        check(False)
+        app.settings.profile = "default"
+        check(True)
+        page.handle(inputs.OK)
+        check(False)
+
+    def test_both_channel_guides_hide_optional_hints(self):
+        from batoplex.screens.guide import GuideScreen, PictureGuide
+        pygame.font.init()
+        app = fake_app()
+        app.lineup = mock.Mock(status={})
+        app.lineup.visible.return_value = []
+        app.lineup.pending.return_value = [mock.Mock(id="a", number=1)]
+        app.lineup.pending.return_value[0].name = "Channel"
+        app.lineup._tz.return_value = None
+        guide = GuideScreen(app, "a")
+        mini = PictureGuide(app, "a")
+        for enabled in (False, True):
+            app.settings["button_hints"] = enabled
+            for render in (guide.draw, mini.draw_over):
+                with mock.patch.object(draw, "hints") as hints:
+                    render(app.canvas)
+                    self.assertEqual(hints.called, enabled)
+
+    def test_essential_instructions_and_confirmations_with_hints_off(self):
+        pygame.font.init()
+        app = fake_app()
+        sign_in = system.SignInScreen(app, token="test")
+        calibration = system.CalibrateScreen(app)
+        with mock.patch.object(draw, "hints") as hints:
+            sign_in.draw(app.canvas)
+            hints.assert_called_once()
+            hints.reset_mock()
+            calibration.draw(app.canvas)
+            hints.assert_called_once()
+            hints.reset_mock()
+            dialog = system.ConfirmDialog(app, calibration, "Reset?", "Reset", lambda: None)
+            with mock.patch.object(draw, "dialog_box") as box:
+                dialog.draw(app.canvas)
+                self.assertEqual(box.call_args.args[3], ("Reset", "Cancel"))
+                hints.assert_not_called()
+
     def test_sign_out_asks(self):
         app = full_app()
         app.stack = []
@@ -261,6 +328,19 @@ class TestPanelReturn(unittest.TestCase):
 
 
 class TestCalibrateVideo(unittest.TestCase):
+    def test_subtitles_stop_at_manual_lower_limit(self):
+        app = fake_app()
+        page = system.CalibrateScreen(app)
+        page.handle(inputs.OK)
+        page.handle(inputs.OK)
+        for _ in range(15):
+            before = system.aspect.subtitle_bottom(app.settings)
+            page.handle(inputs.DOWN)
+            self.assertLessEqual(system.aspect.subtitle_bottom(app.settings), before)
+        self.assertEqual(app.settings["calibration"]["subtitle"], system.tokens.CAL_SUB_GAP)
+        page.reset()
+        self.assertEqual(app.settings["calibration"]["subtitle"], 0)
+
     def test_display_modes_match_playback_and_cycle_in_place(self):
         app = fake_app()
         app.saved = self.assertTrue

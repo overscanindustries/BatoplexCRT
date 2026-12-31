@@ -120,19 +120,14 @@ class BounceSaver:
         self.sprites.set_mode(self.host.filter_mode())
         moved = False
         if self.art == "posters" and self.objs:
-            if self.name is not None:
-                if any(self._poster(o.k) is not None for o in self.objs):
-                    self.name = None            # the first poster is in
-                    for o in self.objs:
-                        o.shown_at = now
-                    moved = True
-                else:
-                    return self.name.step(t)
             for o in self.objs:
-                self._poster(self.next_k)        # prefetch the next one
                 if o.shown_at is None and self._poster(o.k) is not None:
+                    self.name = None           # The first poster replaces the server name.
                     o.shown_at = now
                     moved = True
+            if self.name is not None:
+                return self.name.step(t)
+            self._poster(self.next_k)           # prefetch the next one
         elif self.name is not None:
             return self.name.step(t)
         for o in self.objs:
@@ -148,11 +143,6 @@ class BounceSaver:
                 o.k, o.shown_at = self.next_k, now
                 self.next_k += 1
         return moved
-
-    def first_box(self):
-        """(x, y) of the first object, for the album art to start there (no jump)."""
-        b = self.name or (self.objs[0].b if self.objs else None)
-        return (b.x, b.y) if b is not None else None
 
     # ------------------------------------------------------------ draw
     def draw(self, s):

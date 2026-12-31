@@ -316,15 +316,15 @@ class PatternsScreen(Screen):
             line1 = "%s   %d/%d" % (name, self.i + 1, len(PATTERNS))
             ff = self.effective_filter()
             line2 = " • ".join(t for t in (var, "Flicker Filter: %s" % ff.capitalize()) if t)
-            box_h = 120
+            box_h = 120 if self.show_hints else 96
             x, y = sf["left"] + 16, 480 - sf["bottom"] - 16 - box_h
             w = 640 - sf["left"] - sf["right"] - 32
             draw.rect(s, C["raised"], (x, y, w, box_h))
             draw.text(s, line1, "label", C["text"], x + 16, y + 8, w=w - 32)
             draw.text(s, line2, "small", C["text2"], x + 16, y + 36, w=w - 32)
             draw.text(s, tip, "small", C["dim"], x + 16, y + 60, w=w - 32)
-            if not getattr(self, "hide_hints", False):   # not under its menu
+            if self.show_hints:
                 hints = [("dpad", "Browse"), ("A", "Hide"), ("Y", "Filter"), ("B", "Back")] \
                     if self.is_pad else [("dpad", "Browse"), ("A", "Hide"),
                                          ("menu", "Options"), ("B", "Back")]
-                draw.hints(s, hints, x + 16, y + 88, w - 32)
+                self.hintbar(s, hints, bounds=(x + 16, y + 88, w - 32))

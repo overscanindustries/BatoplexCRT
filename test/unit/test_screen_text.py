@@ -91,7 +91,7 @@ class TestScreenText(unittest.TestCase):
         from batoplex.screens import system, themes, saverset, radio, profile
         st = config.Settings(os.path.join(tempfile.mkdtemp(), "s.json"))
         app = types.SimpleNamespace(
-            settings=st, version="0.1.1", secrets={"server_name": "Den", "profile": {"title": "Alex"}},
+            settings=st, version=config.VERSION, secrets={"server_name": "Den", "profile": {"title": "Alex"}},
             sources=types.SimpleNamespace(server_count=lambda: 1, providers={}, home=None,
                                           all=lambda: []),
             music=types.SimpleNamespace(active=False, live=False, track=None, version=0),

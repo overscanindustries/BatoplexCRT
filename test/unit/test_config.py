@@ -61,7 +61,7 @@ class TestPins(unittest.TestCase):
         self.assertEqual(st["rewind_on_resume_s"], 0)
         self.assertTrue(st["theme_music"])
         st.save()
-        self.assertEqual(read(p), {"screensaver_type": "bounce"})
+        self.assertEqual(read(p), {"screensaver_type": "aquarium"})
 
 
 class TestAuthV2(unittest.TestCase):
@@ -76,7 +76,7 @@ class TestAuthV2(unittest.TestCase):
         p = self.path({"client_id": "c", "user_token": "U", "server_token": "S",
                        "server_url": "http://h:32400", "server_name": "Home", "server_id": "abc"})
         s = config.Secrets(p)
-        disk = json.load(open(p))
+        disk = read(p)
         self.assertEqual(disk["account_token"], "U")
         self.assertEqual(disk["servers"]["abc"], {"token": "S", "url": "http://h:32400",
                                                   "name": "Home"})
@@ -95,7 +95,7 @@ class TestAuthV2(unittest.TestCase):
         self.assertIsNone(s.get("server_id"))
         s.set(server_id="mid")                     # learned from /identity later
         self.assertEqual(s.get("server_token"), "S")
-        self.assertEqual(json.load(open(p))["servers"], {"mid": {"token": "S", "url": "http://x"}})
+        self.assertEqual(read(p)["servers"], {"mid": {"token": "S", "url": "http://x"}})
 
     def test_set_v1_names_after_sign_in(self):
         s = config.Secrets(self.path({"client_id": "c"}))
@@ -108,7 +108,7 @@ class TestAuthV2(unittest.TestCase):
         s = config.Secrets(p)
         s.v["profile"] = {"uuid": "x", "token": "T"}
         s.clear_login()
-        disk = json.load(open(p))
+        disk = read(p)
         self.assertEqual(set(disk), {"client_id", "auth_version"})
 
 

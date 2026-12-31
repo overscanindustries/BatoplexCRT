@@ -12,6 +12,7 @@ LOADING_AFTER_S = 0.5
 
 class Screen:
     name = "SCREEN"
+    has_help_line = False
     panel_origin = None    # the side panel row that opened this page
 
     def __init__(self, app):
@@ -165,14 +166,14 @@ class Screen:
             pygame.draw.polygon(s, C["text2"], [(mx, T + 6), (mx, T + 18), (mx + 10, T + 12)])
         return tw + 14 + 16
 
-    # Hint rule: hints show on tool screens, edit modes, and screens where actions are not
-    # obvious. Base glyphs name TV-remote buttons ("dpad", "updown", "A", "B", "menu");
-    # controller shortcuts ("X", "Y") show only when self.is_pad is True. Four at most.
-    def hintbar(self, s, items):
-        if getattr(self, "hide_hints", False):    # under a dialog: the dialog has the focus
+    def hintbar(self, s, items, *, bounds=None, essential=False):
+        """Keep sign-in and calibration instructions visible until a dialog takes focus."""
+        if getattr(self, "hide_hints", False) or (not essential and not self.show_hints):
             return
-        sf = self.safe
-        draw.hints(s, items, sf["left"], 480 - sf["bottom"] - 24, 640 - sf["left"] - sf["right"])
+        if bounds is None:
+            sf = self.safe
+            bounds = (sf["left"], 480 - sf["bottom"] - 24, 640 - sf["left"] - sf["right"])
+        draw.hints(s, items, *bounds)
 
     def run_bg(self, fn, done, fail=None):
         """Run fn() on a worker thread; deliver done(result) / fail(exc) on the UI thread."""

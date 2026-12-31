@@ -27,11 +27,11 @@ def floor_half(t):
     return int(t) - int(t) % HALF
 
 
-def geo(safe):
+def geo(safe, show_hints=True):
     """The rows end above the hint line of this safe area."""
     left, top = safe["left"], safe["top"]
     w = 640 - left - safe["right"]
-    foot = 480 - safe["bottom"] - 24
+    foot = 480 - safe["bottom"] - (24 if show_hints else 0)
     rows_y = top + 172
     n = max(1, (foot - 8 - rows_y + 4) // 40)
     gx = left + 148
@@ -141,7 +141,7 @@ class GuideScreen(Screen):
         self._clamp(len(rows), g["n"])
 
     def _geo(self):
-        return geo(self.safe)
+        return geo(self.safe, self.show_hints)
 
     def menu_items(self):
         """Start: the ways in to the channel setup."""
@@ -214,7 +214,7 @@ class GuideScreen(Screen):
     def draw(self, s):
         draw.background(s)
         self.topbar(s, "Channels")
-        g = geo(self.safe)
+        g = self._geo()
         rows = self.rows()
         now = time.time()
         L0, W = g["left"], g["w"]
@@ -352,7 +352,8 @@ class PictureGuide(GuideScreen):
         super().__init__(app, focus=cid)
 
     def top_y(self):
-        return (480 - self.safe["bottom"] - PIC_H) & ~1
+        height = PIC_H if self.show_hints else PIC_H - 24
+        return (480 - self.safe["bottom"] - height) & ~1
 
     def _geo(self):
         """Geometry on the overlay surface (y from top_y())."""
@@ -387,7 +388,7 @@ class PictureGuide(GuideScreen):
     def sig(self):
         """Changes when the drawing changes: the focus, the window, the minute, the tapes."""
         return ("guide", self.cid, self.ft if self.ft > time.time() else 0, self.win, self.top,
-                int(time.time() // 60), self.lu.version, tuple(self.safe.values()))
+                int(time.time() // 60), self.lu.version, tuple(self.safe.values()), self.show_hints)
 
     def draw_over(self, s):
         """Draw on the overlay surface (641 wide, from top_y() to the screen bottom)."""
@@ -434,4 +435,4 @@ class PictureGuide(GuideScreen):
         live = air is not None and air.start <= now < air.end
         away = self.win > floor_half(now) or self.ft > now + 60
         hints = ([("A", "Watch")] if live else []) + ([("LB", "Now")] if away else [])
-        draw.hints(s, hints + [("B", "Back")], L0, g["foot"], W)
+        self.hintbar(s, hints + [("B", "Back")], bounds=(L0, g["foot"], W))

@@ -1,125 +1,173 @@
-# Install and Remove
+# Install BatoplexCRT 1.0 beta
 
-BatoplexCRT runs on **Batocera 43 (`x86_64`)**. It appears as **Batoplex** in **Ports** and keeps all of its files under `/userdata`. It never modifies `/boot`, `/usr`, `/etc`, the system overlay, or your CRT video mode settings.
+The installer targets **Batocera 43 on x86_64**. BatoplexCRT appears as **Batoplex** in **Ports**.
+It keeps its files under `/userdata`. It leaves the system overlay and video modes unchanged.
 
-You'll need SSH access to your Batocera PC (`root`; find or change the password in Batocera under **Main Menu > System Settings > Security**).
+You need a Plex Media Server and Secure Shell (SSH) access to Batocera as `root`.
+Check the password under **Main Menu > System Settings > Security** in Batocera.
+Restrict the `system` network share to trusted devices before you sign in.
 
-## Build from source
+## Get the installer
 
-The public source builds **0.1.1**, including the Ports artwork and 12 visualizer presets.
+Open [Releases](https://github.com/overscanindustries/BatoplexCRT/releases).
+Under **Assets** for **v1.0.0**, download both files.
 
-From a clean checkout with Docker and Python 3.9+, run:
+- `batoplex-1.0.0.tar.gz` contains the installer.
+- `batoplex-1.0.0.tar.gz.sha256` contains its checksum.
 
-```sh
-sh tools/build.sh
-```
-
-This creates the installer archive (`batoplex-<version>.tar.gz`) and its checksum (`batoplex-<version>.tar.gz.sha256`) in `dist/`.
+GitHub also lists source archives. These require a build step.
+If the installer is unavailable, [build it from source](#build-from-source).
 
 ## Verify the archive
 
-Whether you built the archive locally or downloaded it from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases), verify the checksum before installing. Replace `<version>` with the release number:
+Open a terminal in the directory that contains both files.
+For a local build, use `dist/`.
+Run the command for your computer.
+
+**macOS**
 
 ```sh
-# macOS
-shasum -a 256 -c batoplex-<version>.tar.gz.sha256
-
-# Linux
-sha256sum -c batoplex-<version>.tar.gz.sha256
+shasum -a 256 -c batoplex-1.0.0.tar.gz.sha256
 ```
 
-Stop if the check does not report `OK`.
+**Linux**
+
+```sh
+sha256sum -c batoplex-1.0.0.tar.gz.sha256
+```
+
+Continue only if the result is `batoplex-1.0.0.tar.gz: OK`.
+If the check fails, download both files again from the same release.
 
 ## Install
 
-1. Copy the verified archive to your Batocera PC:
+1. Exit Batoplex if it is open.
+2. On your computer, replace `batocera.local` with the address of your Batocera system if necessary.
+3. Copy the verified archive to Batocera.
 
    ```sh
-   scp batoplex-<version>.tar.gz root@<batocera-ip>:/userdata/system/
+   scp batoplex-1.0.0.tar.gz root@batocera.local:/userdata/system/
    ```
 
-2. SSH into Batocera, unpack the archive, and run the installer:
+4. Connect to Batocera.
 
    ```sh
-   cd /userdata/system
-   tar xzf batoplex-<version>.tar.gz
-   bash batoplex-<version>/install.sh
-   rm -rf batoplex-<version> batoplex-<version>.tar.gz
+   ssh root@batocera.local
    ```
 
-   The installer verifies Python 3.9+, `pygame`, and `mpv`, installs the Ports entry and artwork, and refreshes the EmulationStation game list.
+5. Extract the archive on Batocera.
 
-3. In EmulationStation, open **Ports > Batoplex**.
-4. Visit [plex.tv/link](https://plex.tv/link) on a phone or computer and enter the code shown on screen.
-5. If needed, press **Menu** and open **Settings > TV Setup > Screen Calibration** to fit the corners, subtitle height and size, and pixel shape to your CRT. Press **A** on the final step to save.
-   - If the picture is off-center across all of Batocera, center it first with **CRT > Grid Tool** and **Geometry** in EmulationStation (Batocera CRT Script).
+   ```sh
+   cd /userdata/system && tar xzf batoplex-1.0.0.tar.gz
+   ```
 
-## Start on Boot
+6. If necessary, [check the system](#check-the-system) before installation.
+7. Run the installer on Batocera.
 
-To launch straight into Batoplex when Batocera starts, enable **Settings > Account & System > Start on Boot** inside Batoplex. Exiting Batoplex returns you to EmulationStation.
+   ```sh
+   bash /userdata/system/batoplex-1.0.0/install.sh
+   ```
 
-You can also configure this manually in EmulationStation by opening the game menu on **Ports > Batoplex** and choosing **Launch this game at startup**.
+   The installer requires Python 3.9 or later and `pygame`.
+   Without `mpv`, you can browse your libraries, but you cannot play media.
+   The audio spectrum requires `parec`.
 
-### Optional: check your system first
+8. Open **Ports > Batoplex** in EmulationStation.
+9. If Batoplex shows a code, enter it at [plex.tv/link](https://plex.tv/link) on another device.
+10. If the television cuts off the picture, open **Settings > TV Setup > Screen Calibration**.
+    Follow the [calibration steps](https://github.com/overscanindustries/BatoplexCRT/blob/main/docs/configuration.md#screen-calibration).
+    If all Batocera screens are off center, check **CRT > Grid Tool** and **Geometry** in EmulationStation first.
 
-`probe.sh` is read-only. It reports your Batocera version, Python, `pygame`, `mpv`, and active video output and mode. Pass an optional Plex server URL to test connectivity:
+After a successful installation, you can remove the extracted `batoplex-1.0.0/` directory and the archive from `/userdata/system/`.
+Keep `/userdata/system/batoplex/`. It contains the installed application and your data.
+
+## Check the system
+
+The optional probe reads the Batocera version, Python, `pygame`, `mpv`, and the active video output and mode.
+Run it on Batocera after extraction.
 
 ```sh
-bash batoplex-<version>/probe.sh http://<plex-server>:32400 > /userdata/system/batoplex-probe.txt 2>&1
+bash /userdata/system/batoplex-1.0.0/probe.sh
 ```
 
-If you share output in a bug report, include only the relevant lines and remove addresses or personal details first.
-
-## Ports artwork
-
-Look for the cream television with a turquoise play symbol under **Ports > Batoplex**. The installer writes the 512 × 716 cover (image and thumbnail) and wide logo to `/userdata/roms/ports/images/` and updates `gamelist.xml`.
-
-- If old artwork still appears, run **Update Games Lists** in EmulationStation.
-- Uninstalling restores any previous artwork references unless you edited them afterward.
+To check connectivity, add the address of your Plex server after `probe.sh`.
+Omit tokens and passwords. Remove private details from any output that you share.
 
 ## Update
 
-Exit Batoplex before you install an update. Install the new archive with the steps above.
-The installer keeps your sign-in, settings, channels, and saved radio stations.
+Exit Batoplex. Keep a private backup of `/userdata/system/batoplex/data/`.
+[Verify the new archive](#verify-the-archive). Then follow the [installation steps](#install).
+The installer keeps your sign-in, preferences, channels, and radio stations.
 
-The installer checks each file before it replaces the previous version.
-If an update stops during file replacement, run the verified installer again.
-It uses the saved copies to restore the previous files before it retries the update.
+- Version 1.0.0 uses the mpv spectrum. The update removes previously packaged projectM files and presets from installations with a file list.
+  It keeps your files in `data/visualizer/`. See the [optional projectM build](https://github.com/overscanindustries/BatoplexCRT/blob/main/native/THIRD-PARTY.md).
+- If your previous screen saver is unavailable, Batoplex selects **Aquarium**.
+  **Shuffle** keeps your remaining choices. The visualizer starts automatically during music playback when the idle timer expires.
+
+### Interrupted updates
+
+Run the verified installer again. It restores the previous files before it retries the update.
 Keep the hidden `.batoplex-update` record and `.batoplex-*` directories until recovery finishes.
 
-The installer refuses to use an existing, nonempty application directory without a valid `INSTALLED` record.
-If this occurs, copy the directory to a safe location before you move it out of the installation path.
+If you see `File changed during recovery`, the installer stopped to protect a changed file.
+Back up the file at the reported path. Move it outside the installation directories before you retry.
+
+If you see `Unrecognized Batoplex directory`, check the `INSTALLED` record.
+Back up the existing directory before you move it out of the installation path.
+
+## Start on Boot
+
+Enable **Settings > Account & System > Start on Boot** to start Batoplex with Batocera.
+Batoplex asks before it replaces another startup game. Disabling this setting does not restore that game.
+You can also select **Launch this game at startup** in the EmulationStation game menu for **Ports > Batoplex**.
+
+## Ports artwork
+
+Look for the cream television with a turquoise play symbol.
+The installer puts the cover, thumbnail, and logo in `/userdata/roms/ports/images/` and updates `gamelist.xml`.
+If the entry or artwork is missing, run **Update Games Lists** in EmulationStation.
+Removal restores previous artwork references unless you changed them after installation.
 
 ## Remove
 
-```sh
-# Remove the app, settings, sign-in, and cache
-bash /userdata/system/batoplex/uninstall.sh
+Exit Batoplex. Run **one** of these commands on Batocera.
 
-# Remove the app only (keep settings and sign-in)
+**Keep your data**, including sign-in and settings.
+
+```sh
 bash /userdata/system/batoplex/uninstall.sh --keep-data
 ```
 
-The uninstaller keeps unrelated files outside the application data directory.
-Full removal deletes the entire `data/` directory, including custom presets. Use `--keep-data` to keep that directory.
+**Delete the application and all its data**, including custom presets, saved stations, and sign-in details.
 
-After a full removal, also remove the **Batoplex** device at [plex.tv/devices](https://plex.tv/devices).
+```sh
+bash /userdata/system/batoplex/uninstall.sh
+```
+
+After full removal, remove **Batoplex** from [Plex devices](https://plex.tv/devices).
 
 ## Files and security
 
 | Path | Contents |
 |---|---|
-| `/userdata/system/batoplex/batoplex/` | Application files (Python) |
-| `/userdata/system/batoplex/data/auth.json` | Plex sign-in token (`0600`) |
-| `/userdata/system/batoplex/data/settings.json` | Screen calibration, flicker filter, and preferences ([configuration](https://github.com/overscanindustries/BatoplexCRT/blob/main/docs/configuration.md)) |
-| `/userdata/system/batoplex/data/*.log` | App and launcher logs — review before sharing |
-| `/userdata/roms/ports/Batoplex.sh` | Ports launcher script |
-| `/userdata/roms/ports/Batoplex.sh.keys` | Maps **Hotkey + Start** to exit Batoplex |
+| `/userdata/system/batoplex/VERSION` | Installed version |
+| `/userdata/system/batoplex/batoplex/` | Application files |
+| `/userdata/system/batoplex/data/auth.json` | Plex sign-in tokens (mode `0600`) |
+| `/userdata/system/batoplex/data/settings.json` | [Configuration](https://github.com/overscanindustries/BatoplexCRT/blob/main/docs/configuration.md) and calibration |
+| `/userdata/system/batoplex/data/*.log` | Application and launcher logs |
+| `/userdata/roms/ports/Batoplex.sh` | Ports launcher |
+| `/userdata/roms/ports/Batoplex.sh.keys` | **Hotkey + Start** mapping |
 
-`/userdata/system` is exposed on Batocera's `system` network share. Review your network share permissions before signing in and restrict access to trusted devices. [Report security issues privately](https://github.com/overscanindustries/BatoplexCRT/security/advisories/new).
+Keep your data directory and backups private. [Report security issues privately](https://github.com/overscanindustries/BatoplexCRT/security/advisories/new).
 
-## Visualizer
+## Build from source
 
-The music visualizer uses [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) with 12 built-in presets. Each release attaches the projectM source archive; see [native/THIRD-PARTY.md](https://github.com/overscanindustries/BatoplexCRT/blob/main/native/THIRD-PARTY.md).
+Use Python 3.9 or later. Open a terminal in a clean checkout of the release source.
+Run the standard build.
 
-The native visualizer runs on `x86_64`. If it cannot start — or on other architectures — Batoplex falls back to a built-in audio spectrum.
+```sh
+sh tools/build.sh
+```
+
+The build writes the installer archive and checksum to `dist/`.
+[Verify the archive](#verify-the-archive) before installation.

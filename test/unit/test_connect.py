@@ -217,9 +217,10 @@ class TestRollbackMigration(unittest.TestCase):
         from batoplex import config
         d = tempfile.mkdtemp()
         p = os.path.join(d, "auth.json")
-        json.dump({"client_id": "c", "auth_version": 2, "account_token": "OLD",
-                   "servers": {"a": {"token": "OLDS"}}, "home_server": "a",
-                   "user_token": "NEW", "server_token": "NEWS", "server_id": "b"}, open(p, "w"))
+        with open(p, "w") as f:
+            json.dump({"client_id": "c", "auth_version": 2, "account_token": "OLD",
+                       "servers": {"a": {"token": "OLDS"}}, "home_server": "a",
+                       "user_token": "NEW", "server_token": "NEWS", "server_id": "b"}, f)
         s = config.Secrets(p)
         self.assertEqual((s.get("user_token"), s.get("server_token"), s.get("server_id")),
                          ("NEW", "NEWS", "b"))

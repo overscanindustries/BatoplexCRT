@@ -22,8 +22,9 @@ class Sources:
             self.add(p)
         self.home_id = home_id if home_id in self.providers else (self.order[0] if self.order else None)
 
-    def add(self, p):
-        key = getattr(p, "server_id", None) or "home"
+    def add(self, p, key=None):
+        # A reconnect keeps the original key when a server ID arrived late.
+        key = key or getattr(p, "server_id", None) or "home"
         if key not in self.providers:
             self.order = self.order + [key]
         # A new dict, not a change in place: worker threads iterate the old one meanwhile.
@@ -193,8 +194,7 @@ class Sources:
         return out
 
     def saver_items(self, settings, libs=4, per=12):
-        """Screensaver art: random items from the first pinned libraries that
-        are up. Runs on a worker. A server that fails is left out."""
+        """Get items with posters for Bounce from the first available pinned libraries."""
         out = []
         libs_up = [l for l in self.pinned(settings)
                    if not l.extra.get("down") and self.section_type(l) != "artist"]
@@ -205,7 +205,7 @@ class Sources:
                 except Exception as e:
                     L.info("screensaver items failed: %s", type(e).__name__)
                     continue
-                out += [i for i in items if i.poster or i.art]
+                out += [i for i in items if i.poster]
                 break
         return out
 

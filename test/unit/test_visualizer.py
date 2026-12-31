@@ -60,7 +60,7 @@ class Rig:
         self.procs = []
         self.fail = set(fail)          # program names whose spawn raises OSError
         self.bin = tempfile.NamedTemporaryFile(delete=False).name if binary else "/nonexistent"
-        self.v = visualizer.Visualizer({"visualizer": self.bin, "mpv": "mpv"},
+        self.v = visualizer.Visualizer({"visualizer": self.bin, "mpv": "mpv", "mpv_extra": []},
                                        spawn=self.spawn, clock=lambda: self.t,
                                        which=lambda n: "/usr/bin/parec" if parec else None)
 
@@ -81,6 +81,30 @@ class Rig:
 
 
 class TestVisualizer(unittest.TestCase):
+    def test_spectrum_retries_latest_title_until_socket_opens(self):
+        from unittest.mock import patch
+
+        rig = Rig(binary=False)
+        rig.v.start()
+        with patch("batoplex.visualizer.socket.socket") as make_socket:
+            sock = make_socket.return_value.__enter__.return_value
+            sock.connect.side_effect = FileNotFoundError
+            rig.v.osd("Old track")
+            rig.v.osd("New track")
+            sock.connect.side_effect = None
+            for i in range(1, 31):
+                rig.t = i / 30
+                rig.v.tick()
+            sock.sendall.assert_called_once()
+            self.assertIn(b"New track", sock.sendall.call_args.args[0])
+
+            sock.connect.side_effect = FileNotFoundError
+            rig.v.osd("Expired", secs=1)
+            rig.t += 2
+            sock.connect.side_effect = None
+            rig.v.tick()
+            sock.sendall.assert_called_once()
+
     def setUp(self):
         sent = []
         self._orig_send = visualizer.Visualizer._send
@@ -135,6 +159,16 @@ class TestVisualizer(unittest.TestCase):
         r.v.start()
         self.assertEqual((r.v.state, r.v.engine), ("running", "showcqt"))
 
+    def test_showcqt_uses_selected_video_output_only(self):
+        r = Rig(binary=False)
+        r.v.settings["mpv_extra"] = ["--vo=x11", "--ao=pulse", "--hwdec=no"]
+        r.v.start()
+        self.assertIn("--vo=x11", r.main.args)
+        self.assertIn("--ao=null", r.main.args)
+        self.assertNotIn("--ao=pulse", r.main.args)
+        self.assertNotIn("--hwdec=no", r.main.args)
+        self.assertIn('ESC print-text "BPX_KEY back"', visualizer.SHOWCQT_KEYS)
+
     def test_showcqt_early_exit_is_unavailable(self):
         r = Rig(binary=False)
         r.v.start()
@@ -145,11 +179,22 @@ class TestVisualizer(unittest.TestCase):
         self.assertEqual(r.v.pop_event(), "unavailable")
         self.assertFalse(r.v.start())
 
-    def test_showcqt_back_key_is_a_clean_end(self):
+    def test_showcqt_cannot_run_without_audio_capture(self):
+        r = Rig(binary=False)
+        r.v.start()
+        window = r.main
+        r.named("parec")[0].returncode = 1
+        r.v.tick()
+        self.assertIsNotNone(window.poll())
+        self.assertFalse(r.v.active)
+        self.assertTrue(r.v.unavailable)
+        self.assertEqual(r.v.pop_event(), "unavailable")
+
+    def test_showcqt_window_close_is_a_clean_end(self):
         r = Rig(binary=False)
         r.v.start()
         r.t = 1.0
-        r.main.returncode = 0                      # ESC or Alt+F4 in the mpv window
+        r.main.returncode = 0
         r.v.tick()
         self.assertEqual((r.v.state, r.v.unavailable, r.v.pop_event()), ("idle", False, None))
 

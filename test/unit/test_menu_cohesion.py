@@ -207,7 +207,7 @@ class TestPanelWrap(unittest.TestCase):
                   ("more", "More", "", False), ("settings", "Settings", "", False)]
         p.top = 0
         p.focus = 0
-        p.app = types.SimpleNamespace(rep=False, settings={"safe": dict(
+        p.app = types.SimpleNamespace(rep=False, settings={"button_hints": False, "safe": dict(
             left=16, top=16, right=16, bottom=16)})
         return p
 

@@ -31,6 +31,8 @@ class TestRedirects(unittest.TestCase):
             def log_message(self, *a):
                 pass
         self.other = serve(Other)
+        self.addCleanup(self.other.server_close)
+        self.addCleanup(self.other.shutdown)
         target = "http://127.0.0.1:%d/x" % self.other.server_port
 
         class Redir(http.server.BaseHTTPRequestHandler):
@@ -51,11 +53,9 @@ class TestRedirects(unittest.TestCase):
             def log_message(self, *a):
                 pass
         self.redir = serve(Redir)
+        self.addCleanup(self.redir.server_close)
+        self.addCleanup(self.redir.shutdown)
         self.base = "http://127.0.0.1:%d" % self.redir.server_port
-
-    def tearDown(self):
-        self.other.shutdown()
-        self.redir.shutdown()
 
     def test_cross_host_redirect_refused_token_not_sent(self):
         with self.assertRaises(plex.PlexError):

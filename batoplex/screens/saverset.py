@@ -52,7 +52,7 @@ class PreviewBox:
         from ..saver import Screensaver
         self.key = key
         self.img = None                           # no picture of the old type for a field
-        self.sv = Screensaver(self.app, kind=kind, music=False, inset=True)
+        self.sv = Screensaver(self.app, kind=kind, inset=True)
         if self.allow_fetch:
             self.allow_fetch = False
             if getattr(self.sv, "impl", None) is not None:
@@ -63,6 +63,7 @@ class PreviewBox:
     def close(self):
         if self.sv is not None:
             self.sv.held = False
+            self.sv.close()
         self.sv, self.key = None, None
 
     def update(self, size):
@@ -99,6 +100,7 @@ def box_rect(scr, list_w):
 
 
 class _SaverPage(Screen):
+    has_help_line = True
     LIST_W = 320
 
     def __init__(self, app):
@@ -197,17 +199,10 @@ class SaverScreen(_SaverPage):
     def rows(self):
         st = self.app.settings
         kind = self.kind
-        out = [("action", "type", "Type", draw.with_chevron(saveropts.label(kind))),
-               ("choice", "min", "Start After", value_label(START, st["screensaver_min"]))]
-        if kind not in saveropts.NO_MUSIC_ROW:
-            out.append(("choice", "opt:music", "During Music",
-                        value_label(saveropts.MUSIC[2], saveropts.get(st, kind, "music"))))
-        if kind == "flying":
-            o = saveropts.option(kind, "objects")
-            out.append(("choice", "opt:objects", o[1],
-                        value_label(o[2], saveropts.get(st, kind, "objects"))))
-        elif saveropts.customize_options(kind):
+        out = [("action", "type", "Type", draw.with_chevron(saveropts.label(kind)))]
+        if saveropts.options(kind):
             out.append(("action", "customize", "Customize", draw.CHEVRON))
+        out.append(("choice", "min", "Start After", value_label(START, st["screensaver_min"])))
         out.append(("action", "preview", "Preview Full Screen", ""))
         return out
 
@@ -274,8 +269,6 @@ class CustomizeScreen(_SaverPage):
     def open_action(self, key):
         if key == "where":
             self._ask_place()
-        elif key == "playlist":
-            self._pick_playlist()
         elif key == "set":
             self.app.push(shuffle_set_screen(self.app))
         elif key == "restore":
@@ -294,10 +287,6 @@ class CustomizeScreen(_SaverPage):
                 where = saveropts.extra(st, kind, "where") or {}
                 lbl = "Searching…" if self.geocoding else (where.get("name") or "Not Set")
                 out.append(("action", "where", "City or ZIP", draw.with_chevron(lbl)))
-        if kind == "weather":
-            pl = saveropts.extra(st, kind, "playlist") or {}
-            out.append(("action", "playlist", "Music Playlist",
-                        draw.with_chevron(pl.get("title") or "None")))
         if kind == "shuffle":
             n = len(saveropts.shuffle_set(st))
             out.append(("action", "set", "Screen Savers",
@@ -354,46 +343,13 @@ class CustomizeScreen(_SaverPage):
         self.box.allow_fetch = True
         self.box.key = None
 
-    def _pick_playlist(self):
-        src = getattr(self.app, "sources", None)
-        if src is None or not src.has_playlists():
-            self.app.toast("No music playlists")
-            return
-
-        def done(res):
-            if self not in self.app.stack:
-                return
-            items = [p for p in res[0] if p.type == "playlist"]
-            if not items:
-                self.app.toast("No music playlists")
-                return
-            rows = [("None", lambda: self._set_playlist(None))]
-            rows += [(p.title, lambda p=p: self._set_playlist(p)) for p in items]
-            from .menu import MenuScreen
-            self.app.push(MenuScreen(self.app, self, "Music Playlist", rows))
-
-        def fail(e):
-            self.app.toast("Can't load playlists")
-        self.run_bg(lambda: src.playlists("audio", self.app.settings), done, fail)
-
-    def _set_playlist(self, playlist):
-        st = self.app.settings
-        saveropts.put_extra(st, "weather", "playlist", None if playlist is None else {
-            "id": playlist.id, "server_id": playlist.server_id, "title": playlist.title})
-        self.app.saved(st.save())
-
     def _confirm_restore(self):
         from .system import ConfirmDialog
 
         def restore():
             st = self.app.settings
             opts = dict(st["saver_opts"] or {})
-            current = dict(opts.get("aquarium") or {})
-            music = current.get("music")
-            if music is None:
-                opts.pop("aquarium", None)
-            else:
-                opts["aquarium"] = {"music": music}
+            opts.pop("aquarium", None)
             st["saver_opts"] = opts
             self.app.saved(st.save())
         self.app.overlay(ConfirmDialog(self.app, self, "Restore Aquarium defaults?", "Restore",

@@ -600,7 +600,8 @@ class SummaryOverlay(Overlay):
         x0, y0, x1, y1 = draw.safe_box(self.safe)
         pad = tokens.DIALOG_PAD
         w = min(480, x1 - x0)
-        avail = max(self.LINE_H, (y1 - y0) - 2 * pad - 28 - 12 - 16 - 24)
+        footer = 16 + 24 if self.show_hints else 0
+        avail = max(self.LINE_H, (y1 - y0) - 2 * pad - 28 - 12 - footer)
         fit = max(1, avail // self.LINE_H)
         tw = max(40, w - 2 * pad)
         lines = draw.wrap(self.text, "body", tw, 200) or [""]
@@ -609,7 +610,7 @@ class SummaryOverlay(Overlay):
             tw = max(40, w - 2 * pad - 12)
             lines = draw.wrap(self.text, "body", tw, 200) or [""]
         vis = min(len(lines), fit)
-        h = min(y1 - y0, draw.even(2 * pad + 28 + 12 + vis * self.LINE_H + 16 + 24))
+        h = min(y1 - y0, draw.even(2 * pad + 28 + 12 + vis * self.LINE_H + footer))
         x = x0 + (x1 - x0 - w) // 2
         y = max(y0, (y0 + (y1 - y0 - h) // 2) // 4 * 4)
         return x, y, w, h, lines, fit, scrollable
@@ -647,4 +648,4 @@ class SummaryOverlay(Overlay):
             draw.scrollbar(s, x + w - pad - tokens.SCROLLBAR_W, y + pad + 40, sh,
                            self.top, fit, len(lines))
         hints = [("updown", "Scroll"), ("B", "Close")] if scrollable else [("B", "Close")]
-        draw.hints(s, hints, x + pad, y + h - pad - 24, w - 2 * pad)
+        self.hintbar(s, hints, bounds=(x + pad, y + h - pad - 24, w - 2 * pad))

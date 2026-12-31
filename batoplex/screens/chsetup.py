@@ -329,16 +329,17 @@ def catalog(res):
 
 
 def scan(scr, done, fail):
-    """scan_work on a worker; a scan of the same account and profile under SCAN_KEEP_S old
-    is used again at once."""
+    """Reuse recent scans only while the profile, servers and pinned libraries match."""
     app = scr.app
-    key = getattr(app.lineup, "key", None)
+    src = app.sources
+    libs = src.pinned(app.settings)
+    providers = getattr(src, "providers", {})
+    servers = tuple((sid, id(p)) for sid, p in providers.items()) if isinstance(providers, dict) else ()
+    key = (app.lineup.key, app.src_gen, tuple(libs), servers)
     if _scan["res"] is not None and _scan["key"] == key \
             and time.monotonic() - _scan["t"] < SCAN_KEEP_S:
         done(_scan["res"])
         return
-    src = app.sources
-    libs = src.pinned(app.settings)                  # UI thread: memory only
 
     def ok(res):
         _scan.update(key=key, t=time.monotonic(), res=res)
@@ -346,11 +347,13 @@ def scan(scr, done, fail):
     scr.run_bg(lambda: scan_work(src, libs), ok, fail)
 
 
-def edit(scr, call):
+def edit(scr, call, confirmed=None):
     """One channels.py edit with the stamp of the file the screen shows. Returns (True, the
     result); Refused: (False, None), its message as the toast. The screen reads the file again
     either way, and after a write the lineup refreshes on its worker."""
     try:
+        if confirmed is not None and confirmed.stamp != channels.load().stamp:
+            raise channels.Refused("Channel list changed — try again")
         out = call(scr.rules.stamp)
     except channels.Refused as e:
         scr.app.toast(str(e))
@@ -810,7 +813,15 @@ class ManageScreen(Screen):
         rows = [("Rename", lambda: rename(self.app, c.name, lambda n: self.set_name(c.id, n))),
                 ("Change Number", lambda: self.pick_number(c))]
         if not c.blocks and c.source is not None:
-            opts = channels.order_choices(c.source["type"], channels.source_lib_type(c.source))
+            lib_type = channels.source_lib_type(c.source, "show" if c.order == "blocks" else None)
+            if lib_type is None and c.source["type"] in ("library", "genre"):
+                # Old files saved in shuffle order have no type. Use cached sections only.
+                src = self.app.sources
+                sid = c.source.get("server") or src.home_id
+                lib_type = next((src.section_type(lib) for lib in src.pinned(self.app.settings)
+                                 if lib.server_id == sid and lib.section_id == c.source["section"]
+                                 and not lib.extra.get("down")), None)
+            opts = channels.order_choices(c.source["type"], lib_type)
             if len(opts) > 1:
                 rows.append(("Play Order", lambda: self.pick_order(c, opts)))
             rows.append(("Change Source",
@@ -837,9 +848,11 @@ class ManageScreen(Screen):
 
     def pick_order(self, c, opts):
         cur = opts.index(c.order) if c.order in opts else 0
-        rows = [(channels.ORDER_NAMES[o],
-                 lambda o=o: edit(self, lambda st: channels.save_channel(
-                     {"id": c.id, "order": o}, st))) for o in opts]
+
+        def change(order):
+            edit(self, lambda st: channels.set_order(c.id, order, st))
+
+        rows = [(channels.ORDER_NAMES[o], lambda o=o: change(o)) for o in opts]
         self.app.open_menu(rows, title="Play Order", settings=False, current=cur)
 
     def set_source(self, cid, entry):
@@ -871,23 +884,26 @@ class ManageScreen(Screen):
 
     def ask_delete(self, c):
         from .system import ConfirmDialog
+        confirmed = self.rules
         self.app.overlay(ConfirmDialog(self.app, self.app.top, "Delete channel “%s”?" % c.name,
-                                       "Delete", lambda: self.delete(c.id)))
+                                       "Delete", lambda: self.delete(c.id, confirmed)))
 
-    def delete(self, cid):
-        ok, _ = edit(self, lambda st: channels.delete_channel(cid, st))
+    def delete(self, cid, confirmed):
+        ok, _ = edit(self, lambda st: channels.delete_channel(cid, st), confirmed)
         if ok:
             self.fkey = None                     # the row at the same place takes the focus
 
     def ask_start_over(self):
         from .system import ConfirmDialog
+        # Popping the dialog reloads this screen before its callback runs.
+        confirmed = self.rules
         self.app.overlay(ConfirmDialog(self.app, self.app.top,
                                        "Remove all channels and start over?", "Reset",
-                                       self.start_over))
+                                       lambda: self.start_over(confirmed)))
 
-    def start_over(self):
+    def start_over(self, confirmed):
         """One edit empties the file, then Make Channels for Me scans again."""
-        ok, _ = edit(self, channels.clear)
+        ok, _ = edit(self, channels.clear, confirmed)
         if ok:
             self.fkey = ("add",)
             scr = SetupScreen(self.app, pop_under=True)
@@ -1129,8 +1145,9 @@ class BlockScreen(Screen):
         self.b0 = block_state(block)                         # what B compares against
 
     def _lib_type(self, src):
-        if src.get("type") == "theme":
-            return channels.source_lib_type(src)
+        saved = channels.source_lib_type(src)
+        if saved:
+            return saved
         key = channels.source_key(src)
         for es in self.cat.values():
             for e in es:
@@ -1139,7 +1156,8 @@ class BlockScreen(Screen):
         return None
 
     def reload(self):
-        self.rules = channels.load()
+        # The index belongs to the original file. Only the parent may adopt
+        # the new version, including after a conflict.
         self.sched.reload()
 
     def blocks(self):
@@ -1228,13 +1246,14 @@ class BlockScreen(Screen):
                 self.b.pop("once", None)
 
     def save(self):
-        ok, _ = edit(self, lambda st: channels.save_block(self.cid, self.index, self.b, st))
-        if ok:
-            self.app.pop()
+        self._commit(lambda st: channels.save_block(self.cid, self.index, self.b, st))
 
     def delete(self):
-        ok, _ = edit(self, lambda st: channels.delete_block(self.cid, self.index, st))
-        if ok:
+        self._commit(lambda st: channels.delete_block(self.cid, self.index, st))
+
+    def _commit(self, call):
+        ok, _ = edit(self, call)
+        if ok or (self.sched.rules.stamp != self.rules.stamp and self.app.top is self):
             self.app.pop()
 
     def update(self):

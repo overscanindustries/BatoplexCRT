@@ -15,6 +15,7 @@ import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import replace
 
 from . import log, loudness, tracks
 from .config import VERSION
@@ -658,6 +659,7 @@ class PlexProvider:
         self.settings = settings
         log.add_secret(token)
         self.sections = []
+        self._sections_loaded = False
         self._tmeta = {}                # (server, ratingKey) -> (part key, loud, duration_ms)
 
     # -- http
@@ -835,9 +837,39 @@ class PlexProvider:
                 rows.append(Row(t, hub.get("title") or t.title() + "s", items))
         return rows
 
+    def _guid_matches(self, path, guids):
+        """Require complete pages before any missing title can enter the cache."""
+        matches, seen = [], set()
+        params = {"guid": ",".join(guids)}
+        total = None
+        for _ in range(WATCH_MAX_PAGES):
+            mc = self.get(path, params, start=len(matches), size=WATCH_PAGE, timeout=8)
+            if not isinstance(mc, dict) or ("size" not in mc and "Metadata" not in mc):
+                raise PlexError("guid lookup: not a MediaContainer")
+            page = mc.get("Metadata", [])
+            if (not isinstance(page, list) or _count(mc.get("size", len(page))) != len(page)
+                    or _count(mc.get("offset", len(matches))) != len(matches)):
+                raise PlexError("guid lookup: incomplete page")
+            if "totalSize" in mc:
+                count = _count(mc["totalSize"])
+                if count is None or count < 0 or (total is not None and total != count):
+                    raise PlexError("guid lookup: invalid total")
+                total = count
+            if page:
+                first = page[0].get("ratingKey")
+                if first in seen:
+                    raise PlexError("guid lookup: repeated page")
+                seen.add(first)
+            matches.extend(page)
+            if total is None or len(matches) == total:
+                return matches
+            if not page or len(matches) > total:
+                break
+        raise PlexError("guid lookup: incomplete reply")
+
     def by_guid(self, guids):
         """Watchlist titles on this server: {guid: (key, section, tile)} for
-        the movies and shows of all video sections with these guids (20 at most, one call
+        the movies and shows of all video sections with these guids (20 at most,
         with the guids joined by commas). Hidden sections are in: shown() leaves them out, so
         a title shows again at once when its section is no longer hidden. A copy in a visible
         section wins over one in a hidden section. A guid that is not in the answer is absent.
@@ -845,20 +877,17 @@ class PlexProvider:
         complete answer). tile: what a poster tile needs, kept in the watchlist cache."""
         want = set(guids)
         try:
-            mcs = [self.get("/library/all", {"guid": ",".join(guids)}, timeout=8)]
+            groups = [self._guid_matches("/library/all", guids)]
         except PlexError as e:
             if e.code not in (400, 404) or not self.sections:
                 raise
             # An older server: each video section with the same filter.
-            mcs = [self.get("/library/sections/%d/all" % s["id"], {"guid": ",".join(guids)},
-                            timeout=8)
-                   for s in self.sections if s["type"] in VIDEO_SECTION_TYPES]
+            groups = [self._guid_matches("/library/sections/%d/all" % s["id"], guids)
+                      for s in self.sections if s["type"] in VIDEO_SECTION_TYPES]
         hidden = self._hidden_sections()
         out = {}
-        for mc in mcs:
-            if not isinstance(mc, dict) or ("size" not in mc and "Metadata" not in mc):
-                raise PlexError("guid lookup: not a MediaContainer")
-            for m in mc.get("Metadata") or []:
+        for group in groups:
+            for m in group:
                 g, sec = m.get("guid"), _count(m.get("librarySectionID"))
                 if g not in want or m.get("type") not in WATCH_TYPES or not m.get("ratingKey") \
                         or (g in out and (sec in hidden or out[g][1] not in hidden)):
@@ -894,12 +923,17 @@ class PlexProvider:
         if self.server_id and getattr(self, "migrate", True):   # version 1 pins: home only
             self.settings.migrate_pins(self.server_id)
         mc = self.get("/library/sections")
+        directories = mc.get("Directory", [])
+        if (not isinstance(directories, list) or ("Directory" not in mc and "size" not in mc)
+                or _count(mc.get("size", len(directories))) != len(directories)):
+            raise PlexError("sections: incomplete library list")
         self.sections = [{"id": int(d["key"]), "title": d.get("title", ""), "type": d.get("type"),
                           "art": d.get("art"), "thumb": d.get("thumb") or d.get("composite"),
                           # Live TV: a library that did not change keeps its
                           # pool. Box check: which of the two fields the server sends.
                           "stamp": d.get("contentChangedAt") or d.get("updatedAt")}
-                         for d in mc.get("Directory") or []]
+                         for d in directories]
+        self._sections_loaded = True
         return self.sections
 
     def continue_watching(self, size=24, _home_state=None):
@@ -1047,9 +1081,10 @@ class PlexProvider:
         """Video and music libraries of this server, not hidden, in today's order. cached: never make a
         request (the UI thread); None when the sections are not loaded yet."""
         if not self.sections:
-            if cached:
+            if cached and not self._sections_loaded:
                 return None
-            self.load_sections()
+            if not cached:
+                self.load_sections()
         out = []
         for s in self._visible_sections():
             it = self._tag(Item(id=str(s["id"]), type="library", title=s["title"], art=s.get("art"),
@@ -1489,12 +1524,16 @@ class PlexProvider:
         opts = opts or {}
         if item.extra.get("no_state"):
             return self._clip_info(item), item       # an extra: direct, no conversion
-        pi, full, media = self._direct_info(item, resume)
-        if opts.get("at_s") is not None:      # Live TV: the tune offset
-            pi.start_s = max(0.0, float(opts["at_s"]))
+        pi, full, media = self._direct_info(item, resume, opts.get("at_s"))
         pi.conn = conn_kind(self.base)
         pi.src_kbps = int((media or {}).get("bitrate") or 0)   # rule 6 never steps above it
         pi.src_aspect = source_aspect(media)
+        if pi.part_at:
+            # The server conversion request can play only one part.
+            setting = self.settings["quality_home" if pi.conn == "local" else "quality_remote"]
+            if opts.get("mode") == "transcode" or (not opts.get("mode") and setting in QUALITY_KBPS):
+                raise TranscodeRefused("Select Original for a video in multiple files")
+            return pi, full
         q, reason = self.transcode_choice(media, part_key=pi.url[len(self.base):], opts=opts)
         if q is None:
             return pi, full
@@ -1648,27 +1687,53 @@ class PlexProvider:
         _request(self.base + "/video/:/transcode/universal/ping?" +
                  urllib.parse.urlencode({"session": session}), self.h(), timeout=3, raw=True)
 
-    def _direct_info(self, item, resume):
+    def _direct_info(self, item, resume, at_s=None):
         full = self.details(item)
         md = full.extra.get("raw") or {}
         media = (md.get("Media") or [None])[0]
         if not media:
             raise PlexError("no media for %s" % item.title)
-        part = (media.get("Part") or [None])[0]
+        parts = media.get("Part") or []
+        if not parts or any(not p.get("key") for p in parts):
+            raise PlexError("missing video part")
+        start = max(0.0, float(at_s)) if at_s is not None else (
+            full.view_offset_ms / 1000.0 if resume else 0.0)
+        if len(parts) == 1:
+            duration = full.duration_ms or int(parts[0].get("duration") or 0)
+            return self._part_info(full, parts[0], duration, start), full, media
+
+        lengths = [_count(p.get("duration")) for p in parts]
+        if any(ms is None or ms <= 0 for ms in lengths):
+            raise PlexError("missing video part duration")
+        duration = sum(lengths)
+        files, offset = [], 0
+        for part, ms in zip(parts, lengths):
+            info = self._part_info(full, part, duration, 0.0)
+            info.offset_s = offset / 1000.0
+            offset += ms
+            info.part_end_s = offset / 1000.0
+            info.conn = conn_kind(self.base)
+            files.append(info)
+
+        def part_at(seconds):
+            seconds = max(0.0, min(seconds, (duration - 1) / 1000.0))
+            info = next(file for file in files if seconds < file.part_end_s)
+            return replace(info, start_s=seconds - info.offset_s, part_at=part_at)
+
+        return part_at(start), full, media
+
+    def _part_info(self, full, part, duration, start):
         streams = part.get("Stream") or []
         audio = sorted([s for s in streams if s.get("streamType") == 2 and "index" in s],
                        key=lambda s: s["index"])
         subs = [s for s in streams if s.get("streamType") == 3]
         emb = sorted([s for s in subs if "index" in s and not s.get("key")], key=lambda s: s["index"])
         pi = PlayInfo(url=self.base + part["key"], headers={"X-Plex-Token": self.token},
-                      # Only Part[0] plays: a stacked item must use that part's length.
-                      duration_ms=int((part.get("duration") if len(media.get("Part") or []) > 1
-                                       else None) or md.get("duration") or part.get("duration") or 0),
-                      start_s=(int(md.get("viewOffset") or 0) / 1000.0) if resume else 0.0,
+                      duration_ms=duration, start_s=start,
                       title=full.hero_title if full.type != "episode" else
                       " • ".join(x for x in (full.show_title, _ep_code(full)) if x),
                       part_id=part.get("id"), tracks=tracks.parse(part),
-                      markers=tracks.parse_markers(md), base_url=self.base)
+                      markers=tracks.parse_markers(full.extra["raw"]), base_url=self.base)
         for n, s in enumerate(audio, 1):
             if s.get("selected"):
                 pi.audio_index, pi.audio_pos = s["index"], n
@@ -1679,7 +1744,7 @@ class PlexProvider:
                 pi.sub_url = self.base + s["key"]
             elif s in emb:
                 pi.sub_index, pi.sub_pos = s["index"], emb.index(s) + 1
-        return pi, full, media
+        return pi
 
     def timeline(self, item, state, time_ms, duration_ms, session_id):
         q = urllib.parse.urlencode({"ratingKey": item.id, "key": "/library/metadata/%s" % item.id,

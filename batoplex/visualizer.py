@@ -43,10 +43,11 @@ def user_dir():
     return os.path.join(config.data_dir(), "visualizer")
 
 
-# The showcqt window has the keyboard focus: its back keys end mpv (exit 0), and playback
-# keys echo BPX_KEY lines on stdout so the app handles Pause/Prev/Next the same as projectM.
+# Send Back through the app. If mpv quits first, its audio pipe can close
+# before the app can distinguish a key press from an audio capture failure.
 SHOWCQT_KEYS = (
-    "".join("%s quit\n" % k for k in ("ESC", "BS", "y", "Alt+F4", "CLOSE_WIN", "GO_BACK", "HOMEPAGE"))
+    "".join('%s print-text "BPX_KEY back"\n' % k for k in
+            ("ESC", "BS", "y", "Alt+F4", "CLOSE_WIN", "GO_BACK", "HOMEPAGE"))
     + "".join('%s print-text "BPX_KEY %s"\n' % (k, a) for k, a in (
         ("ENTER", "ok"), ("KP_ENTER", "ok"), ("SPACE", "ok"), ("p", "ok"), ("PLAYPAUSE", "ok"),
         ("[", "lt"), ("PREV", "lt"), ("]", "rt"), ("NEXT", "rt"),
@@ -110,6 +111,7 @@ class Visualizer:
         self.locked = False
         self.overlay_path = "/tmp/batoplex-vis-%d.rgba" % os.getpid()
         self.cqt_sock = "/tmp/batoplex-vis-cqt-%d.sock" % os.getpid()
+        self._pending_osd = None
 
     # ------------------------------------------------------------ public
     @property
@@ -152,6 +154,16 @@ class Visualizer:
         """Show OSD text in showcqt (mpv) mode over its IPC socket."""
         if self.state != "running" or self.engine != "showcqt" or not text:
             return
+        # mpv creates the socket after startup. Only the latest banner is relevant.
+        now = self.clock()
+        self._pending_osd = (text, secs, now + secs)
+        self._send_osd(now)
+
+    def _send_osd(self, now):
+        text, secs, expires = self._pending_osd
+        if now >= expires:
+            self._pending_osd = None
+            return
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
                 s.settimeout(0.1)
@@ -159,7 +171,9 @@ class Visualizer:
                 msg = json.dumps({"command": ["show-text", text, int(secs * 1000)]}) + "\n"
                 s.sendall(msg.encode("utf-8"))
         except OSError:
-            pass
+            self._osd_retry = now + 0.1
+        else:
+            self._pending_osd = None
 
     def pop_key(self):
         return self.keys.popleft() if self.keys else None
@@ -235,17 +249,23 @@ class Visualizer:
                 self.events.append("crashed")
         elif dead and self.proc.returncode == 0 and self.parec is not None \
                 and self.parec.poll() is None:
-            # showcqt: a back key ended it (parec still runs). With parec gone it was an EOF.
+            # The window closed while audio capture was still running.
             self._kill_now()
-        elif dead:                                       # showcqt
+        elif dead or (self.parec is not None and self.parec.poll() is not None):
+            # mpv can keep a blank spectrum window open after audio capture fails.
             early = now - self.t0 < EARLY_EXIT_S
-            L.warning("showcqt stopped (exit %s)", self.proc.returncode)
+            if dead:
+                L.warning("showcqt stopped (exit %s)", self.proc.returncode)
+            else:
+                L.warning("parec stopped (exit %s)", self.parec.returncode)
             self._kill_now()
             if early:
                 self.unavailable = True
                 self.events.append("unavailable")
             else:
                 self.events.append("crashed")
+        elif self._pending_osd is not None and now >= self._osd_retry:
+            self._send_osd(now)
 
     def shutdown(self, wait=1.0):
         """App exit: stop now, block for `wait` seconds at most."""
@@ -334,9 +354,12 @@ class Visualizer:
             os.remove(self.cqt_sock)
         except OSError:
             pass
+        args = showcqt_args(mpv, conf, self.cqt_sock)
+        # Use the configured video output. Playback audio options must not
+        # change the silent spectrum window.
+        args[1:1] = [arg for arg in self.settings["mpv_extra"] if arg.startswith("--vo=")]
         try:
-            self.proc = self._spawn_main(showcqt_args(mpv, conf, self.cqt_sock),
-                                         self.parec.stdout, None)
+            self.proc = self._spawn_main(args, self.parec.stdout, None)
         except OSError as e:
             L.warning("showcqt did not start: %s", e)
             self._end_parec()
@@ -429,6 +452,7 @@ class Visualizer:
                 pass
 
     def _reap(self):
+        self._pending_osd = None
         self._close_ctl()
         p, self.proc = self.proc, None
         if p is not None:

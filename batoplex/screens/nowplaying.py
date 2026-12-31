@@ -64,7 +64,7 @@ class NowPlayingScreen(Screen):
     def geo(self):
         sf = self.safe
         x0, x1, T, y1 = sf["left"], 640 - sf["right"], sf["top"], 480 - sf["bottom"]
-        hint_y = y1 - 24
+        hint_y = y1 - (24 if self.show_hints else 0)
         cap_y = hint_y - 24                       # focused-button caption above compact hintbar
         btn_y = cap_y - 8 - BTN_H
         prog_y = btn_y - 12 - 36                  # draw.seekbar: the bar, the times 12 below
@@ -87,7 +87,7 @@ class NowPlayingScreen(Screen):
         x0, x1, T, y1 = sf["left"], 640 - sf["right"], sf["top"], 480 - sf["bottom"]
         hy = T + 36
         top = hy + Q_ART + 16
-        list_end = y1 - 32
+        list_end = y1 - (32 if self.show_hints else 8)
         n = max(1, (list_end - top + (PITCH - ROW_H)) // PITCH)
         return dict(x0=x0, x1=x1, T=T, y1=y1, hy=hy, tx=x0 + Q_ART + 16, top=top, n=n)
 

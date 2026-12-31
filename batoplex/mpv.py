@@ -225,10 +225,11 @@ class Mpv:
         threading.Thread(target=self._reader, args=(sock,), daemon=True).start()
 
     def _stderr(self, proc):
-        for line in proc.stderr:
-            line = line.decode("utf-8", "replace").rstrip()
-            if line:
-                L.debug("%s: %s", self.name, line)
+        with proc.stderr as stream:
+            for line in stream:
+                line = line.decode("utf-8", "replace").rstrip()
+                if line:
+                    L.debug("%s: %s", self.name, line)
 
     # ------------------------------------------------------------ IPC
     def cmd(self, *args, cb=None):

@@ -696,6 +696,14 @@ def _extend(plan, tz, cache, c, now):
     return out
 
 
+def cache_covers_start(cache, now):
+    """A clock correction can put the current time before the first cached airing."""
+    try:
+        return now - int(cache["anchor"]) <= MAX_AGE and now >= int(cache["rows"][0][0])
+    except (KeyError, TypeError, ValueError, IndexError, OverflowError):
+        return False
+
+
 def _open(cache, plan, now, any_rev=False):
     """The parsed cache when it can go on, else None (a new start). any_rev: also a cache of
     another rule revision (a rule edit, _edit)."""
@@ -703,12 +711,10 @@ def _open(cache, plan, now, any_rev=False):
         if not isinstance(cache, dict) or cache.get("v") != VERSION or \
                 (cache.get("rev") != plan.rev and not any_rev):
             return None
+        if not cache_covers_start(cache, now):
+            return None
         anchor = int(cache["anchor"])
-        if now - anchor > MAX_AGE:
-            return None
         rows = [_row_parse(r) for r in cache["rows"]]
-        if not rows or now < rows[0].start:
-            return None
         keys = {s.key for s in plan.slots}
         raw = {k: [Entry(*e) for e in v] for k, v in cache["pools"].items() if k in keys}
         # A damaged or hand-edited cache: an entry under MIN_DUR (or 0) would loop _run forever.

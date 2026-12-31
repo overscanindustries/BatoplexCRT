@@ -220,7 +220,8 @@ class StationsScreen(Screen):
         top = keys_top(T)
         pitch = 40 if x1 - x0 >= 548 else 36
         label_y = top + 2 * kp + kh + 12 if self.zone == "keys" else T + 32 + 12
-        return dict(x0=x0, x1=x1, T=T, y1=y1, kh=kh, kp=kp, keys_top=top, pitch=pitch,
+        list_bottom = y1 - (32 if self.zone == "list" and self.show_hints else 0)
+        return dict(x0=x0, x1=x1, T=T, y1=y1, list_bottom=list_bottom, kh=kh, kp=kp, keys_top=top, pitch=pitch,
                     side_x=x0 + 12 * pitch, label_y=label_y, list_y=label_y + 24 + 8)
 
     def key_rect(self, r, c, g=None):
@@ -232,7 +233,7 @@ class StationsScreen(Screen):
         return (g["x0"], g["list_y"] + (i - self.top) * PITCH, g["x1"] - g["x0"] - 12, ROW_H)
 
     def _scroll(self, g):
-        y1 = g["y1"] - (32 if self.zone == "list" else 0)
+        y1 = g["list_bottom"]
         view = max(1, (y1 - g["list_y"] + PITCH - ROW_H) // PITCH)
         if self.focus < self.top:
             self.top = self.focus
@@ -272,7 +273,7 @@ class StationsScreen(Screen):
         rows = self.rows
         view = self._scroll(g)
         x0, full, y0 = g["x0"], g["x1"] - g["x0"], g["list_y"]
-        y1 = g["y1"] - (32 if self.zone == "list" else 0)
+        y1 = g["list_bottom"]
         foc_i = self.focus if self.zone == "list" else -1
         clip = s.get_clip()
         s.set_clip((0, y0, 641, y1 - y0))

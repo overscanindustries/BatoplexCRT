@@ -152,6 +152,7 @@ class Input:
         self.queue = collections.deque()   # (action, is_repeat)
         self.held = {}            # dir -> time of the next repeat (s)
         self.down = set()         # every action whose button is down now
+        self.sources = {}         # action -> devices holding that action
         self.trig = {}            # (instance, axis) -> pressed
         self.trig_seen_rest = set()  # raw axes that have reported a value below 0
         self.controllers = {}
@@ -159,7 +160,6 @@ class Input:
         self.axis_dir = {}        # (instance, axis) -> dir
         self.combo_buttons = set()  # (controller, button)
         self._src = "kbd"         # the device of the event in handle(): OK_UP needs the same one
-        self.ok_src = None
         self.flushes = 0          # counts flush(): a pending OK from before one is dropped
         self.text = False         # set by the app each frame: the top screen takes text
         self.activity = False     # any button or key went down (the screensaver reads it)
@@ -234,15 +234,12 @@ class Input:
 
     def _press(self, a):
         self.last_device = "kbd" if self._src == "kbd" else "pad"
-        if a == OK:
-            if OK in self.down:               # a second device, or a key repeat: one press
-                return
-            self.down.add(OK)
-            self.ok_src = self._src
-            self.queue.append((OK_DOWN, False))
-            self.activity = True
+        if a == OK and OK in self.down:    # Ignore a second device or a key repeat.
             return
-        if a in DIRS:
+        self.sources.setdefault(a, set()).add(self._src)
+        if a == OK:
+            self.queue.append((OK_DOWN, False))
+        elif a in DIRS:
             if a not in self.held:
                 self.held[a] = self.clock() + tokens.REPEAT_DELAY_MS / 1000.0
                 self.queue.append((a, False))
@@ -251,13 +248,16 @@ class Input:
         self.down.add(a)
         self.activity = True
 
-    def _release(self, a):
-        if a == OK:                           # only the device that pressed it
-            if OK in self.down and self._src == self.ok_src:
-                self.down.discard(OK)
-                self.ok_src = None
-                self.queue.append((OK_UP, False))
+    def _release(self, a, disconnected=False):
+        devices = self.sources.get(a)
+        if not devices or self._src not in devices:
             return
+        devices.remove(self._src)
+        if devices:
+            return
+        del self.sources[a]
+        if a == OK and not disconnected:
+            self.queue.append((OK_UP, False))
         self.held.pop(a, None)
         self.down.discard(a)
 
@@ -350,12 +350,16 @@ class Input:
         elif t in (pygame.JOYDEVICEADDED, getattr(pygame, "CONTROLLERDEVICEADDED", -1)):
             self.scan()
         elif t in (pygame.JOYDEVICEREMOVED, getattr(pygame, "CONTROLLERDEVICEREMOVED", -1)):
-            # A wireless pad that drops out must not leave a direction held.
-            self.held.clear()
-            self.down.clear()
-            self.trig.clear()
-            self.axis_dir.clear()
             inst = getattr(e, "instance_id", None)
+            if inst is None:
+                return
+            for action in list(self.sources):
+                self._release(action, disconnected=True)
+            for axes in (self.trig, self.axis_dir):
+                for key in list(axes):
+                    if key[0] == inst:
+                        del axes[key]
+            self.trig_seen_rest = {key for key in self.trig_seen_rest if key[0] != inst}
             self.combo_buttons.discard((inst, "select"))
             self.combo_buttons.discard((inst, "start"))
             self.controllers.pop(inst, None)

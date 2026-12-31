@@ -62,6 +62,26 @@ class TestRepeat(unittest.TestCase):
         self.assertEqual(a[0], (inputs.RIGHT, False))
         self.assertTrue(all(r for _, r in a[1:]))
 
+    def test_removal_releases_only_the_disconnected_pad(self):
+        inp = inputs.Input()
+        inp.joys = {1: object(), 2: object()}
+        inp.handle(FakeEvent(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+        inp.handle(FakeEvent(pygame.JOYHATMOTION, instance_id=1, value=(1, 1)))
+        inp.handle(FakeEvent(pygame.JOYHATMOTION, instance_id=2, value=(1, 0)))
+        inp.handle(FakeEvent(pygame.JOYDEVICEREMOVED, instance_id=1))
+        self.assertNotIn(inputs.UP, inp.held)
+        self.assertIn(inputs.RIGHT, inp.held)
+        self.assertTrue(inp.is_held(inputs.OK))
+        drain(inp)
+        inp.handle(FakeEvent(pygame.KEYUP, key=pygame.K_RETURN))
+        self.assertEqual(drain(inp), [(inputs.OK_UP, False)])
+        inp.handle(FakeEvent(pygame.JOYBUTTONDOWN, instance_id=2, button=0))
+        drain(inp)
+        inp.handle(FakeEvent(pygame.JOYDEVICEREMOVED, instance_id=2))
+        self.assertFalse(inp.is_held(inputs.OK))
+        self.assertFalse(inp.held)
+        self.assertEqual(drain(inp), [])   # Disconnect must not confirm a selection.
+
     def test_no_repeat_before_delay(self):
         self.assertEqual(len(hold(60, 0.3)), 1)
 

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 os.environ.setdefault("BATOPLEX_HOME", tempfile.mkdtemp())
@@ -128,44 +129,35 @@ class TestWeather(unittest.TestCase):
         self.assertEqual(fr[0], bytes(12))
         self.assertEqual(fr[1][0], 4)                      # 0.3 inch = 7.6 mm: level 4
 
-    def test_pages_no_network_in_tests_and_music_rule(self):
-        from batoplex import weather
-        calls = []
-        real = weather._get
-        weather._get = lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(OSError("off"))
-        try:
+    def test_weather_sequence_and_observations(self):
+        with patch("batoplex.weather.load_cache", return_value={}), \
+                patch("batoplex.weather.save_cache"), patch("batoplex.weather._get") as get:
             sv, t = make("weather")
             w = sv.impl
-            sv.app.post = lambda fn: fn()
+            sv.inset = True
             self.assertFalse(sv.prefiltered)
             s = pygame.Surface((641, 480))
-            for f in range(30):
-                t[0] += tokens.FIELD_MS
-                if sv.update():
-                    sv.draw(s)
+            self.assertTrue(sv.update())
+            sv.draw(s)
             self.assertEqual(w.pages, ["none"])
-            w._fetched(({"name": "Den", "lat": 1, "lon": 2, "country": "US"}, "f", REPLY,
+            w._fetched(({"name": "Austin", "lat": 30.27, "lon": -97.74}, "f", REPLY,
                         {"hours": ["1 PM"], "cells": [[[0.1]] * 3] * 3}))
-            self.assertEqual(w.pages, ["current", "local", "extended", "precip"])
-            bands = 0
-            for f in range(60 * 45):                    # 45 s: each page, the crawl, the clock
-                t[0] += tokens.FIELD_MS
+            self.assertEqual(w.pages, ["current", "latest", "regional", "local", "later",
+                                       "extended", "almanac", "precip"])
+            self.assertEqual(w.observations[0], "Conditions at Austin")
+            for sec in (0, 4.9, 5, 14.9, 15, 30, 45, 60, 75, 90, 105, 120):
+                t[0] = sec * 1000
                 if sv.update():
                     sv.draw(s)
-                    bands += sv.band() is not None
-            self.assertGreater(bands, 1000)
-            # the wake stops only the playlist Weather started
-            mus = types.SimpleNamespace(session_id="x", active=True, stopped=0)
-            mus.stop = lambda: setattr(mus, "stopped", mus.stopped + 1)
-            sv.app.music = mus
-            w.music_sid = "y"
+                self.assertEqual(w.page, int(sec // 15) % 8)
+                if sec == 0:
+                    line = s.subsurface(w.footer.move(w.off)).copy()
+                if sec in (4.9, 5):
+                    actual = s.subsurface(w.footer.move(w.off))
+                    self.assertNotEqual(pygame.image.tobytes(actual, "RGB"),
+                                        pygame.image.tobytes(line, "RGB"))
             sv.close()
-            self.assertEqual(mus.stopped, 0)
-            w.music_sid = "x"
-            sv.close()
-            self.assertEqual(mus.stopped, 1)
-        finally:
-            weather._get = real
+            get.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -35,7 +35,8 @@ class TestRenderer(unittest.TestCase):
         self.r.show(overlay.BAR, 0, top, 641, 480 - top, lambda s: overlay.draw_bar(s, m, safe), sig=1)
         a = self.adds()[0]
         w, h, stride = a[7], a[8], a[9]
-        data = open(a[4], "rb").read()
+        with open(a[4], "rb") as f:
+            data = f.read()
         self.assertEqual(len(data), stride * h)
         self.assertEqual(stride, w * 4)
         self.assertTrue(all(max(data[i:i + 3]) <= data[i + 3] for i in range(0, len(data), 4 * 97)))
@@ -156,6 +157,18 @@ class TestGeometry(unittest.TestCase):
                         self.assertTrue(comp.contains(r), "%s outside %s" % (r, comp))
                         self.assertTrue(sr.contains(r), "%s outside safe %s" % (r, sr))
                     self.assertNotIn(tuple(C["dim"]), rec.colors)
+
+    def test_optional_playback_prompts(self):
+        safe = SAFES[0]
+        for enabled in (False, True):
+            start = pygame.Surface(overlay.card_rect(safe)[2:])
+            rec = overlay.draw_card(start, "Movie", show_hints=enabled)
+            self.assertIn("Starting…", rec.texts)
+            self.assertEqual("Cancel" in rec.texts, enabled)
+            card = pygame.Surface(overlay.upnext_card_rect(safe, show_hints=enabled)[2:])
+            rec = overlay.draw_upnext(card, {"show_hints": enabled, "count": 5})
+            self.assertIn("Starts in 5s", rec.texts)
+            self.assertEqual(any("B Stop" in t for t in rec.texts), enabled)
 
     def test_upnext_card_height_follows_its_content(self):
         hs = []

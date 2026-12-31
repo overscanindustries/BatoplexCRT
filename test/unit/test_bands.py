@@ -8,6 +8,7 @@ import tempfile
 import types
 import unittest
 import zlib
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 os.environ.setdefault("BATOPLEX_HOME", tempfile.mkdtemp())
@@ -396,18 +397,16 @@ class TestAppFrame(unittest.TestCase):
             frame("all three")
             self.assertEqual(len(bands), n + 4)               # each one a band pass
         app = fake_app()
-        app.saver = None
-        app.settings["screensaver_type"] = "art"         # Entertainment: the name takes bands
-        art, t = ["al1"], [0.0]
-        app.now_playing_art = lambda: art[0]
-        a.saver = app.saver = saver.Screensaver(app, clock=lambda: t[0] / 1000,
-                                                rng=random.Random(5), ms=lambda: t[0])
-        n = len(bands)
-        for k in range(300):
-            t[0] += tokens.FIELD_MS
-            art[0] = {100: None, 151: "al2", 250: None}.get(k, art[0])
-            frame("saver %d" % k)
-        self.assertGreater(len(bands) - n, 40)          # the name; the album art is prefiltered
+        t = [0.0]
+        with patch("batoplex.weather.load_cache", return_value={}), \
+                patch("batoplex.savers.weather.time.time", side_effect=lambda: 1800000000 + t[0]):
+            a.saver = app.saver = saver.Screensaver(app, clock=lambda: t[0], kind="weather",
+                                                    inset=True, ms=lambda: t[0] * 1000)
+            n = len(bands)
+            for k in range(10):
+                t[0] += 1
+                frame(f"weather clock {k}")
+            self.assertGreater(len(bands), n)
 
 
 class TestAppBand(unittest.TestCase):
@@ -429,52 +428,15 @@ class TestAppBand(unittest.TestCase):
 
 
 class TestSaverBand(unittest.TestCase):
-    def test_name_band_equals_a_full_pass(self):
-        """Entertainment's name fallback takes the frame filter in bands."""
-        pygame.display.init()
-        pygame.font.init()
-        app = fake_app()
-        app.settings["screensaver_type"] = "art"
-        app.sources = types.SimpleNamespace(saver_items=lambda st: [])
-        t = [0.0]
-        sv = saver.Screensaver(app, clock=lambda: t[0] / 1000, rng=random.Random(3),
-                               ms=lambda: t[0])
-        app.saver = sv
-        sv.update()
-        canvas = app.canvas
-        sv.draw(canvas)
-        f, ref = draw.FlickerFilter((641, 480)), draw.FlickerFilter((641, 480))
-        f.full(canvas, "normal")
-        bands = 0
-        for n in range(600):
-            t[0] += tokens.FIELD_MS
-            if not sv.update():
-                continue
-            sv.draw(canvas)
-            band = sv.band()
-            if band is None:
-                f.full(canvas, "normal")
-                continue
-            bands += 1
-            out = f.apply_rect(canvas, band, "normal")
-            self.assertEqual(pygame.image.tobytes(ref.apply(canvas, "normal"), "RGB"),
-                             pygame.image.tobytes(out, "RGB"))
-        self.assertGreater(bands, 250)
-
     def test_prefiltered_sprites_equal_the_frame_filter(self):
-        """Bounce (posters, logos, the name) and the album art: a frame of sprites filtered one
-        time equals the frame filter of the same frame drawn without it (objects apart)."""
+        """The filtered Bounce sprites must match the result of filtering the whole frame."""
         pygame.display.init()
         pygame.font.init()
-        for kind, art in (("posters", "posters"), ("dvd", "dvd"), ("name", "posters"),
-                          ("music", "dvd")):
+        for kind, art in (("posters", "posters"), ("dvd", "dvd"), ("name", "posters")):
             app = fake_app()
             from batoplex import saveropts
             app.settings["screensaver_type"] = "bounce"
             saveropts.put(app.settings, "bounce", "art", art)
-            saveropts.put(app.settings, "bounce", "music", "album")
-            alb = ["al1" if kind == "music" else None]
-            app.now_playing_art = lambda: alb[0]
             app.sources = types.SimpleNamespace(saver_items=lambda st: [
                 Item(str(i), "movie", "T", poster="sp%d" % i) for i in range(3)])
             frames = []

@@ -109,6 +109,29 @@ class Base(unittest.TestCase):
 
 
 class TestPlaylistScreen(Base):
+    def test_latest_grid_play_request_wins(self):
+        app, screen = self.make(entries(3))
+        for action in ("Play", "Shuffle"):
+            dict(plm.playlist_rows(screen, screen.pl))[action]()
+        app.posted.reverse()
+        self.drain(app)
+        self.assertEqual(app.played, [("music", 3, 0, True)])
+
+    def test_add_during_paging_invalidates_old_pages(self):
+        app = App(Sources(entries(201)))
+        pl = Item("77", "playlist", "List", server_id="S", extra={"kind": "audio"})
+        screen = plm.PlaylistScreen(app, pl)
+        app.push(screen)
+        app.posted.pop(0)()
+        old_page = app.posted.pop(0)
+        app.sources.items = entries(202)
+        screen.playlists_changed(pl)
+        self.drain(app)
+        old_page()
+        self.assertEqual(len(screen.tracks), 202)
+        self.assertTrue(screen.complete)
+
+
     def test_rows_are_places_with_no_disc_lines(self):
         app, s = self.make(entries(6))
         self.assertEqual(s.rows, [("track", i) for i in range(6)])

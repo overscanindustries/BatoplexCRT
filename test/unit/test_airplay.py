@@ -91,6 +91,8 @@ class AirPlayTests(unittest.TestCase):
             loop.terminate.assert_called_once()
 
     def test_music_panel(self):
+        from batoplex import draw, tokens
+        self.app.settings = {"safe": tokens.SAFE}
         self.app.top = Mock()
         self.app.overlay = Mock()
         with patch.object(self.out, "discover"):
@@ -101,3 +103,6 @@ class AirPlayTests(unittest.TestCase):
         self.assertEqual(menu.rows[1], ("1", "Kitchen  15%"))
         menu.handle(inputs.LEFT)
         self.assertEqual(menu.rows[1], ("1", "Kitchen  10%"))
+        with patch.object(menu, "draw_under"), patch.object(draw, "menu_panel") as panel:
+            menu.draw(None)
+        self.assertIn("Kitchen  10%", panel.call_args.args[3])

@@ -567,7 +567,7 @@ class GridView:
             line = self.empty_line() if callable(self.empty_line) else self.empty_line
             if not line and self.filters:
                 head = "No matching items"
-                line = ("Press Y to change or clear the filter" if self.scr.is_pad
+                line = ("Press Y to change or clear the filter" if self.scr.is_pad and self.scr.show_hints
                         else "Open Filter to change or clear")
             else:
                 head = self.empty

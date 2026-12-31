@@ -134,7 +134,7 @@ class PlayInfo:
     mode: str = "direct"                   # "direct" | "transcode"
     media_index: int = 0
     base_url: str = ""                     # server base, for external subtitle URLs
-    # Transcode. The stream starts at offset_s; mpv time 0 is offset_s.
+    # The stream or file starts at offset_s in the full title.
     offset_s: float = 0.0
     quality: str = ""                      # "" (original) | a target label: "8 Mbps 480p", ...
     conn: str = ""                         # "local" | "remote" | "relay"
@@ -146,6 +146,9 @@ class PlayInfo:
     # Music: the Plex loudness as mpv's fallback gain, and the peak limit.
     gain_db: Optional[float] = None        # None: no replaygain-fallback option
     gain_max_db: Optional[float] = None    # the highest gain this file's peak permits
+    # Multiple files. Select a file by title time. Its start_s is local to that file.
+    part_at: Optional[Callable[[float], "PlayInfo"]] = None
+    part_end_s: float = 0.0
 
 
 class NoProvider:

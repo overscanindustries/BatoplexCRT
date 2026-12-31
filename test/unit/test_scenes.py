@@ -1,4 +1,4 @@
-"""The pixel scenes: Night City events, Flying Objects, the art."""
+"""Tests for Aquarium and Shuffle."""
 import os
 import random
 import sys
@@ -45,8 +45,7 @@ class TestScenes(unittest.TestCase):
 
     def test_art_sheets_load(self):
         from batoplex.savers import aquarium as aq
-        for name, n in (("toaster", 4), ("tv", 4), ("toast", 1), ("decor", 5),
-                        ("land1", 5), ("land2", 5), ("vehicles", 5), ("fish_clown", 4), ("fish_tetra", 4),
+        for name, n in (("decor", 5), ("fish_clown", 4), ("fish_tetra", 4),
                         ("fish_angel", 4), ("puffball", 1), ("jelly", 1), ("frog", 4), ("critters", 5),
                         ("reefdecor", 6), ("big", 2), ("plants", 5), ("seaturtle", 4),
                         ("slider", 4), ("turn_seaturtle", 2), ("turn_slider", 2), ("wall_reef", 1),
@@ -58,52 +57,14 @@ class TestScenes(unittest.TestCase):
         old, savers.ART_DIR = savers.ART_DIR, tempfile.mkdtemp()
         savers._sheets.clear()
         try:
-            for kind in ("flying", "aquarium", "city"):          # an install with no art/
-                sv, t = make(kind)
-                for _ in range(20):
-                    t[0] += tokens.FIELD_MS
-                    sv.update()
-                sv.draw(pygame.Surface((641, 480)))
+            sv, t = make("aquarium")
+            for _ in range(20):
+                t[0] += tokens.FIELD_MS
+                sv.update()
+            sv.draw(pygame.Surface((641, 480)))
         finally:
             savers.ART_DIR = old
             savers._sheets.clear()
-
-    def test_city_events_one_at_a_time_and_each_ends(self):
-        sv, t = make("city", 4)
-        c = sv.impl
-        seen, starts = set(), []
-        for f in range(60 * 60 * 12):                       # 12 minutes at 60 fields
-            was = c.event
-            t[0] += tokens.FIELD_MS
-            sv.update()
-            if c.event is not None and was is None:
-                starts.append(t[0] / 1000.0)
-                seen.add(c.event["kind"])
-        self.assertGreaterEqual(len(starts), 3)
-        gaps = [b - a for a, b in zip(starts, starts[1:])]
-        self.assertTrue(all(gap >= 120 for gap in gaps), gaps)
-        for kind in ("ufo", "blimp", "train", "fireworks"):
-            c.event, c.sparks = None, []
-            c.start_event(kind)
-            for _ in range(60 * 90):                        # each ends within 90 s
-                t[0] += tokens.FIELD_MS
-                sv.update()
-                if c.event is None:
-                    break
-            self.assertIsNone(c.event, kind)
-
-    def test_flying_objects_kinds_and_respawn(self):
-        sv, t = make("flying", 2, objects="tvs")
-        f = sv.impl
-        self.assertEqual({o.kind for o in f.objs}, {"tv"})
-        for _ in range(60 * 60):
-            t[0] += tokens.FIELD_MS
-            sv.update()
-            for o in f.objs:
-                w, h = f._size(o.kind)
-                self.assertTrue(-w - 8 <= o.x <= f.W + 24 and -h - 24 <= o.y <= f.H + 8)
-        sv, t = make("flying", 2)
-        self.assertEqual({o.kind for o in sv.impl.objs} - {"toaster", "toast"}, set())
 
 
 class TestAquarium(unittest.TestCase):
@@ -680,39 +641,10 @@ class TestAquarium(unittest.TestCase):
         sv.draw(surf)
 
 
-class TestThreeD(unittest.TestCase):
+class TestShuffle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         pygame.init()
-
-    def test_maze_reachable_walker_exits_and_ray_distance(self):
-        from batoplex.savers import maze
-        rng = random.Random(5)
-        m = maze.make_maze(rng)
-        n = maze.SIZE
-        seen, todo = {(1, 1)}, [(1, 1)]
-        while todo:
-            x, y = todo.pop()
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                q = (x + dx, y + dy)
-                if m[q[1]][q[0]] == 0 and q not in seen:
-                    seen.add(q)
-                    todo.append(q)
-        self.assertTrue(all((2 * i + 1, 2 * j + 1) in seen for i in range(n) for j in range(n)))
-        sv, t = make("maze", 5)
-        z = sv.impl
-        first = z.m
-        for _ in range(60 * 60 * 20):                       # 20 minutes: it reaches the exit
-            t[0] += tokens.FIELD_MS
-            sv.update()
-            if z.m is not first:
-                break
-        self.assertIsNot(z.m, first)
-        z.m = [[1, 1, 1], [1, 0, 1], [1, 1, 1]]
-        z.x, z.y = 1.5, 1.5
-        for ang in (0.0, 1.5707963, 3.14159265):
-            d, _side, _u = z.cast(ang)
-            self.assertAlmostEqual(d, 0.5, places=3)
 
     def test_shuffle_changes_on_time_never_twice_and_set_never_empty(self):
         sv, t = make("shuffle", 3, every=5)

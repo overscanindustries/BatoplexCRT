@@ -144,9 +144,6 @@ class Canvas240:
     def set_items(self, items):
         pass
 
-    def first_box(self):
-        return None
-
     def update(self, t, now):
         from .. import tokens
         slot = int(t / (2 * tokens.FIELD_MS) + 1e-6)   # 1e-6: float sums of FIELD_MS
