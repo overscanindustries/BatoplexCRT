@@ -110,6 +110,7 @@ To launch automatically with Batocera, enable **Settings > Account & System > St
 <summary>Credits</summary>
 
 - [240-MP](https://github.com/anthonycaccese/240-MP) by Anthony Caccese, whose Plex and `mpv` integration inspired this project.
+- [MisterZine](https://github.com/matijaerceg/misterzine-on-device) by Matija Erceg, for CRT UX inspiration.
 - [mpv](https://mpv.io), [pygame](https://www.pygame.org), and [Batocera](https://batocera.org).
 - [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) and the [MilkDrop preset authors](native/THIRD-PARTY.md#milkdrop-presets) for the optional music visualizer.
 - [Barlow](https://github.com/jpt/barlow), [Noto Sans JP](https://github.com/notofonts/noto-cjk) (Digital Rain subset), and [Liberation Sans Bold](https://github.com/liberation-fonts/liberation-fonts) (SIL OFL 1.1).
