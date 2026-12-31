@@ -1722,17 +1722,24 @@ class PlexProvider:
 
         return part_at(start), full, media
 
+    def preview(self, part_id, ms):
+        path = "/library/parts/%d/indexes/sd/%d" % (int(part_id), max(0, int(ms)))
+        return _request(self.base + path, self.h(), timeout=2, raw=True)
+
     def _part_info(self, full, part, duration, start):
         streams = part.get("Stream") or []
         audio = sorted([s for s in streams if s.get("streamType") == 2 and "index" in s],
                        key=lambda s: s["index"])
         subs = [s for s in streams if s.get("streamType") == 3]
         emb = sorted([s for s in subs if "index" in s and not s.get("key")], key=lambda s: s["index"])
+        indexes = part.get("indexes")
+        previews = isinstance(indexes, str) and "sd" in map(str.strip, indexes.split(","))
         pi = PlayInfo(url=self.base + part["key"], headers={"X-Plex-Token": self.token},
                       duration_ms=duration, start_s=start,
                       title=full.hero_title if full.type != "episode" else
                       " • ".join(x for x in (full.show_title, _ep_code(full)) if x),
                       part_id=part.get("id"), tracks=tracks.parse(part),
+                      has_previews=previews,
                       markers=tracks.parse_markers(full.extra["raw"]), base_url=self.base)
         for n, s in enumerate(audio, 1):
             if s.get("selected"):

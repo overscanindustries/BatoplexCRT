@@ -149,6 +149,7 @@ class PlayInfo:
     # Multiple files. Select a file by title time. Its start_s is local to that file.
     part_at: Optional[Callable[[float], "PlayInfo"]] = None
     part_end_s: float = 0.0
+    has_previews: bool = False
 
 
 class NoProvider:

@@ -1840,6 +1840,13 @@ class TestChannelQa(Base):
         self.c.tick()
         return m
 
+    def test_seek_preview_does_not_hide_live_banner(self):
+        from batoplex import overlay
+        sf = FakeSurfer()
+        sf.banner = lambda *args, **kw: {"frac": 0.25, "title": "News"}
+        self.start(sf)
+        self.assertIn(overlay.BANNER, self.c.ov.shown)
+
     def test_skips_count_in_a_row(self):
         m = self.start()
         for _k in range(playback.CH_SKIPS + 1):

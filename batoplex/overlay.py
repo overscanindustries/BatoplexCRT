@@ -22,6 +22,7 @@ from .tokens import C
 L = log.get("overlay")
 
 BAR, PANEL, TOAST, SKIP = 0, 1, 2, 3
+PREVIEW = 10
 FRAME0 = 4                   # 4..7: focus frame edges around the small Up Next video
 ALPHA = tokens.OVERLAY_ALPHA
 FEATHER = (58, 172)          # first rows of an edge: the [1 2 1] response, so no edge flicker
@@ -267,6 +268,32 @@ def icon(surf, name, x, y, col):
 
 def _icon(name):
     return lambda surf, x, y, col, n=name: icon(surf, n, x, y, col)
+
+
+def preview_rect(safe, bar, target, duration):
+    w, h = tokens.SEEK_PREVIEW
+    left, right = safe["left"], tokens.CANVAS_W - safe["right"]
+    center = left + round((right - left) * target / duration)
+    top = bar_top(safe) if bar else mini_top(safe)
+    return max(left, min(center - w // 2, right - w)), top - h - tokens.PREVIEW_GAP, w, h
+
+
+def preview_image(data):
+    """Decode on the display thread. Keep the entire frame inside the preview."""
+    import io
+    try:
+        img = pygame.image.load(io.BytesIO(data), "frame.jpg")
+        w, h = tokens.SEEK_PREVIEW
+        box = img.get_rect().fit((0, 0, w, h))
+        return pygame.transform.smoothscale(img, (box.w, _even(box.h)))
+    except (ValueError, TypeError, pygame.error):
+        return None
+
+
+def draw_preview(surf, img):
+    rect = img.get_rect(center=surf.get_rect().center)
+    rect.y = _even(rect.y)
+    surf.blit(img, rect)
 
 
 def bar_top(safe):

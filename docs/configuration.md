@@ -48,6 +48,8 @@ Some televisions crop the red boxes in **Classic Grid**. Compare opposite edges 
 
 ## Playback
 
+Hold **Left** or **Right** to move through a video. A preview appears above the time bar if the Plex server has preview images for the file. Release the button to play from the selected time.
+
 Press **Start / Menu** during video playback for:
 
 - **Display Mode** (saved per movie or show; select the device default to clear):

@@ -119,6 +119,7 @@ MOVIES = [movie("101", "Widescreen Test Movie", 2001, 60000, 1.78, WIDE_STREAMS,
     [movie(str(110 + i), "Filler Movie %d" % i, 1980 + i, 60000, 1.33, WIDE_STREAMS, str(110 + i))
      for i in range(1, 60)]
 # Ratings: the old fields on movie 101, a Rating array on 111, none on others.
+MOVIES[0]["Media"][0]["Part"][0]["indexes"] = "sd"
 MOVIES[0].update(rating=8.7, ratingImage="rottentomatoes://image.rating.ripe",
                  audienceRating=9.1, audienceRatingImage="rottentomatoes://image.rating.upright",
                  Director=[dict(d) for d in DIRECTOR],
@@ -601,10 +602,14 @@ class H(BaseHTTPRequestHandler):
                  "Metadata": [live(MOVIES[9])]},
                 {"hubIdentifier": "movie.similar", "title": "More Like This",
                  "Metadata": [live(x) for x in MOVIES[1:4]]}]}})
-        if p == "/photo/:/transcode":
-            data = photo(q.get("url", ""), int(q["width"]), int(q["height"]))
+        preview = re.fullmatch(r"/library/parts/101/indexes/sd/(\d+)", p)
+        if p == "/photo/:/transcode" or preview:
+            if preview:
+                data = photo("/preview/ms/" + preview.group(1), 160, 90)
+            else:
+                data = photo(q.get("url", ""), int(q["width"]), int(q["height"]))
             self.send_response(200)
-            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Type", "image/png" if data.startswith(b"\x89PNG") else "image/jpeg")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             return self.wfile.write(data)

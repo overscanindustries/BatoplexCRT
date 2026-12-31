@@ -225,6 +225,8 @@ class Session:
         self.opts = {}                 # play_info options: mode, retry
         self.base_s = 0.0              # time of the current stream or part in the title
         self.part_loading = False
+        self.preview_busy = False
+        self.preview_failed = set()
         self.tc_tried = False          # rule 5 or 6 already moved this file to transcode
         self.tc_stopped = False
         self.stalls = []               # rule 6: [(start, end)] of paused-for-cache
@@ -2225,6 +2227,39 @@ class PlaybackController:
                 "scrub_s": sc["target"] if sc else None, "scrub_speed": speed, "markers": markers,
                 "chapters": [t for t, _ in self.chapter_list if t > 0.5]}
 
+    def _preview(self, s, O):
+        """Allow one request at a time. Never show a result from a previous seek."""
+        sc, pi = self.scrub, s.pi
+        if not sc or sc["target"] is None or not pi or not self.duration_s:
+            return None
+        target = sc["target"]
+        part = pi.part_at(target) if pi.part_at else pi
+        if not part.has_previews or not part.part_id or part.part_id in s.preview_failed:
+            return None
+        # Only multipart files have part-relative indexes. Transcode offsets are unrelated.
+        ms = round(1000 * (target - (part.offset_s if pi.part_at else 0)))
+        key = (part.part_id, ms)
+        # Keep the last frame at its original time until the next frame arrives.
+        last = sc.get("frame") if sc.get("frame_key", (None,))[0] == part.part_id else None
+        if sc.get("frame_key") == key or s.preview_busy:
+            return last
+        s.preview_busy = True
+
+        def done(data):
+            s.preview_busy = False
+            if self.s is not s or self.scrub is not sc or s.pi is not pi:
+                return
+            img = O.preview_image(data) if data else None
+            if img is None:
+                s.preview_failed.add(part.part_id)
+            else:
+                sc["frame_key"], sc["frame"], sc["frame_time"] = key, img, target
+
+        def post(data):
+            self._post(s.gen, lambda current: done(data) if current else None)
+        self.run(lambda: s.provider.preview(*key), post, lambda e: post(None))
+        return last
+
     def _render(self):
         ov, s = self.ov, self.s
         if ov is None or s is None:
@@ -2311,6 +2346,15 @@ class PlaybackController:
                 panel_top = y
         else:
             ov.hide(O.SKIP)
+        img = self._preview(s, O) if (self.session == PLAYING and panel_top is None
+                                      and not ov.text_mode and not self._banner_on()) else None
+        if img is None:
+            ov.hide(O.PREVIEW)
+        else:
+            rect = O.preview_rect(safe, self.bar, self.scrub["frame_time"], self.duration_s)
+            ov.show(O.PREVIEW, *rect, lambda surf: O.draw_preview(surf, img),
+                    sig=(s.gen, self.scrub["frame_key"], rect))
+            panel_top = rect[1]
         if self.session != PLAYING:
             ov.hide(O.BAR)
             return
