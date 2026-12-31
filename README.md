@@ -1,163 +1,122 @@
 <h1 align="center"><img src="art/batoplex-logo.png" width="480" alt="BatoplexCRT"></h1>
 
-<p align="center"><strong>A Plex client for Batocera and 4:3 cathode-ray tube (CRT) televisions at 480i.</strong></p>
+<p align="center"><strong>A Plex client built for Batocera and 4:3 CRT TVs.</strong></p>
 
 <p align="center">
-  Batocera 43 (x86_64) · 480i &amp; 576i · Controller, Keyboard &amp; Remote · MIT
+  Batocera 43 (x86_64) · 480i &amp; 576i · Controller, Remote &amp; Keyboard · MIT
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md">Release notes</a> ·
   <a href="#features">Features</a> ·
   <a href="#screen-savers">Screen savers</a> ·
   <a href="#install">Install</a> ·
   <a href="#controls">Controls</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a> ·
-  <a href="SECURITY.md">Security</a>
+  <a href="CHANGELOG.md">Release notes</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-| ![Home screen with Continue Watching](docs/images/home.png) | ![Movie detail page](docs/images/detail.png) |
+| ![Home screen with Continue Watching](docs/images/home.png) | ![Movie detail page for The Last Orbit](docs/images/detail.png) |
 |---|---|
 
-**BatoplexCRT** draws a 640 × 480 interface with large text and thick lines.
-Use a controller to browse Plex, play music, or build a channel guide from your own library.
-Calibrate the picture on your television to keep controls and subtitles in view.
+**BatoplexCRT** renders a native 640×480 interface tuned for interlaced 4:3 televisions, plays video through `mpv`, turns your Plex libraries into live TV channels, and ships with built-in CRT calibration patterns and retro screen savers.
 
 ## Features
 
-### Built for 480i CRTs
+### Made for interlaced CRTs
 
-- **Anti-flicker layout** — Drawn natively at 640×480 with 2–4 px horizontal lines, text snapped to even scanlines, and an optional **Flicker Filter**.
-- **Screen Calibration & Test Patterns** — Dial in overscan corners, subtitle height and size, and pixel shape right on the TV, then check black level (PLUGE), geometry, sharpness, and interlace with built-in test patterns.
-- **Per-title Display Mode** — BatoplexCRT remembers **Full Picture**, **Partial Zoom**, or **Zoom to Fill** for each movie or show while keeping 4:3 video undistorted.
+- Native 640×480 layout with large type, 2–4 px horizontal lines, even-scanline snapping, and an optional Flicker Filter (`Off`, `Light`, `Normal`).
+- On-TV **Screen Calibration** for overscan corners, subtitle height and size, and pixel aspect ratio.
+- Nine built-in **Test Patterns** (Classic Grid, Monoscope, Black Level / PLUGE, White Level, Gray Ramp, SMPTE Color Bars, Color Purity, Sharpness, and Fine Detail) with on-screen setup guides and live Flicker Filter preview.
+- Per-title **Display Mode** (`Full Picture`, `Partial Zoom`, `Zoom to Fill`) that keeps 4:3 video undistorted while remembering your framing choice per movie or show.
 
-### Plex, controller-first
-
-- **Multi-server Home & Search** — Unified Continue Watching, Recently Added, Recently Played, and Search across owned and shared servers, plus your Plex **Watchlist** matched to what's available on your servers.
-- **Libraries & Title pages** — Sortable, filterable poster grids with A–Z jump, Recommendations, Collections, and Categories. Title pages show ratings, cast & crew, trailers, extras, similar titles, and optional show theme music.
-- **Video playback with `mpv`** — Skip Intro and Skip Credits, chapter jumps, audio & subtitle switching, Up Next countdown, Passout Protection, Rewind on Resume, and **Original** or **480p** server conversion (fixed bitrate or **Automatic**).
-- **[Videos in multiple files](docs/configuration.md#videos-in-multiple-files)** — Play, seek, and resume across files as one title at original quality.
-- **Plex Home profiles** — Switch users with PIN protection or enable **Automatically Sign In**. Each profile keeps its own pinned libraries, playback preferences, and appearance.
-
-### Channels, music & radio
-
-- **[Channels](docs/configuration.md#channels)** — Turn your library into live TV. Auto-generate themed channels and marathons or schedule custom time blocks, then surf with an on-screen Mini-Guide or Full Guide.
-- **Background Music** — Keep music playing while you browse, with album playback, Library Radio, volume leveling (ReplayGain), shuffle, repeat, **Play Queue** for music, and **Video Queue** & **Playlists** for video.
-- **[Internet Radio](docs/configuration.md#radio)** — Search, preview, and save stations directly on the TV, or bring your own `radio.m3u`.
-- **[Music Visualizer](docs/configuration.md#visualizer)** — Watch the audio spectrum while music or radio plays.
-
-### Themes and audio
-
-- **Themes & Button Hints** — Three high-contrast CRT themes (`Stock`, `Midnight`, and `Hearth`), standardized 12-hour clocks, and optional **Button Hints** throughout the app.
-- **Night Audio & Sleep Timer** — Compress sudden volume spikes and lift dialogue for late-night watching (toggleable live from the playback menu), and stop playback after a set duration or at the end of an episode, video, or track.
-
-| Episode selection | Theme selection |
+| Live TV Channels guide | Monoscope CRT test pattern |
 |:---:|:---:|
-| ![Season and episode list](docs/images/episodes.png) | ![Midnight theme preview](docs/images/themes.png) |
+| ![Channels EPG guide showing themed channels and schedule](docs/images/channels.png) | ![Monoscope CRT geometry and beam-alignment test pattern](docs/images/test-patterns.png) |
+
+### Plex browsing and playback
+
+- Multi-server Home, Search, and Watchlist across owned and shared servers, plus Plex Home profiles with PIN support and optional auto sign-in.
+- Sortable, filterable libraries with A–Z jump, Recommendations, Collections, and Categories. Title pages include ratings, cast & crew, trailers, extras, similar titles, and optional show theme music.
+- `mpv` playback with Skip Intro and Skip Credits, chapter jumps, audio and subtitle switching, Up Next countdown, Passout Protection, Rewind on Resume, Night Audio (dialogue lift and dynamic range compression), and a Sleep Timer.
+- Supports direct play (including [multi-part files](docs/configuration.md#multi-part-videos)) or server transcoding at `Original`, `Automatic`, or fixed SD bitrates (480p/576p).
+
+### Live TV channels, music, and radio
+
+- **[Channels](docs/configuration.md#channels):** Auto-generate themed channels (Sitcoms, Cartoons, Sci-Fi, Horror, 80s/90s TV, Anime, marathons) or build custom daily schedules, then channel-surf with an on-screen Mini-Guide or full EPG guide.
+- **Music & Queues:** Keep music playing in the background while you browse, with album playback, Library Radio, ReplayGain volume leveling, shuffle, repeat, and editable music and video queues and playlists.
+- **[Internet Radio](docs/configuration.md#radio) & [Visualizer](docs/configuration.md#visualizer):** Search, preview, and save stations on the TV (or add your own `radio.m3u`), with an automatic audio spectrum visualizer during playback.
+- **Themes:** Three high-contrast CRT palettes (`Stock`, `Midnight`, `Hearth`).
+
+| Episode list | Midnight theme |
+|:---:|:---:|
+| ![Season and episode list for Below the Tide](docs/images/episodes.png) | ![Midnight theme preview](docs/images/themes.png) |
 
 ## Screen savers
 
-Open **Settings > Screen Saver > Type** to preview all six screen savers.
-Select **Preview Full Screen** to see your choice on the television.
+Preview and customize all six screen savers in **Settings > Screen Saver** (default: **Aquarium** after 5 minutes). Use **Shuffle** to rotate through your picks every 5, 10, or 30 minutes.
 
 | Aquarium | Weather |
 |:---:|:---:|
-| ![Fish, shrimp, and a snail in a planted tank](docs/images/aquarium.png) | ![Local Weather with sample conditions for Austin](docs/images/weather.png) |
-| Choose a tank style, lighting, and feeding frequency. | See local conditions, forecasts, regional maps, and radar. |
+| ![Animated 16-bit planted aquarium with fish, shrimp, and bubbles](docs/images/aquarium.gif) | ![Animated 1990s cable-TV style local weather forecast](docs/images/weather.gif) |
+| 16-bit pixel-art planted tank with day/night lighting and feeding. | 1990s cable-TV forecast loop with regional maps, radar, and scrolling ticker. |
 
 | Bounce | Digital Rain |
 |:---:|:---:|
-| ![The default DVD Video logo on a black screen](docs/images/bounce.png) | ![Columns of green characters on a black screen](docs/images/digital-rain.png) |
-| The **DVD Video Logo** changes color at each edge. You can also select library posters. | Choose the characters, color, size, speed, and density. |
+| ![Animated DVD Video logo bouncing and changing color](docs/images/bounce.gif) | ![Animated green katakana digital rain](docs/images/digital-rain.gif) |
+| Color-changing DVD Video logo or posters from your pinned libraries. | Falling katakana, Latin, or binary columns with customizable color and density. |
 
 | Pong | Starfield |
 |:---:|:---:|
-| ![Two paddles and a ball on the Pong court](docs/images/pong.png) | ![Stars moving out from the center of the screen](docs/images/starfield.png) |
-| Watch two paddles play to 11 points. | Watch stars move toward you from the center of the screen. |
-
-### Screen saver settings
-
-| Settings > Screen Saver | Screen Saver > Type |
-|:---:|:---:|
-| ![Aquarium with Customize, Start After, and Preview Full Screen](docs/images/screen-saver-settings.png) | ![All six screen savers and Shuffle, with a live Bounce preview](docs/images/screen-saver-types.png) |
-
-New installations start **Aquarium** after five minutes of inactivity.
-Use **Shuffle** to switch between selected screen savers every 5, 10, or 30 minutes.
-See [screen saver options](docs/configuration.md#screen-saver) for the Bounce and Shuffle settings.
+| ![Animated classic Pong attract mode](docs/images/pong.gif) | ![Animated 3D starfield screen saver](docs/images/starfield.gif) |
+| Classic attract-mode rally with burn-in drift protection. | 1990s desktop starfield rendered natively at 240p. |
 
 ## Install
 
-<a href="art/batoplex-cover.png"><img src="art/batoplex-cover.png" align="right" width="176" alt="BatoplexCRT cover with a television and video cassette against mint and purple stripes"></a>
+Requires **Batocera 43 (`x86_64`)** already set up for CRT output (typically with [Batocera-CRT-Script](https://github.com/ZFEbHVUE/Batocera-CRT-Script)), a Plex Media Server, and SSH access to your Batocera box. BatoplexCRT does not configure 15 kHz video output itself; it installs under `/userdata` and leaves your system overlay and video modes untouched.
 
-Use **Batocera 43 (`x86_64`)**, a Plex Media Server, and a controller, keyboard, or media remote.
-Installation requires Secure Shell (SSH) access to Batocera.
+1. Download `batoplex-1.0.0.tar.gz` and `batoplex-1.0.0.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases).
+2. Follow the [installation guide](docs/install.md) to verify the archive and run `install.sh` over SSH.
+3. Open **Ports > BatoplexCRT** in EmulationStation and link your account at [plex.tv/link](https://plex.tv/link).
 
-1. Open [Releases](https://github.com/overscanindustries/BatoplexCRT/releases) for **1.0 beta** (version `1.0.0`).
-2. Download `batoplex-1.0.0.tar.gz` and `batoplex-1.0.0.tar.gz.sha256` under **Assets**.
-3. Follow the [verification and installation instructions](docs/install.md#verify-the-archive).
-4. Open **Ports > Batoplex** in EmulationStation.
-5. Enter the code at [plex.tv/link](https://plex.tv/link).
-
-If the installer is unavailable, [build it from source](docs/install.md#build-from-source).
-For an existing installation, read the [update instructions](docs/install.md#update).
-
-BatoplexCRT keeps its files under `/userdata` and leaves your video modes unchanged.
-To start it with Batocera, enable **Settings > Account & System > Start on Boot**.
-
-<br clear="right">
+To launch automatically with Batocera, enable **Settings > Account & System > Start on Boot**. See [docs/install.md](docs/install.md#update) for updates, removal, and building from source.
 
 ## Controls
 
-| Button | Browse | Playback | Channels |
+| Button | Browse | Video playback | Channels |
 |---|---|---|---|
-| **D-pad** | Move | Left/Right −10 s / +30 s (hold to scrub); Up/Down opens control bar | Up/Down changes channel |
-| **A** | Select (hold for options) | Open control bar; press again to pause | Info banner; press again to pause |
-| **B** | Back (side panel on Home; **B** closes panel opened via **Left**) | Close visible controls. Press once with controls hidden to stop. | Close banner, then open guide |
-| **X** | Sort (library), episode details, pin (More), preview (Radio) | Audio track | — |
-| **Y** | Search (Home), filter (library, Watchlist), mark played | Subtitles | — |
-| **LB / RB** | Previous / next tab, season, or library | — | **LB** last channel; **RB** Mini-Guide over picture |
+| **D-pad / Stick** | Move | Left/Right −10 s / +30 s (hold to scrub); Up/Down opens bar | Up/Down changes channel |
+| **A / OK** | Select (hold for menu) | Open control bar; press again to pause | Info banner; press again to pause |
+| **B / Back** | Back (opens side panel on Home) | Close controls, or stop playback | Close banner, then open guide |
+| **X** | Sort, episode details, pin, or preview radio | Audio track | — |
+| **Y** | Search (Home), filter, or mark played | Subtitles | — |
+| **LB / RB** | Previous / next tab, season, or library | — | **LB** last channel; **RB** Mini-Guide |
 | **LT / RT** | Previous / next letter (library) | Previous / next chapter | — |
-| **Menu** | Options for focused item, then Settings | Playback menu | Mini-Guide, Full Guide, and channel options |
+| **Start / Menu** | Item options, then Settings | Playback menu | Guide and channel options |
 | **Hotkey + Start** | Exit | Stop | Stop |
 
-- **Now Playing:** **B** returns while music keeps playing, **LT/RT** skip tracks, **Y** opens the visualizer, and **Down** accesses shuffle, repeat, and the queue.
-- **Keyboard & media remote:** Arrow keys move, **Enter** selects, **Esc** / **Backspace** goes back, **Space** opens Menu, and media keys control music playback.
+- **Now Playing:** **B** keeps music playing while you browse, **LT / RT** skip tracks, **Y** opens the visualizer, and **Down** opens the queue.
+- **Media remotes & keyboards:** Arrow keys move, **Enter** selects, **Esc / Backspace** goes back, **Space** or **M** opens Menu, **Q / E** (or **PageUp / PageDown**) map to **LB / RB**, and **[ / ]** map to **LT / RT**. Standard USB remote media keys (Play/Pause, Stop, Next, Previous, Rewind, Fast Forward) work directly, and basic remotes can reach every action through **Menu**.
 
-## Known limitations
+## Compatibility & notes
 
-- BatoplexCRT supports 480i and scales to 576i. It does not support 240p.
-- Videos in multiple files require direct playback. Select **Original** if you normally use a fixed streaming quality.
-- Automated tests cover 720 × 576. We need more reports from users with 576i televisions.
-- The beta uses the mpv spectrum visualizer. It requires `parec` and does not include projectM or MilkDrop presets.
-- The experimental [AirPlay client and bridge](tools/airplay/README.md) are available only in the source checkout.
-
-## Tested hardware
-
-BatoplexCRT has been tested on **Batocera 43.1** with a **Radeon R9 380X** at **641×480i** on a **14-inch CRT** over component video.
-
-[Submit a hardware report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=hardware_report.yml) to share your results.
-For a problem, [file a bug report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=bug_report.yml).
-Remove private details from screenshots and log excerpts. [Report security issues privately](SECURITY.md).
+- Targets **Batocera 43 (`x86_64`)** at **480i** and scales cleanly to **576i** (240p is not supported).
+- The built-in audio spectrum visualizer uses `mpv` and `parec`. Optional [projectM / MilkDrop builds](native/THIRD-PARTY.md) and an experimental [AirPlay bridge](tools/airplay/README.md) are available from source.
+- Have a working setup or hit an issue? Submit a [hardware report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=hardware_report.yml) or [bug report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=bug_report.yml), and please scrub private addresses/tokens from logs. Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 
 <details>
 <summary>Credits</summary>
 
-- [240-MP](https://github.com/anthonycaccese/240-MP) by Anthony Caccese, whose Plex and `mpv` integration was the reference design for this project.
+- [240-MP](https://github.com/anthonycaccese/240-MP) by Anthony Caccese, whose Plex and `mpv` integration inspired this project.
 - [mpv](https://mpv.io), [pygame](https://www.pygame.org), and [Batocera](https://batocera.org).
-- [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) for the optional source build.
-- [Barlow](https://github.com/jpt/barlow) fonts by The Barlow Project Authors (SIL OFL 1.1).
-- [Noto Sans JP](https://github.com/notofonts/noto-cjk) (SIL OFL 1.1), a subset for the Digital Rain screen saver.
-- [Liberation Sans Bold](https://github.com/liberation-fonts/liberation-fonts) for Weather (SIL OFL 1.1).
-- [Weather data providers](docs/configuration.md#weather) and [map and artwork credits](art/NOTICE.md).
-
-Contributors used [Claude Code](https://claude.com/claude-code) and Codex for development, tests, and documentation.
+- [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) for optional source builds.
+- [Barlow](https://github.com/jpt/barlow), [Noto Sans JP](https://github.com/notofonts/noto-cjk) (Digital Rain subset), and [Liberation Sans Bold](https://github.com/liberation-fonts/liberation-fonts) (SIL OFL 1.1).
+- [Weather data providers](docs/configuration.md#weather) and [map & artwork notices](art/NOTICE.md).
 
 </details>
 
 ## License
 
-The application uses the [MIT license](LICENSE). Fonts use the SIL Open Font License 1.1.
-See the [optional projectM license and build instructions](native/THIRD-PARTY.md).
+BatoplexCRT is licensed under the [MIT License](LICENSE). Bundled fonts use the SIL Open Font License 1.1; see [native/THIRD-PARTY.md](native/THIRD-PARTY.md) for optional projectM licensing.
 
 <sub>Not affiliated with Plex, Inc. or the Batocera project. Plex is a trademark of Plex, Inc. The DVD Video logo is a trademark of DVD Format/Logo Licensing Corporation. See [art/NOTICE.md](art/NOTICE.md).</sub>
