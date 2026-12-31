@@ -155,16 +155,30 @@ class EpisodeScreen(Screen):
                 f = done.get((e.server_id, e.id)) or done.get((None, e.id))
                 if f:
                     e.view_offset_ms = f["position_ms"]
-                    watched = f["watched"] if exact else (f["watched"] or e.watched)
-                    if watched != e.watched:
-                        for se in self.seasons:
-                            if se.id == season_id:
-                                se.viewed_leaf_count = max(0, se.viewed_leaf_count + (1 if watched else -1))
-                                se.watched = bool(se.leaf_count) and se.viewed_leaf_count >= se.leaf_count
-                    e.watched = watched
+                    e.watched = f["watched"] if exact else (f["watched"] or e.watched)
+        if files and reload and show_id and self.app.settings["four_three_only"]:
+            self._refresh_counts()
         if files and not exact:
             self.follow(files[-1]["item_id"], files[-1].get("server_id"))
         self.anim = True
+
+    def _refresh_counts(self):
+        # Playback can include hidden episodes. Read the totals without moving focus.
+        self.count_gen = gen = getattr(self, "count_gen", 0) + 1
+        load = self.load_gen
+
+        def done(rows):
+            if gen != self.count_gen or load != self.load_gen:
+                return
+            counts = {row.id: row for row in rows}
+            for se in self.seasons:
+                fresh = counts.get(se.id)
+                if fresh is not None:
+                    se.watched = fresh.watched
+                    se.leaf_count = fresh.leaf_count
+                    se.viewed_leaf_count = fresh.viewed_leaf_count
+            self.anim = True
+        self.run_bg(lambda: self.prov.seasons(self.show_id), done)
 
     def _reload_all(self):
         """Seasons and episodes again, the focus on the same episode."""

@@ -1144,9 +1144,9 @@ class PlexProvider:
             path = "/library/sections/%d/recentlyAdded" % sid
             try:
                 mc = self._home_get(state, path, start=0, size=24)
+                items = self._browse(mc, sid)
             except PlexError:
                 continue
-            items = self._browse(mc, sid)
             if items:
                 rows.append(Row("recent-%d" % sid, "Recently Added in %s" % s["title"], items))
         try:

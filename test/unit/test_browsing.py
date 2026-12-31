@@ -200,6 +200,21 @@ class BrowseTests(unittest.TestCase):
         self.assertEqual(self.p.first_characters(self.lib), [("A", 1), ("C", 2)])
         self.assertEqual(self.p.library_page(self.lib, "titleSort", {}, 2, 2)[0][0].id, "217")
 
+    def test_failed_episode_scan_keeps_other_home_rows(self):
+        self.app.settings["four_three_only"] = True
+        self.p.sections = [{"id": 5, "type": "show", "title": "Series"}]
+
+        def get(path, *args, **kwargs):
+            if path == "/hubs/continueWatching/items":
+                return {"Metadata": [movie(1, 1.33)]}
+            if path.endswith("/recentlyAdded"):
+                return {"Metadata": [{"type": "show", "ratingKey": "7"}]}
+            if path.endswith("/all"):
+                raise plex.PlexError("offline")
+            return {}
+        self.p.get = get
+        self.assertEqual([r.key for r in self.p.home_rows()], ["continue"])
+
     def test_filter_scans_when_the_first_hub_page_has_no_matches(self):
         self.app.settings["four_three_only"] = True
         self.p.sections = [{"id": 6, "type": "movie", "title": "Movies"}]
@@ -270,8 +285,15 @@ class BrowseTests(unittest.TestCase):
         self.assertIn("Mark Season as Played", dict(page.menu_items()))
         page.apply_files([{"item_id": "1", "watched": True}], exact=True)
         self.assertIn("Mark Season as Unplayed", dict(page.menu_items()))
+        # App.mark_watched changes the shared episode before it reports success.
+        page.eps["1"][0].watched = False
         page.apply_files([{"item_id": "2", "position_ms": 0, "watched": False}], exact=True)
+        worker.call_args.args[1]([Item("1", "season", "Season 1", leaf_count=2, viewed_leaf_count=1)])
         self.assertIn("Mark Season as Played", dict(page.menu_items()))
+        page.apply_files([{"item_id": "3", "position_ms": 0, "watched": True}])
+        worker.call_args.args[1]([Item("1", "season", "Season 1", leaf_count=2, viewed_leaf_count=2,
+                                      watched=True)])
+        self.assertIn("Mark Season as Unplayed", dict(page.menu_items()))
 
     def test_mixed_show_and_unknown_ratio(self):
         self.app.settings["four_three_only"] = True
