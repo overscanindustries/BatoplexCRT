@@ -109,11 +109,14 @@ def fit_logo(surf, w, h):
     if not box.w or not box.h:
         return None
     surf = surf.subsurface(box)
-    scale = min(1, w / box.w, h / box.h)
+    # Plex sizes the whole PNG. Fit its visible contents after trimming the padding.
+    scale = min(tokens.LOGO_MAX_SCALE, w / box.w, h / box.h)
     size = (round(box.w * scale), int(box.h * scale) & ~1)
-    if size[1] < tokens.LOGO_MIN_H or size[0] < tokens.LOGO_MIN_H:
+    if size[0] < tokens.LOGO_MIN[0] or size[1] < tokens.LOGO_MIN[1]:
         return None
-    img = pygame.transform.smoothscale(surf, size)
+    # Reserve two pixels for a dark edge on bright backdrops.
+    scale = min((size[0] - 4) / box.w, (size[1] - 4) / box.h)
+    img = pygame.transform.smoothscale(surf, (round(box.w * scale), int(box.h * scale) & ~1))
     # A small sample bounds the cost even for a large source image.
     sample = pygame.transform.smoothscale(img, (32, 16))
     visible = 0
@@ -122,7 +125,16 @@ def fit_logo(surf, w, h):
             r, g, b, a = sample.get_at((x, y))
             if a >= 48 and (3 * r + 6 * g + b) >= 850:
                 visible += 1
-    return img if visible >= 16 else None
+    if visible < 16:
+        return None
+    out = pygame.Surface(size, pygame.SRCALPHA)
+    x, y = img.get_rect(center=out.get_rect().center).topleft
+    shade = img.copy()
+    shade.fill((0, 0, 0, 200), special_flags=pygame.BLEND_RGBA_MULT)
+    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+        out.blit(shade, (x + dx, y + dy), special_flags=pygame.BLEND_RGBA_MAX)
+    out.blit(img, (x, y))
+    return out
 
 
 class ImageCache:

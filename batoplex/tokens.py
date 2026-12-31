@@ -50,13 +50,15 @@ FONT_FILES = {
 # Spacing scale: 4 / 8 / 12 / 20 / 48, all y and heights on the 4 px grid.
 HOME = {
     "title_w": 360,
-    "poster": (112, 168), "poster_f": (128, 192), "poster_mid": (120, 180),
+    "poster": (112, 168), "poster_f": (124, 184), "poster_mid": (118, 176),
     "gap": 20, "pitch": 132,
     "gap_title_meta": 4, "gap_hero_row": 20, "gap_label_row": 12, "row_bottom_inset": 8,
-    "hero_top_min": 16,
+    "hero_top_min": 8,
 }
-LOGO = (300, 80)
-DETAIL_LOGO = (240, 40)
+LOGO = (HOME["title_w"], 100)
+LOGO_MIN = (64, 32)
+LOGO_MAX_SCALE = 3
+DETAIL_LOGO = (320, 40)
 EPISODE_LOGO = (200, 28)
 LOGO_MIN_H = 18
 LOGO_WAIT = 250               # ms to wait for a logo before showing a stable text title

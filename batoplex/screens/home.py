@@ -383,7 +383,7 @@ class HomeScreen(Screen):
 
     def _geo(self):
         sf, H = self.safe, tokens.HOME
-        hint_pad = 32 if (not self.embedded and self.show_hints) else H["row_bottom_inset"]
+        hint_pad = 32 if self.show_hints else H["row_bottom_inset"]
         bottom = 480 - sf["bottom"] - hint_pad   # outline ends 4 px inside safe
         ftop = bottom - FH
         label_y = ftop - H["gap_label_row"] - 24
@@ -570,7 +570,14 @@ class HomeScreen(Screen):
         if not show_meta:
             g = dict(g, title_bottom=g["meta_y"] + 28)
         episode = self.backdrop and it.type == "episode" and it.title
-        if episode and not show_meta:
+        single_line = g["label_y"] - g["title_min_top"] < 28
+        if single_line:
+            # The library tabs and maximum margins leave one line above the posters.
+            self.reset_logo()
+            title = it.title if episode else it.hero_title
+            draw.text(s, title + " • " + self.row.title, "label", C["text"], g["x"], g["label_y"],
+                      w=sw, shadow_safe=self.safe)
+        elif episode and not show_meta:
             self.reset_logo()
             # With large margins only a single line fits below the top bar.
             line = " • ".join(p for p in (ep_code(it, sep=" "), it.title, it.show_title) if p)
@@ -595,7 +602,8 @@ class HomeScreen(Screen):
                 if not episode or draw.width(line, "label") <= mw:
                     meta = line
             draw.text(s, meta, "label", C["text2"], g["x"], g["meta_y"], w=mw, shadow_safe=self.safe)
-        self._draw_label(s, g)
+        if not single_line:
+            self._draw_label(s, g)
         self._draw_row(s, g)
         if self.fade_img is not None and self.row_fade.active:
             self.fade_img.set_alpha(int(self.row_fade.value))

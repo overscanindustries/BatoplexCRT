@@ -95,11 +95,42 @@ class BrowseTests(unittest.TestCase):
 
     def test_logo_bounds_and_fallback(self):
         img = images.fit_logo(mark(), *tokens.LOGO)
-        self.assertEqual(img.get_size(), (240, 80))
+        self.assertEqual(img.get_size(), (300, 100))
         self.assertTrue(img.get_flags() & pygame.SRCALPHA)
         for bad in (mark("black"), pygame.Surface((110, 60)),
                     pygame.Surface((100, 50), pygame.SRCALPHA), mark().subsurface((15, 15, 10, 10))):
             self.assertIsNone(images.fit_logo(bad, *tokens.LOGO))
+
+    def test_embedded_posters_clear_the_button_hints(self):
+        app = self.app
+        app.settings["button_hints"] = True
+        app.settings["safe"] = dict.fromkeys(tokens.SAFE, 72)
+        item = self.p._item(movie(1, 1.33))
+        for extra, backdrop in ((0, False), (40, True)):
+            page = HomeScreen(app, rows=[Row("row", "Recent", [item])], embedded=True,
+                              top_extra=extra, backdrop=backdrop)
+            page.draw(app.canvas)
+            self.assertLess(page._row_rect().bottom, 480 - page.safe["bottom"] - 24)
+
+    def test_padded_logo_uses_the_space_above_the_smaller_poster(self):
+        app = self.app
+        movie_item = self.p._item(movie(1, 1.33))
+        home = HomeScreen(app, rows=[Row("recent", "Recent", [movie_item])])
+        padded = pygame.Surface((720, 200), pygame.SRCALPHA)
+        padded.fill("white", (300, 80, 120, 40))
+        img = images.fit_logo(padded, *tokens.LOGO)
+        self.assertEqual(img.get_size(), (300, 100))
+        self.assertEqual(img.get_at((150, 50)), pygame.Color("white"))
+        self.assertGreater(img.get_at((150, 0)).a, 150)
+        self.assertLess(img.get_at((150, 0)).r, 40)
+        app.images.kept[(movie_item.logo, *tokens.LOGO)] = img
+        home.draw(app.canvas)
+        rect = home.logo_layer[1]
+        self.assertEqual(rect.size, (300, 100))
+        self.assertGreaterEqual(rect.top, home.safe["top"] + 24)
+        self.assertLess(rect.bottom, home._geo()["meta_y"])
+        for normal, selected in zip(tokens.HOME["poster"], tokens.HOME["poster_f"]):
+            self.assertAlmostEqual(selected / normal, 1.1, delta=0.01)
 
     @patch("batoplex.plex._request")
     def test_logo_fetch_uses_the_series_and_original_server(self, req):
@@ -118,6 +149,7 @@ class BrowseTests(unittest.TestCase):
         self.assertTrue(url.startswith("https://other/photo/:/transcode?"))
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
         self.assertEqual((q["url"], q["format"], q["minSize"]), (path, "png", "0"))
+        self.assertEqual((int(q["width"]), int(q["height"])), (720, 200))
 
     @patch.object(Screen, "run_bg")
     def test_pending_logo_never_flashes_the_text_title(self, worker):
@@ -185,7 +217,7 @@ class BrowseTests(unittest.TestCase):
         with patch.object(draw, "text", wraps=draw.text) as txt:
             home.draw(app.canvas)
             self.assertIn("S1 E1 • Blue Water • 16m left", [c.args[1] for c in txt.call_args_list])
-        self.assertEqual(home.logo_layer[1].height, 80)
+        self.assertEqual(home.logo_layer[1].height, 100)
         app.pre = app.canvas.copy()
         app.comp = app.canvas.copy()
         app.pg, app._mode = pygame, "normal"

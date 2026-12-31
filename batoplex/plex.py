@@ -712,12 +712,13 @@ class PlexProvider:
     def logo(self, ref, w, h):
         path = ref.path
         if not path:
-            # A hub may omit Image. Ask for the show once, after focus settles.
+            # A hub may omit Image. Resolve the title on the artwork worker.
             mc = self.get("/library/metadata/" + urllib.parse.quote(ref.key, safe=""), timeout=4)
             path = _logo_path((mc.get("Metadata") or [{}])[0])
         if not path:
             return None
-        q = urllib.parse.urlencode({"width": w, "height": h, "minSize": 0, "upscale": 0,
+        # Extra resolution keeps padded logos sharp when the client trims the border.
+        q = urllib.parse.urlencode({"width": 2 * w, "height": 2 * h, "minSize": 0, "upscale": 0,
                                     "format": "png", "url": path})
         return _request(self.base + "/photo/:/transcode?" + q, self.h(), timeout=5, raw=True)
 
