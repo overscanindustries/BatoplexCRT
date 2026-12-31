@@ -9,7 +9,9 @@
   under the repository's MIT license. The first drafts came from an image model. Each
   sheet was then reduced to a pixel grid and a small palette and checked by hand. No sprite,
   frame or palette is taken from another screen saver.
-- `batoplex-cover.png`, `batoplex-icon.png` and `batoplex-logo.png` are original project artwork generated with Google Nano Banana 3 through OpenRouter.
+- Google Nano Banana 3 generated `batoplex-icon.png` and `batoplex-logo.png` through OpenRouter.
+- `batoplex-cover.png` combines the original television icon and lettering with printed stripes and a video cassette.
+  OpenAI generated the initial design. Codex drew the stripes, shadows, and cassette in Swift.
 - The Classic aquarium uses the `saver/classic_*.png` sprites under the project MIT license.
 - OpenAI generated `theme-preview.png` for the fictional movie *The Last Orbit*.
 
