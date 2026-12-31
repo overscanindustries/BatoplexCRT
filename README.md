@@ -73,7 +73,7 @@ Preview and customize all six screen savers in **Settings > Screen Saver** (defa
 
 ## Install
 
-Requires **Batocera 43 (`x86_64`)**, a Plex Media Server, and SSH access to your Batocera box. Everything installs under `/userdata` and leaves your system overlay and video modes untouched.
+Requires **Batocera 43 (`x86_64`)** already set up for CRT output (typically with [Batocera-CRT-Script](https://github.com/ZFEbHVUE/Batocera-CRT-Script)), a Plex Media Server, and SSH access to your Batocera box. BatoplexCRT does not configure 15 kHz video output itself; it installs under `/userdata` and leaves your system overlay and video modes untouched.
 
 1. Download `batoplex-1.0.0.tar.gz` and `batoplex-1.0.0.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases).
 2. Follow the [installation guide](docs/install.md) to verify the archive and run `install.sh` over SSH.
