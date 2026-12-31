@@ -575,6 +575,10 @@ class ServersScreen(Screen):
         rows.append(("reconnect", "reconnect", "Reconnect Servers", ""))
         return rows
 
+    def focus_identity(self):
+        rows = listlayout.items(self._rows())
+        return rows[min(self.focus, len(rows) - 1)][:2]
+
     def handle(self, a):
         its = listlayout.items(self._rows())
         if a == inputs.BACK:
@@ -591,7 +595,7 @@ class ServersScreen(Screen):
             r = its[max(0, min(self.focus, len(its) - 1))]
             if r[0] == "reconnect":
                 self.app.toast("Reconnecting servers…")
-                self.app._connect_others()
+                self.app._connect_others(include_home=True)
             elif r[0] == "srv":
                 sid = r[1]
                 home_id = getattr(self.app.sources, "home_id", None)
@@ -688,7 +692,7 @@ class CalibrateScreen(Screen):
                 if dy:
                     floor = cal["bottom"] + tokens.CAL_SUB_GAP
                     value = aspect.subtitle_bottom(st) - dy * tokens.CAL_STEP
-                    cal["subtitle"] = 0 if value <= floor else value
+                    cal["subtitle"] = max(floor, value)
                 if dx:
                     cur = aspect.subtitle_scale(st)
                     idx = min(range(len(self.SUB_SCALES)),

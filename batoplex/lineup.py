@@ -135,7 +135,7 @@ def needs_pools(cache, plan, now, tz):
     """True when schedule.freeze() would take new pools: no usable cache, a new rule revision,
     a later broadcast date, or a stale cache (a fetch failed). Else the tape only grows."""
     if not isinstance(cache, dict) or cache.get("v") != schedule.VERSION \
-            or cache.get("rev") != plan.rev:
+            or cache.get("rev") != plan.rev or not schedule.cache_covers_start(cache, now):
         return True
     try:
         cd = date.fromisoformat(cache["date"])

@@ -247,6 +247,9 @@ class AirPlay:
         output = self
 
         class RoomMenu(MenuScreen):
+            def row_labels(self):
+                return [label for _, label in self.rows]
+
             def refresh(self):
                 cur_k = self.rows[self.focus][0] if self.rows else None
                 self.rows = output.rows()

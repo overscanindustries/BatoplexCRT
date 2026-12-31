@@ -173,6 +173,50 @@ class TestSeek(TcBase):
 
 
 class TestQualityAndTracks(TcBase):
+    def test_transcoded_channel_keeps_server_tracks(self):
+        from batoplex.model import Track
+        from test_playback import FakeSurfer
+        p = TcProvider(auto_mode="transcode")
+        c = self.make(provider=p)
+        sf = FakeSurfer()
+        sf.prov = p
+        c.play_channel(sf.tune("a"), p, sf)
+        c.tick()
+        sub = Track(kind="sub", id=1, language_code="eng", forced=True)
+        audio = Track(kind="audio", id=2, language_code="eng", selected=True)
+        c.s.pi.tracks = [sub, audio]
+        m = self.mpvs[0]
+        m.fire("file-loaded")
+        c.tick()
+        self.assertIsNone(c.s.sub)
+        c.action(inputs.Y)
+        c.tick()
+        self.assertIsNone(c.s.sub)
+        self.assertIn("subtitles", c.toast[0].lower())
+        self.assertEqual(len(self.loads(m)), 1)
+        self.assertNotIn("streams", p.names())
+
+    def test_latest_track_reply_owns_memory(self):
+        from batoplex.model import Track
+        from batoplex.tracks import Memory
+        with tempfile.TemporaryDirectory() as folder:
+            memory = Memory(os.path.join(folder, "memory.json"))
+            c = self.make(provider=TcProvider(auto_mode="transcode"), memory=memory)
+            self.item = Item("1", "episode", "Episode", show_id="23", duration_ms=600000)
+            self.start()
+            c.tick()
+            self.runner.sync = False
+            en = Track(kind="sub", id=1, language_code="eng")
+            fr = Track(kind="sub", id=2, language_code="fra")
+            c.s.pi.tracks = [en, fr]
+            c.choose_track("sub", en)
+            c.choose_track("sub", fr)
+            replies = [(fn(), done) for fn, done, _ in self.runner.jobs]
+            for value, done in reversed(replies):
+                done(value)
+            c.tick()
+            self.assertEqual(memory.get(c._mem_key(c.s))["sub"]["lang"], "fra")
+
     def test_quality_row_switches_at_the_position(self):
         p = TcProvider()
         self.make(provider=p)
@@ -230,6 +274,21 @@ class TestQualityAndTracks(TcBase):
 
 
 class TestRules(TcBase):
+    def test_player_exit_and_socket_close_start_one_retry(self):
+        c = self.make(provider=TcProvider())
+        c.play(self.item, self.p)
+        c.tick()
+        self.runner.sync = False
+        self.mpvs[0].fire("shutdown")
+        self.mpvs[0].fire("ipc-closed")
+        c.tick()
+        self.runner.run_all()
+        c.tick()
+        self.assertEqual(len(self.mpvs), 2)
+        self.assertTrue(c.safe_mode)
+        c.shutdown()
+        self.assertFalse(self.mpvs[-1].alive)
+
     def test_rule5_third_try_converts(self):
         p = TcProvider()
         self.make(provider=p)

@@ -9,6 +9,7 @@ session_id) and provider.scrobble(item). A completed track scrobbles; a skipped 
 at 90 % or more. Worker results carry the session number, and a result for an old session is
 dropped (sign-out, profile switch, a video start).
 """
+import copy
 import random
 import threading
 import time
@@ -46,6 +47,16 @@ def _find(seq, x):
     return next((i for i, y in enumerate(seq) if y is x), None)
 
 
+def _entries(items, existing=()):
+    """Give each occurrence a distinct identity in both queue orders."""
+    seen = {id(t) for t in existing}
+    entries = []
+    for t in items:
+        entries.append(copy.copy(t) if id(t) in seen else t)
+        seen.add(id(t))
+    return entries
+
+
 class MusicController:
     def __init__(self, audio, clock=time.monotonic, run=_thread_runner, post=None, toast=None,
                  rng=random):
@@ -60,6 +71,7 @@ class MusicController:
         self.index = 0
         self.state = "idle"             # idle | loading | playing | paused
         self.pos_s, self.dur_s = 0.0, 0.0
+        self.confirmed_s = 0.0          # only mpv can confirm the position after a seek
         self.shuffle, self.repeat = False, "off"
         self.sleep_end = lambda: False       # the app: Sleep Timer is at End of Track
         self.stamp = lambda: None            # the app: its source generation (src_gen)
@@ -130,8 +142,8 @@ class MusicController:
         self.sid += 1
         self.provider = provider
         self.servers = {i.server_id for i in items}   # Play Next / Add to Queue take only these
-        self.items = list(items)
-        self.order = list(items)                 # the order with shuffle off
+        self.items = _entries(items)
+        self.order = list(self.items)            # the order with shuffle off
         self.index = max(0, min(index, len(items) - 1))
         self.shuffle, self.errors = False, 0
         self.session_id = str(uuid.uuid4())
@@ -147,7 +159,7 @@ class MusicController:
         video that starts next)."""
         if not self.active:
             return
-        t, pos, prov, sess = self.track, self.pos_s, self.provider, self.session_id
+        t, pos, prov, sess = self.track, self.confirmed_s, self.provider, self.session_id
         self.sid += 1
         self.state, self.next_item, self.paused_at = "idle", None, None
         self.live, self.retry_at, self.gone, self.adv_by = False, None, None, None
@@ -172,7 +184,7 @@ class MusicController:
             self.adv_by, self.at_end = None, True   # opens the next track (resume)
         self.audio.music_pause(True)
         self.state, self.paused_at = "paused", self.clock()
-        self._report(self.track, "paused", self.pos_s)
+        self._report(self.track, "paused", self.confirmed_s)
         self._changed()
 
     def resume(self):
@@ -189,17 +201,13 @@ class MusicController:
             return
         self.audio.music_pause(False)
         self.state, self.paused_at = "playing", None
-        self._report(self.track, "playing", self.pos_s)
+        self._report(self.track, "playing", self.confirmed_s)
         self._changed()
 
     def next(self):
         if not self.active or (self.live and len(self.items) < 2):
             return
-        ni = self._next_index(manual=True)
-        if ni is None:
-            self.stop()
-            return
-        self._skip(ni)
+        self._skip(self._next_index(manual=True))
 
     def prev(self):
         if not self.active:
@@ -256,18 +264,20 @@ class MusicController:
         if not self.active or not items:
             return
         at = self.index + 1
-        self.items[at:at] = list(items)
+        entries = _entries(items, self.items)
+        self.items[at:at] = entries
         cur = _find(self.order, self.items[self.index])
         cur = len(self.order) - 1 if cur is None else cur
-        self.order[cur + 1:cur + 1] = list(items)
+        self.order[cur + 1:cur + 1] = entries
         self._refresh_next()
         self._changed()
 
     def add(self, items):
         if not self.active or not items:
             return
-        self.items += list(items)
-        self.order += list(items)
+        entries = _entries(items, self.items)
+        self.items += entries
+        self.order += entries
         self._refresh_next()                  # the last track gets a next one
         self._changed()
 
@@ -313,8 +323,9 @@ class MusicController:
 
     def clear_upcoming(self):
         """Keep only the currently playing track and drop all other queued tracks."""
-        if not self.active or len(self.items) <= 1:
+        if not self.active:
             return
+        self.refill, self.refilling = None, False
         cur = self.track
         self.items = [cur] if cur is not None else []
         self.order = list(self.items)
@@ -338,7 +349,7 @@ class MusicController:
             L.info("music: next entry came too late: open it")
             self._finish()
         if self.state == "playing" and now - self.last_report >= REPORT_EVERY_S:
-            self._report(self.track, "playing", self.pos_s)
+            self._report(self.track, "playing", self.confirmed_s)
         if self.state == "paused" and self.paused_at is not None and \
                 now - self.paused_at >= PAUSE_END_S:
             L.info("music paused for %d s: stop", PAUSE_END_S)
@@ -372,7 +383,7 @@ class MusicController:
         self.refilling, sess, fn = True, self.session_id, self.refill
 
         def done(tracks):
-            if not self.active or self.session_id != sess:
+            if not self.active or self.session_id != sess or self.refill is not fn:
                 return
             self.refilling = False
             if tracks:
@@ -381,7 +392,7 @@ class MusicController:
                 self.refill = None               # nothing more: the queue ends
 
         def fail(e):
-            if not self.active or self.session_id != sess:
+            if not self.active or self.session_id != sess or self.refill is not fn:
                 return
             L.info("music: station refill failed: %s", e)
             self.refilling, self.refill = False, None
@@ -391,6 +402,7 @@ class MusicController:
         """Open items[i] now. The track info comes from a worker. The next entry follows from
         its own worker (_refresh_next), so its lookup never delays or fails this track."""
         self.index, self.state, self.pos_s = i, "loading", 0.0
+        self.confirmed_s = 0.0
         self.retry_at, self.adv_by, self.at_end = None, None, False
         self.dur_s = (self.items[i].duration_ms or 0) / 1000.0
         self._maybe_refill()
@@ -460,7 +472,7 @@ class MusicController:
 
     def _skip(self, i):
         """A skip: the old track is not complete (scrobble only at 90 %)."""
-        old, pos = self.track, self.pos_s
+        old, pos = self.track, self.confirmed_s
         if self.live:
             self.retry_at, self.errors = None, 0
             if self.gone is not None and self.gone is old and len(self.items) > 1:
@@ -472,6 +484,9 @@ class MusicController:
         dur_ms = (old.duration_ms or self.dur_s * 1000) if old is not None else 0
         if dur_ms and pos * 1000 >= SCROBBLE_AT * dur_ms:
             self._scrobble(old)
+        if i is None:
+            self.stop(report=False)          # the last track already got its stopped report
+            return
         self.sid += 1                       # drop the old session's pending results
         self._load(i)
 
@@ -480,7 +495,7 @@ class MusicController:
         self.adv_by = None
         old = self.track
         if old is not None:
-            self._report(old, "stopped", self.dur_s or self.pos_s)
+            self._report(old, "stopped", self.dur_s or self.confirmed_s)
             self._scrobble(old)
         nxt, self.next_item = self.next_item, None
         ni = self._next_index()
@@ -491,6 +506,7 @@ class MusicController:
             return
         self.audio.music_drop_first()
         self.index, self.pos_s, self.errors = ni, 0.0, 0
+        self.confirmed_s = 0.0
         self.dur_s = (self.items[ni].duration_ms or 0) / 1000.0
         self._maybe_refill()
         self.last_report = self.clock()
@@ -507,7 +523,7 @@ class MusicController:
         if self._next_index() is None:
             self.stop()
             return
-        self._report(t, "stopped", self.dur_s or self.pos_s)
+        self._report(t, "stopped", self.dur_s or self.confirmed_s)
         self._skip_to_next()
 
     def _skip_to_next(self):
@@ -573,7 +589,7 @@ class MusicController:
                     self._changed()
             elif p == "time-pos" and d is not None:
                 old = int(self.pos_s)
-                self.pos_s = float(d)
+                self.pos_s = self.confirmed_s = float(d)
                 if self.live and self.pos_s >= LIVE_OK_S:
                     self.errors = 0              # the stream plays: a later drop retries again
                 if int(self.pos_s) != old:

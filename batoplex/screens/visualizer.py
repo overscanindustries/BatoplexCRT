@@ -87,15 +87,19 @@ class VisualizerScreen(Screen):
 
     def update(self):
         m = self.app.music
-        if not m.active:
-            if self.saver_mode:                 # the art screensaver takes over at once
+        if not m.active or (self.saver_mode and m.state == "paused"):
+            if self.saver_mode:
                 d = self.app.saver_delay_s()
                 if d is not None:
                     self.app.idle_t -= d
             self.close()
             return False
         if self._started and not self.vis.active:
-            self.close()                        # the engine stopped (B in its window, crash)
+            # If the window closes outside the app, the underlying saver
+            # would start the visualizer again on the next frame.
+            if self.saver_mode and not self.vis.unavailable:
+                self.app.drop_saver()
+            self.close()
             return False
         running = self.vis.state == "running"
         if running:

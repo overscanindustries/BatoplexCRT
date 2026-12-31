@@ -27,6 +27,10 @@ MEDIA_KEYS = ("playpause", "play", "pause", "next", "prev", "stop")
 L = log.get("app")
 
 
+def use_music_visualizer(app):
+    return app.music.state in ("playing", "loading") and not app.visualizer.unavailable
+
+
 def band_union(parts):
     """The band of a frame: the union of its parts; None (a full pass) when there is no part
     or a part is None."""
@@ -99,6 +103,7 @@ class App:
         self.audio = audio.AudioPlayer(self.settings["mpv"], extra=aud)
         from .music import MusicController
         self.src_gen = 0              # the source generation: late server results are dropped
+        self.pending_playlist_play = None
         self.music = MusicController(self.audio, post=self.post, toast=self.toast)
         from .sleep import SleepTimer
         self.sleep = SleepTimer()
@@ -636,9 +641,9 @@ class App:
         from . import plex
         return plex.pick_connection(cid, server, override, self.settings["allow_insecure_local"])
 
-    def _connect_others(self, servers=None):
-        """Connect every other server of the account in the background:
-        each joins Sources when it answers; a server that does not answer stays out."""
+    def _connect_others(self, servers=None, include_home=False):
+        """Connect other servers, and Home on a manual retry, in the background.
+        Each server joins Sources when it answers."""
         from . import plex
         tok = self.resource_token()
         if not tok:
@@ -646,9 +651,9 @@ class App:
         cid, gen = self.secrets.get("client_id"), self.src_gen
         home_p = getattr(self.sources, "home", None)
 
-        def one(srv):
+        def one(srv, refresh_home):
             try:
-                url = self._pick_server(cid, srv)
+                url = self._pick_server(cid, srv, self.settings["server_url"] if refresh_home else "")
             except plex.PlexError as e:
                 L.info("server unavailable: %s", type(e).__name__)
                 return
@@ -659,7 +664,7 @@ class App:
             except plex.AuthError as e:
                 L.info("server refused the token: %s", type(e).__name__)
                 return
-            self.post(lambda: self._add_server(gen, srv, url, p))
+            self.post(lambda: self._add_server(gen, srv, url, p, refresh_home))
 
         def work():
             try:
@@ -670,28 +675,30 @@ class App:
             # Read the home id here, after the server list: /identity may have answered. The
             # server in use comes first: it can stand in for the saved one.
             home = getattr(home_p, "server_id", None) or self.secrets.get("server_id")
-            if not home:
+            if not home and not include_home:
                 # An old auth.json without the home id, and /identity has not answered:
                 # the home server is the one with the stored name.
                 name = self.secrets.get("server_name")
                 srvs = [r for r in srvs if not (name and r.get("owned") and r.get("name") == name)]
             for srv in srvs:
-                if srv.get("id") and srv["id"] != home:
-                    threading.Thread(target=one, args=(srv,), daemon=True).start()
+                if srv.get("id") and (include_home or srv["id"] != home):
+                    threading.Thread(target=one, args=(srv, srv["id"] == home), daemon=True).start()
         threading.Thread(target=work, daemon=True).start()
 
-    def _add_server(self, gen, srv, url, p):
+    def _add_server(self, gen, srv, url, p, refresh_home=False):
         if gen != self.src_gen or self.sources is None:
             return                                   # signed out or reconnected meanwhile
-        if srv["id"] == getattr(self.sources.home, "server_id", None):
+        if not refresh_home and srv["id"] == getattr(self.sources.home, "server_id", None):
             return                                   # the home server (its id came late)
         p.server_name, p.owned = srv.get("name") or "", bool(srv.get("owned"))
-        self.sources.add(p)
+        self.sources.add(p, self.sources.home_id if refresh_home else None)
+        if refresh_home:
+            self.images.clear_failed()
         servers = self.secrets.v.setdefault("servers", {})
         servers[srv["id"]] = {"name": srv.get("name"), "token": srv["token"], "url": url,
                               "owned": bool(srv.get("owned"))}
         self.secrets.save()                          # a background save: a failure only logs
-        L.info("additional server connected")
+        L.info("home server reconnected" if refresh_home else "additional server connected")
         self.lineup.server_added()
         self.watchlist.server_added(srv["id"])
         if self.saver is not None:
@@ -699,7 +706,7 @@ class App:
         for scr in self.stack:
             if hasattr(scr, "sources_changed"):
                 scr.sources_changed()
-        if self.settings.pins(srv["id"]):            # its pinned items join Home now
+        if refresh_home or self.settings.pins(srv["id"]):
             from .screens.home import HomeScreen
             for scr in self.stack:
                 if isinstance(scr, HomeScreen) and scr.library is None and scr.loader:
@@ -749,6 +756,10 @@ class App:
             srv, url, p, servers = res
             away = self._away_home(srv, servers)
             if not away:                             # a stand-in is for this session only
+                previous = self.secrets.get("server_id")
+                if previous and previous != srv["id"]:
+                    # The account no longer lists the previous Home server.
+                    self.secrets.v.get("servers", {}).pop(previous, None)
                 self.secrets.set(server_token=srv["token"], server_url=url,
                                  server_name=srv["name"], server_id=srv["id"])
             else:
@@ -905,6 +916,9 @@ class App:
         from .model import Item
         from .screens.detail import DetailScreen
         from .screens.episodes import EpisodeScreen
+        if it.type in ("season", "show", "episode") and self.sources.strict(it.server_id) is None:
+            self.toast("Server offline")
+            return
         if it.type == "library":
             from .screens.library import LibraryScreen
             self.push(LibraryScreen(self, it))
@@ -928,7 +942,7 @@ class App:
         elif it.type == "show":
             self.push(EpisodeScreen(self, it.id, it.title, show=it))
         elif it.type == "season":
-            tgt = Item(id="", type="season", title="", season_id=it.id)
+            tgt = Item(id="", type="season", title="", season_id=it.id, server_id=it.server_id)
             self.push(EpisodeScreen(self, it.show_id, it.show_title, focus_episode=tgt))
         elif it.type == "episode" and it.show_id:
             self.push(EpisodeScreen(self, it.show_id, it.show_title, focus_episode=it))
@@ -988,6 +1002,9 @@ class App:
 
     def go_to_show(self, it):
         from .screens.episodes import EpisodeScreen
+        if self.sources.strict(it.server_id) is None:
+            self.toast("Server offline")
+            return
         self.push(EpisodeScreen(self, it.show_id, it.show_title, focus_episode=it))
 
     def open_settings(self, panel=None):
@@ -1116,6 +1133,7 @@ class App:
         """A video session. queue: a fixed queue (a playlist or the local video queue) whose
         current item is item; its items go to their own servers."""
         from .screens.system import PlayingScreen
+        self.pending_playlist_play = None
         if not self.playback.available:
             self.toast("Video player isn't available")
             return
@@ -1274,7 +1292,7 @@ class App:
         if self.playing and self.playback.s is not None:
             return ("video", id(self.playback.s))
         if self.music.active:
-            return ("music", self.music.session_id)
+            return ("music", self.music.session_id, id(self.music.track))
         return None
 
     def _sleep_tick(self):
@@ -1443,6 +1461,7 @@ class App:
         preview from Add Stations, with no change of screen."""
         if self.playing or not stations:
             return
+        self.pending_playlist_play = None
         self._theme_played = self._theme_want
         self.audio.stop(fade=False)
         self.music.play_live(stations, index)
@@ -1476,6 +1495,7 @@ class App:
         when that screen is gone (sign-out, profile switch) or a video plays."""
         if not items or self.playing or (origin is not None and origin not in self.stack):
             return
+        self.pending_playlist_play = None
         self._theme_played = self._theme_want
         self.audio.stop(fade=False)
         servers = {i.server_id for i in items}
@@ -1495,6 +1515,9 @@ class App:
     def open_album_of(self, track):
         """The track's album, with the focus on the track."""
         from .screens.album import AlbumScreen, album_of
+        if self.sources.strict(track.server_id) is None:
+            self.toast("Server offline")
+            return
         if track.album_id:
             self.push(AlbumScreen(self, album_of(track), follow=track.id))
 
@@ -1511,12 +1534,6 @@ class App:
         lib = Item(id=str(it.section_id or ""), type="library", title="",
                    section_id=it.section_id, server_id=it.server_id)
         self.push(GridScreen(self, lib, artist.title, artist=artist))
-
-    def now_playing_art(self):
-        """The playing track's art ref for the screensaver; None when paused
-        or idle."""
-        t = self.music.track
-        return t.poster if t is not None and self.music.state == "playing" else None
 
     def open_now_playing(self, panel=None):
         """One Now Playing screen at most: an open one comes back to the top. panel: as
@@ -1579,14 +1596,8 @@ class App:
         if not self.inputs.take_activity():
             return
         self.idle_t = time.monotonic()
-        if self.saver is None:
-            if getattr(self.top, "saver_mode", False):     # the visualizer as screensaver
-                keep = [(a, r) for a, r in self.inputs.queue
-                        if a == "quit" or (self.music.active and a in MEDIA_KEYS)]
-                self.inputs.flush()
-                self.inputs.queue.extend(keep)
-                self.top.close()
-                L.info("screensaver off (visualizer)")
+        visualizer = getattr(self.top, "saver_mode", False)
+        if not visualizer and self.saver is None:
             return
         if getattr(self.saver, "preview", False):     # Left / Right, LB / RB: the rare moments
             q = list(self.inputs.queue)
@@ -1595,15 +1606,20 @@ class App:
                     and all([self.saver.rare(1 if a in ("rb", "right") else -1) for a in fresh]):
                 self.inputs.flush()
                 return
-        # Quit and active media keys also act after the screen saver closes.
-        self.drop_saver()
+        # Pass media keys through when music is active.
+        if self.saver is not None:
+            self.drop_saver()
         keep = [(a, r) for a, r in self.inputs.queue
                 if a == "quit" or (self.music.active and a in MEDIA_KEYS)]
         self.inputs.flush()
         self.inputs.queue.extend(keep)
-        self._snapshot()
-        self.top.anim = True
-        L.info("screensaver off")
+        if visualizer:
+            self.top.close()
+            L.info("screensaver off (visualizer)")
+        else:
+            self._snapshot()
+            self.top.anim = True
+            L.info("screensaver off")
 
     def _saver_tick(self):
         """No screensaver while a video session runs; the timer starts
@@ -1614,6 +1630,9 @@ class App:
                 self.drop_saver()
                 L.info("screensaver off (playback)")
             return
+        if getattr(self.top, "saver_mode", False):
+            self.idle_t = time.monotonic()
+            return
         delay = self.saver_delay_s()
         if any(getattr(scr, "no_saver", False) for scr in self.stack):
             self.idle_t = time.monotonic()     # sign-in (the link code) and screen margins,
@@ -1621,11 +1640,14 @@ class App:
                 self.drop_saver()
                 self._snapshot()
             return
-        if self.saver is None and delay is not None and time.monotonic() - self.idle_t >= delay:
+        if self.saver is not None:
+            if not self.saver.preview and use_music_visualizer(self):
+                self.open_visualizer(saver=True)
+        elif delay is not None and time.monotonic() - self.idle_t >= delay:
             self.start_saver()
 
     def drop_saver(self):
-        """Close the screen saver."""
+        """Release the active screensaver."""
         sv, self.saver = self.saver, None
         if sv is not None:
             try:
@@ -1634,15 +1656,9 @@ class App:
                 L.exception("screensaver close")
 
     def start_saver(self, kind=None, preview=False):
-        """Start the screensaver now (the idle timer, or Preview with kind). During Music =
-        Visualizer and a track on: the visualizer, when its engine runs."""
-        from . import saveropts
-        kind = kind or self.settings["screensaver_type"]
+        """The idle timer uses the visualizer during music. A preview shows the selected type."""
         word = "preview" if preview else "on"
-        if not preview and kind in saveropts.SAVERS and kind not in saveropts.NO_MUSIC_ROW \
-                and saveropts.get(self.settings, kind, "music") == "vis" \
-                and self.music.state in ("playing", "loading") \
-                and not self.visualizer.unavailable:
+        if not preview and use_music_visualizer(self):
             self.idle_t = time.monotonic()
             L.info("screensaver %s (visualizer)", word)
             self.open_visualizer(saver=True)

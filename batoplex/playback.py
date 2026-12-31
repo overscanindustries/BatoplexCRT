@@ -223,7 +223,8 @@ class Session:
         self.finalized = False
         self.sub = self.audio = None   # the chosen tracks (set once the file loads)
         self.opts = {}                 # play_info options: mode, retry
-        self.base_s = 0.0              # transcode: the stream offset; mpv time 0 is this
+        self.base_s = 0.0              # time of the current stream or part in the title
+        self.part_loading = False
         self.tc_tried = False          # rule 5 or 6 already moved this file to transcode
         self.tc_stopped = False
         self.stalls = []               # rule 6: [(start, end)] of paused-for-cache
@@ -282,7 +283,10 @@ class Prefetch:
         if v is None or not self._fresh(v, prov, gen):
             return None
         pi = copy.copy(v[3][0])
-        pi.start_s = max(0.0, float(t.at))
+        if pi.part_at:
+            pi = pi.part_at(t.at)
+        else:
+            pi.start_s = max(0.0, float(t.at))
         return pi, v[3][1]
 
 
@@ -511,7 +515,7 @@ class PlaybackController:
         self.duration_s = pi.duration_ms / 1000.0
         # Keep the server resume point until mpv confirms a position for this file.
         if not preserve_confirmed:
-            self.resume_time_s = max(0.0, pi.start_s)
+            self.resume_time_s = max(0.0, pi.start_s + (pi.offset_s if pi.part_at else 0))
             self.time_s = self.resume_time_s
             self.pos_fresh = False
         if pi.headers:
@@ -527,8 +531,9 @@ class PlaybackController:
             m.set("start", "none")
             m.set("rebase-start-time", "yes")
         else:
-            s.base_s = 0.0
-            m.set("start", "%.1f" % pi.start_s if pi.start_s > 1 else "none")
+            s.base_s = pi.offset_s if pi.part_at else 0.0
+            start = pi.start_s > (0 if pi.part_at else 1)
+            m.set("start", "%.1f" % pi.start_s if start else "none")
         if pi.notice:
             self.say(pi.notice, 4.0)
         m.set("force-media-title", pi.title or s.item.title)
@@ -551,9 +556,13 @@ class PlaybackController:
         if m is not None:
             for ev in m.events():
                 self._event(s, ev)
-                if self.s is not s:
+                if self.s is not s or s.mpv is not m:
+                    # A retry keeps the session. Ignore the old player's remaining events.
                     return
         m = s.mpv              # an event can replace it (a retry spawns a new mpv)
+        if s.part_loading and self.clock() - self.started_at > START_TIMEOUT_S:
+            self._finish(s, error="The next video file did not start")
+            return
         if self.session == STARTING and not self.loaded:
             if self.clock() - self.started_at > START_TIMEOUT_S:
                 self._error("The video did not start.", copy="Video took too long to start")
@@ -617,7 +626,7 @@ class PlaybackController:
                 self.confirmed_time_s = self.time_s
             elif p == "paused-for-cache" and d is not None:
                 self._stall(s, bool(d))
-            elif p == "duration" and d and s.pi is not None and s.pi.mode == "transcode":
+            elif p == "duration" and d and s.pi is not None and (s.pi.part_at or s.pi.mode == "transcode"):
                 pass                         # the stream length from offset: keep Plex's
             elif p == "duration" and d:
                 # A live or growing stream reports the length read so far: never go below
@@ -643,7 +652,8 @@ class PlaybackController:
                 self.vparams = d
                 self._aspect_apply(s)
             elif p == "chapter-list":
-                self.chapter_list = [(float(c.get("time") or 0), c.get("title") or "")
+                offset = s.base_s if s.pi and s.pi.part_at else 0
+                self.chapter_list = [(offset + float(c.get("time") or 0), c.get("title") or "")
                                      for c in (d or []) if isinstance(c, dict)]
         elif name == "file-loaded":
             self.loaded = True
@@ -652,6 +662,9 @@ class PlaybackController:
                 # keep-open pauses mpv at the end of the old file, and the change of pause can
                 # come while old-file events are dropped: put mpv in the app's state.
                 s.mpv.set("pause", self.paused)
+            if s.part_loading:
+                s.part_loading = False
+                self._select_tracks(s)
             if self.reapply:
                 self.reapply = False
                 self._reapply_tracks(s)      # a restart in direct mode: the user's tracks
@@ -721,8 +734,30 @@ class PlaybackController:
             else:
                 self.start_msg = "Converting video…"
 
+    def _load_part(self, s, target):
+        """Keep one session, queue entry and confirmed position for the entire title."""
+        s.pi = s.pi.part_at(target)
+        s.audio = s.sub = None
+        self.chapters, self.chapter, self.chapter_list = 0, None, []
+        self.panel = None
+        self.paused = self.user_paused
+        self.started_at = self.clock()
+        self.switching = s.part_loading = True
+        self._load(s, s.mpv, preserve_confirmed=True)
+        self.pos_fresh = False
+        self._report_now()
+
     def _eof(self, s):
-        if self.session != PLAYING:
+        if self.session != PLAYING or s.part_loading:
+            return
+        if s.pi.part_at and s.pi.part_end_s < self.duration_s:
+            end = s.pi.part_end_s
+            tolerance = min(5, (end - s.base_s) * 0.1)
+            if self.confirmed_time_s is None or self.confirmed_time_s < end - tolerance:
+                self._finish(s, error="Connection lost")
+                return
+            self._load_part(s, end)
+            self.time_s = end
             return
         if s.channel is not None:
             self._channel_next(s)
@@ -740,7 +775,7 @@ class PlaybackController:
         """keep-open pauses at the end of a file. mpv does not always say eof-reached then (a
         movie with an external subtitle, seen in e2e run 15): a pause the user did not ask
         for, at the end, half a second on, is the end of the file."""
-        d = self.duration_s
+        d = s.pi.part_end_s if s.pi and s.pi.part_at else self.duration_s
         if (self.paused and not self.user_paused and not self.eof and d > 1 and self.loaded
                 and self.time_s >= d - 1.0 and self.clock() - self.paused_at >= 0.5
                 and self.tc_seek is None and not self.scrub):
@@ -1155,6 +1190,11 @@ class PlaybackController:
 
     def _select_tracks(self, s):
         pi, m = s.pi, s.mpv
+        if s.channel is not None and pi.mode == "transcode":
+            # Channels never change the server's selection. The server mixes these tracks.
+            s.audio = next((t for t in tracks.audio(pi.tracks) if t.selected), None)
+            s.sub = next((t for t in tracks.subs(pi.tracks) if t.selected), None)
+            return
         if not pi.tracks and pi.mode == "transcode":
             return                            # the server chose the tracks of the stream
         if not pi.tracks:
@@ -1196,7 +1236,7 @@ class PlaybackController:
             self._write_back(s, "audio", au)
 
         def apply(err, tl):
-            if self.s is not s or not m.alive:
+            if self.s is not s or s.pi is not pi or not m.alive:
                 return
             tl = tl or []
             if au is not None:
@@ -1457,7 +1497,8 @@ class PlaybackController:
                      ("audio", "Audio: %s" % (tracks.label(s.audio) if s.audio else "Default"))]
         else:
             rows += [("subs", "Subtitles"), ("audio", "Audio")]
-        if s.pi is not None and hasattr(s.provider, "transcode_choice") and not _no_state(s):
+        if (s.pi is not None and not s.pi.part_at and hasattr(s.provider, "transcode_choice")
+                and not _no_state(s)):
             rows.append(("quality", "Quality: %s" % (s.pi.quality or "Original")))
         if getattr(self, "airplay", None) and self.airplay.settings:
             ap = self._airplay_summary()
@@ -1778,6 +1819,10 @@ class PlaybackController:
             return
         m, pi = s.mpv, s.pi
         if pi.mode == "transcode":
+            if s.channel is not None:
+                self.say("Cannot change subtitles on this channel" if kind == "sub"
+                         else "Cannot change audio on this channel")
+                return
             # The server burns subtitles and picks the audio: PUT, then restart; commit state
             # and memory only once _restarted succeeds.
             old_t = s.sub if kind == "sub" else s.audio
@@ -1872,6 +1917,13 @@ class PlaybackController:
     def _seek(self, s, m, t, absolute=False, arg=None):
         """Every seek. Direct: mpv seeks. Transcode: a new stream from the target; taps add
         up for TC_SEEK_DEBOUNCE_S, then one restart."""
+        if s and s.pi and s.pi.part_at:
+            target = self._clamp(t if absolute else self.time_s + t)
+            if not s.base_s <= target < s.pi.part_end_s:
+                self._load_part(s, target)
+            else:
+                m.cmd("seek", "%.1f" % (target - s.base_s), "absolute")
+            return
         if s is None or s.pi is None or s.pi.mode != "transcode":
             if absolute:
                 m.cmd("seek", arg if arg is not None else "%.1f" % t, "absolute")
@@ -1956,7 +2008,7 @@ class PlaybackController:
         pi = s.pi
         if getattr(s, "user_quality", False) or getattr(s, "restart_busy", False):  # menu wins; one at a time
             return None
-        if (_no_state(s) or pi.conn not in ("remote", "relay")
+        if (_no_state(s) or pi.part_at or pi.conn not in ("remote", "relay")
                 or not hasattr(s.provider, "transcode_choice")
                 or self.settings["quality_remote"] != "auto"):
             return None
@@ -1970,7 +2022,7 @@ class PlaybackController:
 
     def _retry_transcode(self, s):
         """Rule 5: direct play failed to load twice (normal, safe mode); one transcode try."""
-        if s.tc_tried or s.pi is None or s.pi.mode != "direct" or _no_state(s) \
+        if s.tc_tried or s.pi is None or s.pi.part_at or s.pi.mode != "direct" or _no_state(s) \
                 or not hasattr(s.provider, "transcode_choice"):
             return False
         s.tc_tried = True
@@ -2012,10 +2064,8 @@ class PlaybackController:
         def got(r):
             def apply(cur):
                 done()
-                if cur:
-                    if on_ok:
-                        on_ok()
-                    self._restarted(s, n, r, opts, toast)
+                if cur and self._restarted(s, n, r, opts, toast) and on_ok:
+                    on_ok()
             self._post(gen, apply)
 
         def failed(e):
@@ -2031,7 +2081,7 @@ class PlaybackController:
 
     def _restarted(self, s, n, r, opts, toast):
         if self.s is not s or n != s.restart_n or self.session != PLAYING or s.mpv is None:
-            return
+            return False
         pi, _full = r
         t = self.time_s
         if pi.mode == "transcode":
@@ -2046,6 +2096,8 @@ class PlaybackController:
         self.tc_seek = None
         self.switching = True
         self.reapply = pi.mode == "direct" and bool(pi.tracks)
+        if s.channel is not None and pi.mode == "transcode":
+            self._select_tracks(s)
         paused = self.paused
         self._load(s, s.mpv, preserve_confirmed=True)
         if paused:
@@ -2055,6 +2107,7 @@ class PlaybackController:
         if toast:
             self.say(toast)
         self._report_now()
+        return True
 
     def _reapply_tracks(self, s):
         m, pi, au, sub = s.mpv, s.pi, s.audio, s.sub

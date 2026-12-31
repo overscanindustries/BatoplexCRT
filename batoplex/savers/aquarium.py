@@ -1634,8 +1634,6 @@ class Saver(Canvas240):
         super().draw(s)
         if not getattr(self.host, "preview", False):
             return
-        # No button hint on the saver (the Preview row's help says it);
-        # the name of a rare moment still shows.
         if self.label and self.time < self.label[1]:
             from .. import draw as ui
             from ..tokens import C
@@ -1647,17 +1645,6 @@ class Saver(Canvas240):
                 box.top = (self.host.area.top + 16) // 2 * 2
             ui.rect(s, (0, 0, 0), box, alpha=170)
             ui.text(s, text, "label", C["text"], box.x, box.y + 8, w=box.w, align="center")
-        elif self.time < 3.0:
-            from .. import draw as ui
-            from ..tokens import C
-            text = "◀▶ Events • B Exit"
-            fade = 1.0 if self.time < 2.2 else max(0.0, (3.0 - self.time) / 0.8)
-            w = ui.width(text, "small")
-            box = pygame.Rect(0, 0, w + 32, 32)
-            box.midbottom = (320, (self.host.area.bottom - 16) // 2 * 2)
-            ui.rect(s, (0, 0, 0), box, alpha=int(160 * fade))
-            if fade > 0.2:
-                ui.text(s, text, "small", C["text"], box.x, box.y + 4, w=box.w, align="center")
 
     # ------------------------------------------------------------ draw
     def render(self, c):

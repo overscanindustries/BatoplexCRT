@@ -328,6 +328,19 @@ class TestPanelReturn(unittest.TestCase):
 
 
 class TestCalibrateVideo(unittest.TestCase):
+    def test_subtitles_stop_at_manual_lower_limit(self):
+        app = fake_app()
+        page = system.CalibrateScreen(app)
+        page.handle(inputs.OK)
+        page.handle(inputs.OK)
+        for _ in range(15):
+            before = system.aspect.subtitle_bottom(app.settings)
+            page.handle(inputs.DOWN)
+            self.assertLessEqual(system.aspect.subtitle_bottom(app.settings), before)
+        self.assertEqual(app.settings["calibration"]["subtitle"], system.tokens.CAL_SUB_GAP)
+        page.reset()
+        self.assertEqual(app.settings["calibration"]["subtitle"], 0)
+
     def test_display_modes_match_playback_and_cycle_in_place(self):
         app = fake_app()
         app.saved = self.assertTrue

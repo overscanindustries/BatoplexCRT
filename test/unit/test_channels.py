@@ -33,6 +33,15 @@ def ep(show, e, dur=1320, rating="TV-PG", year=1995):
 
 
 class TestParse(unittest.TestCase):
+    def test_bad_section_skips_only_the_invalid_channel(self):
+        sources = [{"type": "library", "section": "²"},
+                   {"type": "theme", "theme": "comedy", "sections": [["", "²"]]},
+                   {"type": "library", "section": "17"}]
+        result = C.parse(json.dumps({"channels": [{"source": src} for src in sources]}))
+        self.assertEqual(result.faults, 2)
+        self.assertEqual([c.source["section"] for c in result.channels], [17])
+
+
     def test_example(self):
         lu = C.parse(json.dumps(EXAMPLE))
         self.assertIsNone(lu.error)

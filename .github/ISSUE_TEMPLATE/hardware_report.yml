@@ -1,5 +1,5 @@
 name: Hardware report
-description: Tell us about a setup that works (or does not). Reports fill the tested hardware table.
+description: Tell us about a setup that works (or does not). Include the video mode and display type.
 labels: [hardware]
 body:
   - type: dropdown
@@ -16,6 +16,7 @@ body:
     id: version
     attributes:
       label: Batoplex version
+      description: Read `/userdata/system/batoplex/VERSION`.
       placeholder: 1.0.0
     validations:
       required: true

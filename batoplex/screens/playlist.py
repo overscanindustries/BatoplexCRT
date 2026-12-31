@@ -54,10 +54,13 @@ def playlist_rows(scr, pl):
     app, src = scr.app, scr.app.sources
     gen = app.src_gen
 
-    def current():
-        return gen == app.src_gen and src is app.sources and scr in app.stack
-
     def start(shuffle):
+        request = app.pending_playlist_play = object()
+
+        def current():
+            return (app.pending_playlist_play is request and gen == app.src_gen
+                    and src is app.sources and scr in app.stack)
+
         def done(items):
             if not current():
                 return
@@ -180,7 +183,7 @@ class PlaylistScreen(AlbumScreen):
         return self.local
 
     # ------------------------------------------------------------ data
-    def load(self):
+    def load(self, *, force=False):
         self.moving = None                           # a reload ends Move mode
         if self.local:
             self.tracks = list(self.app.vqueue)      # no server call
@@ -188,7 +191,7 @@ class PlaylistScreen(AlbumScreen):
             self.pl.poster = self.tracks[0].poster if self.tracks else None
             self._clamp()
             return
-        if self.loading:
+        if self.loading and not force:
             return
         self.loading, self.error, self.dirty, self.complete = True, None, True, False
         self.lgen += 1
@@ -246,7 +249,8 @@ class PlaylistScreen(AlbumScreen):
         """Another screen wrote to this playlist (Add to Playlist over it): load it again."""
         if not self.local and pl is not None and (pl.id, pl.server_id) == (self.pl.id, self.pl.server_id) \
                 and not getattr(self, "writing", False):
-            self.load()
+            # A new generation invalidates every page of the previous list.
+            self.load(force=True)
 
     def playlist_fresh(self, new):
         """The server's numbers and composite after a change."""

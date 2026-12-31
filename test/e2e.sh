@@ -123,6 +123,7 @@ cat > $H7/auth.json <<J
 J
 cat > $H7/settings.json <<J
 {"mpv_extra":["--vo=x11","--hwdec=no","--ao=null"],
+ "screensaver_type":"bounce","saver_opts":{"bounce":{"art":"posters"}},
  "profiles":{"default":{"pins":[{"server":"mock","section":6},{"server":"mock","section":5},{"server":"mock2","section":6}],"seeded":true,"watch_seeded":true}}}
 J
 BATOPLEX_HOME=$H7 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
@@ -222,7 +223,7 @@ grep -q '"kind": "timeline"' /tmp/mock_plex.log && echo "run12 timeline: YES" ||
 # parec. Y opens it; Right -> "next"; RT changes the station (a title overlay); A twice; B
 # closes it. Then the screensaver opens it while the music plays, and Up closes it.
 mkdir -p /tmp/fakebin; printf '#!/bin/sh\nexec cat /dev/zero\n' > /tmp/fakebin/parec; chmod 755 /tmp/fakebin/parec
-python3 -c "import json;p='$H10/settings.json';d=json.load(open(p));d['visualizer']='/app/test/fake_vis.py';json.dump(d,open(p,'w'))"
+python3 -c "import json;p='$H10/settings.json';d=json.load(open(p));d['visualizer']='/app/test/fake_vis.py';d['screensaver_type']='weather';json.dump(d,open(p,'w'))"
 rm -f /tmp/fake_vis.log
 PATH=/tmp/fakebin:$PATH BATOPLEX_HOME=$H10 BATOPLEX_SAVER_S=12 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
     --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,wait:20,ok,wait:60,ok,waitmusic:playing,wait:30,y,waitvis:running,wait:30,right,wait:10,rt,waitmusic:playing,wait:30,ok,wait:10,ok,wait:10,back,waitvis:idle,wait:20,shot:$OUT/p60-after-vis.png,waitvis:running,wait:30,up,waitvis:idle,wait:20,exit"
@@ -233,11 +234,13 @@ grep -q "^overlay /tmp/batoplex-vis-" /tmp/fake_vis.log && echo "run13 vis overl
 grep -q "screensaver on (visualizer)" $H10/batoplex.log && echo "run13 saver started vis: yes" || echo "run13 saver started vis: no"
 pgrep -f fake_vis.py >/dev/null && echo "run13 vis left running: YES" || echo "run13 vis left running: no"
 pgrep -f "cat /dev/zero" >/dev/null && echo "run13 parec left running: YES" || echo "run13 parec left running: no"
-# The engine fails at once: the mpv showcqt spectrum takes over.
-FAKE_VIS_FAIL=1 PATH=/tmp/fakebin:$PATH BATOPLEX_HOME=$H10 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 python3 -m batoplex \
-    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,wait:20,ok,wait:60,ok,waitmusic:playing,wait:30,y,wait:120,exit"
+# The first engine fails. Escape in the mpv window must wake the screen.
+sed -i 's|/radio/live.flac|/radio/loop.wav|g' "$H10/radio.m3u"
+FAKE_VIS_FAIL=1 PATH=/tmp/fakebin:$PATH BATOPLEX_HOME=$H10 BATOPLEX_SAVER_S=9 BATOPLEX_PLEX_TV=http://127.0.0.1:32400 timeout 60 python3 -m batoplex \
+    --script "waitidle,wait:150,ok,wait:300,waitidle,wait:60,back,wait:20,down,down,down,down,wait:20,ok,wait:60,ok,waitmusic:playing,waitvis:running,wait:45,sh:xdotool search --onlyvisible --name 'Batoplex Visualizer' windowfocus key Escape,waitvis:idle,wait:30,waitmusic:playing,exit"
 echo "run13b exit: $?"
-grep -q "visualizer start (showcqt)" $H10/batoplex.log && echo "run13 fallback mpv: yes" || echo "run13 fallback mpv: no"
+sed -n '/visualizer start (showcqt)/,$p' "$H10/batoplex.log" | grep -q "screensaver off (visualizer)" \
+    && echo "run13 fallback mpv: yes" || echo "run13 fallback mpv: no"
 pgrep -f "Batoplex Visualizer" >/dev/null && echo "run13 showcqt left running: YES" || echo "run13 showcqt left running: no"
 cp $H10/batoplex.log $OUT/app13.log
 rm -f $H10/radio.m3u

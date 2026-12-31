@@ -35,7 +35,8 @@ class TestRenderer(unittest.TestCase):
         self.r.show(overlay.BAR, 0, top, 641, 480 - top, lambda s: overlay.draw_bar(s, m, safe), sig=1)
         a = self.adds()[0]
         w, h, stride = a[7], a[8], a[9]
-        data = open(a[4], "rb").read()
+        with open(a[4], "rb") as f:
+            data = f.read()
         self.assertEqual(len(data), stride * h)
         self.assertEqual(stride, w * 4)
         self.assertTrue(all(max(data[i:i + 3]) <= data[i + 3] for i in range(0, len(data), 4 * 97)))

@@ -190,9 +190,9 @@ class FakeMpvServer:
         for c in self.conns:
             try:
                 c.shutdown(socket.SHUT_RDWR)
-                c.close()
             except OSError:
                 pass
+            c.close()
         try:
             self.srv.close()
         except OSError:

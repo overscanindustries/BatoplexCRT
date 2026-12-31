@@ -57,6 +57,15 @@ def clean(s, limit=None):
 
 # -- sources
 
+def _section(value):
+    if isinstance(value, str) and value.isdecimal():
+        try:
+            return int(value)
+        except ValueError:  # The string exceeds the integer conversion limit.
+            return None
+    return value
+
+
 def norm_source(s):
     """A clean source dict, or None when it is not valid. Keys: type, server ("" = the home
     server), and id, title, section, genre, network as the type needs. A theme:
@@ -74,11 +83,11 @@ def norm_source(s):
         out["id"] = clean(v, 64)
     if clean(s.get("title"), 200):
         out["title"] = clean(s.get("title"), 200)
-    sec = s.get("section")
-    if isinstance(sec, str) and sec.isdigit():
-        sec = int(sec)
+    sec = _section(s.get("section"))
     if isinstance(sec, int) and not isinstance(sec, bool) and sec > 0:
         out["section"] = sec
+    if t in ("library", "genre") and s.get("lib_type") in ("show", "movie"):
+        out["lib_type"] = s["lib_type"]
     for k in ("genre", "network"):
         if clean(s.get(k), 100):
             out[k] = clean(s.get(k), 100)
@@ -105,7 +114,7 @@ def _norm_theme(s):
     for p in secs:
         if not (isinstance(p, list) and len(p) == 2 and isinstance(p[0], str)):
             return None
-        sec = int(p[1]) if isinstance(p[1], str) and p[1].isdigit() else p[1]
+        sec = _section(p[1])
         if _num(sec, 1, 10 ** 9) is None:
             return None
         pairs.add((clean(p[0], 64), sec))
@@ -118,11 +127,12 @@ def _norm_theme(s):
 
 
 def source_lib_type(src, default=None):
-    """The library type that sets the order choices of a source: a theme is "movie" for kind
-    movie, else "show"; another source: default."""
+    """The library type sets the available playback orders."""
     if src.get("type") == "theme":
         return "movie" if src.get("kind") == "movie" else "show"
-    return default
+    if src.get("type") == "network":
+        return "show"
+    return src.get("lib_type", default)
 
 
 def source_key(src):
@@ -516,6 +526,19 @@ def add_channels(chs, stamp, token=None):
             out.append(r["id"])
         return out
     return edit(fn, stamp, token)
+
+
+def set_order(cid, order, stamp):
+    """The order menu is available only for show libraries and genres, or other ordered sources."""
+    def fn(doc):
+        row = _find(doc, cid)
+        if row is None:
+            raise Refused("Channel not found")
+        row["order"] = order
+        src = row.get("source") or {}
+        if src.get("type") in ("library", "genre"):
+            src["lib_type"] = "show"
+    return edit(fn, stamp)
 
 
 def delete_channel(cid, stamp):
@@ -967,6 +990,8 @@ def propose(libraries, playlists=(), existing=()):
     cand = []
 
     def add(kind, src, title, count, what, order, minutes):
+        if kind in ("library", "genre"):
+            src["lib_type"] = "show" if order == "blocks" else "movie"
         k = source_key(src)
         if k not in have:
             have.add(k)
@@ -1074,6 +1099,8 @@ def catalog(libraries, playlists=(), themes=()):
 
     def add(kind, src, title, count, what, lib):
         if count > 0 and clean(title):
+            if kind in ("library", "genre"):
+                src["lib_type"] = lib["type"]
             out[kind].append({"source": {k: v for k, v in src.items() if v != ""},
                               "title": clean(title), "count": count, "what": what,
                               "lib_type": source_lib_type(src, lib.get("type") if lib else None),

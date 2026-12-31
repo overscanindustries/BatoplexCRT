@@ -19,14 +19,22 @@ FILTERS = (("all", "All"), ("unplayed", "Unplayed"), ("movie", "Movies"), ("show
 L = log.get("watchlist")
 
 
+def _letter(key):
+    ch = key[:1].upper()
+    return ch if len(ch) == 1 and "A" <= ch <= "Z" else "#"
+
+
 def watch_sort(items, sort, desc=None):
     """sort: "added" (newest first), "title" or "release" (the date, else the year; titles with
     no date last). Equal values by title. desc None: the sort's own direction."""
     if desc is None:
         desc = sort != "title"
-    by_title = sorted(items, key=lambda i: title_key(i.title))
     if sort == "title":
-        return list(reversed(by_title)) if desc else by_title
+        def order(it):
+            key = title_key(it.title)
+            return _letter(key), key
+        return sorted(items, key=order, reverse=desc)
+    by_title = sorted(items, key=lambda i: title_key(i.title))
     if sort == "release":
         dated = [i for i in by_title if release_key(i)]
         dated.sort(key=release_key, reverse=desc)    # stable: equal dates keep title order
@@ -51,10 +59,7 @@ def watch_letters(items):
     """First-character counts for A-Z rail over in-memory Watchlist items."""
     counts = {}
     for it in items:
-        k = title_key(it.title)
-        ch = k[:1].upper() if k else "#"
-        if not ("A" <= ch <= "Z"):
-            ch = "#"
+        ch = _letter(title_key(it.title))
         counts[ch] = counts.get(ch, 0) + 1
     order = ["#"] + [chr(c) for c in range(ord("A"), ord("Z") + 1)]
     return [(ch, counts[ch]) for ch in order if ch in counts]

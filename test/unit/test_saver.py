@@ -11,7 +11,7 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
-from batoplex import config, rain, saver, saveropts  # noqa: E402
+from batoplex import config, rain, saver, saveropts, savers, tokens  # noqa: E402
 from batoplex.model import Item  # noqa: E402
 
 
@@ -37,7 +37,7 @@ class TestBounce(unittest.TestCase):
     def test_stays_inside_even_y_and_moves_every_second_field(self):
         area = pygame.Rect(40, 36, 560, 408)
         for seed in range(20):
-            b = saver.Bounce(area, (112, 168), random.Random(seed))
+            b = savers.Bounce(area, (112, 168), random.Random(seed))
             moves = 0
             for f in range(2000):
                 moved = b.step()
@@ -48,7 +48,7 @@ class TestBounce(unittest.TestCase):
             self.assertEqual(moves, 1000)
 
     def test_turns_at_the_edge(self):
-        b = saver.Bounce(pygame.Rect(0, 0, 100, 100), (10, 10), random.Random(1))
+        b = savers.Bounce(pygame.Rect(0, 0, 100, 100), (10, 10), random.Random(1))
         b.x, b.y, b.dx, b.dy = 88, 50, 2, 2
         b.step()
         b.step()
@@ -57,12 +57,6 @@ class TestBounce(unittest.TestCase):
         b.step()
         self.assertEqual((b.dx, b.hit), (-2, True))
         self.assertLessEqual(b.x + b.w, 100)
-
-    def test_text_line(self):
-        s1 = pygame.Rect(40, 36, 560, 408)
-        s2 = pygame.Rect(72, 56, 496, 368)
-        self.assertEqual((saver.text_y(s1, 360, 480), saver.text_y(s1, 0, 120)), (380, 56))
-        self.assertEqual((saver.text_y(s2, 360, 480), saver.text_y(s2, 0, 120)), (372, 68))
 
 
 class App:
@@ -77,8 +71,7 @@ class App:
 
 
 def items(n):
-    return [Item(str(i), "movie", "M%d" % i, year=1990, poster="p%d" % i, art="a%d" % i)
-            for i in range(n)]
+    return [Item(str(i), "movie", f"M{i}", poster=f"p{i}") for i in range(n)]
 
 
 class TestModes(unittest.TestCase):
@@ -100,14 +93,14 @@ class TestModes(unittest.TestCase):
         clk = Clock()
         fields = iter(range(1, 10 ** 9))                     # the frame clock: a field a call
         sv = saver.Screensaver(app, clock=clk, rng=random.Random(3),
-                               ms=lambda: next(fields) * saver.tokens.FIELD_MS)
+                               ms=lambda: next(fields) * tokens.FIELD_MS)
         app.saver = sv
         return app, sv, clk
 
     def test_name_until_items_then_poster(self):
-        app, sv, clk = self.make("bounce")
+        app, sv, clk = self.make("bounce", art="posters")
         b = sv.impl
-        self.assertEqual((sv.mode, sv.prefiltered), ("bounce", True))
+        self.assertEqual((sv.type, sv.prefiltered), ("bounce", True))
         self.assertIsNotNone(b.name)
         sv._loaded(1, items(3))
         self.assertIsNotNone(b.name)                        # the image is not in yet
@@ -130,7 +123,7 @@ class TestModes(unittest.TestCase):
         sv.draw(pygame.Surface((641, 480)))
 
     def test_count_paths_and_distinct_posters(self):
-        app, sv, clk = self.make("bounce", count=5, size="small")
+        app, sv, _clk = self.make("bounce", art="posters", count=5, size="small")
         sv._loaded(1, items(8))
         app.images.ready.update("p%d" % i for i in range(8))
         for _ in range(10):
@@ -141,10 +134,22 @@ class TestModes(unittest.TestCase):
         self.assertEqual({(o.b.w, o.b.h) for o in objs}, {(80, 120)})
         starts = {(o.b.x, o.b.y, o.b.dx, o.b.dy) for o in objs}
         self.assertEqual(len(starts), 5)
-        self.make("bounce", count=5)[1]._loaded(1, items(2))   # fewer posters than objects
+        self.make("bounce", art="posters", count=5)[1]._loaded(1, items(2))   # fewer posters than objects
+
+    def test_cached_first_poster_does_not_skip_other_requests(self):
+        app, sv, clk = self.make("bounce", art="posters", count=3)
+        sv.impl.set_items(items(4))
+        app.images.ready.add("p0")
+        sv.update()
+        self.assertTrue({"p0", "p1", "p2"} <= {ref for ref, w, h in app.images.asked})
+        self.assertEqual([o.shown_at for o in sv.impl.objs], [clk.t, None, None])
+        clk.t += 1
+        app.images.ready.add("p1")
+        sv.update()
+        self.assertEqual(sv.impl.objs[1].shown_at, clk.t)
 
     def test_dvd_logo_changes_colour_only_at_a_wall(self):
-        app, sv, clk = self.make("bounce", art="dvd", count=3)
+        _app, sv, _clk = self.make("bounce", count=3)
         self.assertFalse(sv.needs_items())
         objs = sv.impl.objs
         self.assertEqual(len(objs), 3)
@@ -178,67 +183,36 @@ class TestModes(unittest.TestCase):
             self.assertAlmostEqual(moves, 600 // every, delta=2)
 
     def test_stale_items_dropped(self):
-        app, sv, clk = self.make("posters")
+        app, sv, _clk = self.make("bounce", art="posters")
         app.src_gen = 2                                      # signed out meanwhile
         sv._loaded(1, items(3))
-        self.assertEqual(sv.items, [])
+        self.assertEqual(sv.impl.items, [])
         app.src_gen = 1
         app.saver = None                                     # woke meanwhile
         sv._loaded(1, items(3))
-        self.assertEqual(sv.items, [])
+        self.assertEqual(sv.impl.items, [])
 
-    def test_no_items_keeps_the_name(self):
-        app, sv, clk = self.make("art")
+    def test_no_posters_keeps_the_name(self):
+        _app, sv, _clk = self.make("bounce", art="posters")
         sv._loaded(1, [])
-        for _ in range(10):
-            sv.update()
-        self.assertEqual(sv.mode, "name")
-        s = pygame.Surface((641, 480))
-        sv.draw(s)
-
-    def test_entertainment_changes_and_band_side(self):
-        app, sv, clk = self.make("art")
-        sv._loaded(1, items(3))
-        app.images.ready.update(["a0", "a1", "a2"])
-        self.assertTrue(sv.update())
-        self.assertEqual(sv.mode, "art")
-        quiet = [sv.update() for _ in range(100)]
-        self.assertFalse(any(quiet))                         # nothing to draw between changes
-        clk.t += 21
-        fades = [sv.update() for _ in range(30)]
-        self.assertEqual(sum(fades), saver.FADE_FIELDS)
-        self.assertEqual(sv.k, 1)
+        sv.update()
+        self.assertIsNotNone(sv.impl.name)
         sv.draw(pygame.Surface((641, 480)))
 
-    def test_failed_reload_keeps_items_and_new_items_reset_the_art(self):
-        app, sv, clk = self.make("art")
+    def test_failed_reload_keeps_posters(self):
+        _app, sv, _clk = self.make("bounce", art="posters")
         sv._loaded(1, items(3))
-        app.images.ready.update(["a0", "a1", "a2"])
-        sv.update()
-        self.assertEqual(sv.mode, "art")
         sv._loaded(1, [])
-        self.assertEqual((len(sv.items), sv.mode), (3, "art"))
-        sv._loaded(1, items(2))
-        self.assertEqual((sv.cur, sv.mode), (None, "name"))
-        sv.update()
-        self.assertEqual(sv.mode, "art")
+        self.assertEqual(len(sv.impl.items), 3)
 
-
-    def test_rain_prefiltered_only_while_it_shows_and_music_wins(self):
-        app, sv, clk = self.make("rain")
+    def test_rain_is_prefiltered_and_needs_no_library_items(self):
+        _app, sv, _clk = self.make("rain")
         loads = []
         sv.load = lambda: loads.append(1)
         sv.sources_changed()                                 # a server join: no item load
         self.assertEqual(loads, [])
-        self.assertTrue(sv.prefiltered)
-        app.images.ready.add("cover")
-        app.now_playing_art = lambda: "cover"                # a track plays: its art bounces
-        sv.update()
-        self.assertEqual(sv.mode, "music")
-        self.assertTrue(sv.prefiltered)                      # album art: a filtered sprite
-        app.now_playing_art = lambda: None                   # pause or stop: the rain again
         self.assertTrue(sv.update())
-        self.assertEqual(sv.mode, "rain")
+        self.assertEqual(sv.type, "rain")
         self.assertTrue(sv.prefiltered)
         sv.draw(pygame.Surface((641, 480)))
 
@@ -252,30 +226,33 @@ class TestOptions(unittest.TestCase):
         return config.Settings(p)
 
     def test_migration(self):
-        for old, new in (("posters", "bounce"), ("name", "bounce"), ("bogus", "bounce"),
-                         ("rain", "rain"), ("art", "art")):
+        for old, new in (("posters", "bounce"), ("name", "bounce"), ("bogus", "aquarium"),
+                         ("rain", "rain"), ("art", "aquarium")):
             st = self.settings({"screensaver_type": old})
             self.assertEqual(st["screensaver_type"], new, old)
         st = self.settings({"saver_opts": "junk"})
         self.assertEqual(st["saver_opts"], {})
 
+    def test_shuffle_discards_unknown_names_and_preserves_explicit_selection(self):
+        for pool, expected in ((["gone"], ["aquarium"]), ([], ["aquarium"]),
+                               (["gone", "rain", {}, "rain"], ["rain"])):
+            st = self.settings({"saver_opts": {"shuffle": {"set": pool}}})
+            self.assertEqual(saveropts.shuffle_set(st), expected)
+        self.assertIn("rain", saveropts.shuffle_set(self.settings({})))
+
     def test_defaults_put_and_hidden_rows(self):
         st = self.settings({})
-        self.assertEqual(saveropts.get(st, "bounce", "art"), "posters")
-        self.assertEqual(saveropts.get(st, "rain", "music"), "vis")
-        keys = [o[0] for o in saveropts.visible(st, "bounce")]
-        self.assertEqual(list(saveropts.SAVERS), ["maze", "aquarium", "bounce", "rain", "art",
-                                                   "fire", "flying", "city", "pong", "stars",
-                                                   "weather", "shuffle"])
-        self.assertNotIn("colors", keys)                     # posters: no colour row
-        saveropts.put(st, "bounce", "art", "dvd")
+        self.assertEqual(saveropts.get(st, "bounce", "art"), "dvd")
+        self.assertEqual(list(saveropts.SAVERS), ["aquarium", "bounce", "rain",
+                                                   "pong", "stars", "weather", "shuffle"])
         self.assertIn("colors", [o[0] for o in saveropts.visible(st, "bounce")])
-        self.assertEqual([o[0] for o in saveropts.options("bounce")][-1], "music")
-        saveropts.put(st, "bounce", "art", "posters")        # back to the default: not kept
+        saveropts.put(st, "bounce", "art", "posters")
+        self.assertNotIn("colors", [o[0] for o in saveropts.visible(st, "bounce")])
+        saveropts.put(st, "bounce", "art", "dvd")
         self.assertEqual(st["saver_opts"], {})
         st["saver_opts"] = {"rain": {"size": "huge"}}        # a value no longer offered
         self.assertEqual(saveropts.get(st, "rain", "size"), "medium")
-        self.assertEqual(saveropts.customize_options("art"), [])
+        self.assertEqual(saveropts.options("pong"), [])
 
 
 class TestSaverScreen(unittest.TestCase):
@@ -290,22 +267,27 @@ class TestSaverScreen(unittest.TestCase):
                                     start_saver=lambda k, preview: calls.append((k, preview)))
         scr = saverset.SaverScreen(app)
         keys = [r[1] for r in scr.rows()]
-        self.assertEqual(keys, ["type", "min", "opt:music", "customize", "preview"])
-        custom = saverset.CustomizeScreen(app, "bounce")
+        self.assertEqual(keys, ["type", "customize", "min", "preview"])
+        scr.focus = 1
+        scr.handle(inputs.OK)
+        custom = calls.pop()
+        self.assertIsInstance(custom, saverset.CustomizeScreen)
+        self.assertEqual(custom.rows()[0][3], "DVD Video Logo")
+        custom.handle(inputs.RIGHT)
         self.assertEqual([r[1] for r in custom.rows()],
                          ["opt:art", "opt:count", "opt:speed", "opt:size", "preview"])
         custom.focus = 0
-        custom.handle(inputs.RIGHT)                           # DVD Video Logo
+        custom.handle(inputs.LEFT)                            # DVD Video Logo
         self.assertIn("opt:colors", [r[1] for r in custom.rows()])
         scr.focus = 0
         scr.handle(inputs.RIGHT)                              # Type: Digital Rain
         self.assertEqual(st["screensaver_type"], "rain")
-        self.assertEqual([r[1] for r in scr.rows()], ["type", "min", "opt:music", "customize", "preview"])
+        self.assertEqual([r[1] for r in scr.rows()], ["type", "customize", "min", "preview"])
         for _ in range(len(saveropts.SAVERS)):
             scr.handle(inputs.RIGHT)                          # clamps at the last type
         self.assertEqual(st["screensaver_type"], "shuffle")
         st["screensaver_type"] = "rain"
-        scr.focus = 1
+        scr.focus = 2
         scr.handle(inputs.LEFT)
         scr.handle(inputs.OK)                                 # A wraps: 3 -> 5
         self.assertEqual(st["screensaver_min"], 5)
@@ -328,7 +310,7 @@ class TestSaverScreen(unittest.TestCase):
         scr = saverset.SaverScreen(app)
         rows = [r[1] for r in scr.rows()]
         self.assertEqual(saveropts.get(st, "aquarium", "style"), "classic")
-        self.assertEqual(rows, ["type", "min", "opt:music", "customize", "preview"])
+        self.assertEqual(rows, ["type", "customize", "min", "preview"])
         custom = saverset.CustomizeScreen(app, "aquarium")
         self.assertEqual([r[1] for r in custom.rows()],
                          ["opt:style", "opt:moon", "opt:feed", "preview", "restore"])

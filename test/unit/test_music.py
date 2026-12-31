@@ -84,6 +84,55 @@ class Base(unittest.TestCase):
 
 
 class TestQueue(Base):
+    def test_clear_queue_ignores_pending_refill(self):
+        pending = []
+
+        def refill():
+            return tracks(3)
+
+        def run(fn, done, fail):
+            if fn is refill:
+                pending.append(done)
+            else:
+                sync(fn, done, fail)
+
+        self.c.run = run
+        self.start(refill=refill)
+        self.c.clear_upcoming()
+        pending.pop()(refill())
+        self.assertEqual(self.c.items, [self.items[0]])
+        self.assertIsNone(self.c.next_item)
+
+    def test_duplicate_track_retains_its_position(self):
+        self.start()
+        self.c.add([self.items[0]])
+        self.c.jump(4)
+        self.c.move(1, 2)
+        self.assertEqual(self.c.index, 4)
+        self.c.set_shuffle(True)
+        self.c.set_shuffle(False)
+        self.assertEqual(self.c.index, 4)
+        self.assertIsNone(self.c.next_item)
+
+    def test_skip_last_track_uses_the_same_threshold(self):
+        self.start(3)
+        self.prop("time-pos", 95)
+        self.c.next()
+        self.assertFalse(self.c.active)
+        self.assertEqual(self.p.scrobbles, ["t3"])
+        self.assertEqual(self.p.reports.count(("t3", "stopped", 95000)), 1)
+
+    def test_only_confirmed_positions_count_for_reports_and_skips(self):
+        self.start()
+        self.prop("time-pos", 80)
+        self.c.seek(10)
+        self.assertEqual(self.c.pos_s, 90)
+        self.c.pause()
+        self.c.next()
+        self.assertEqual(self.p.scrobbles, [])
+        self.assertIn(("t0", "paused", 80000), self.p.reports)
+        self.assertIn(("t0", "stopped", 80000), self.p.reports)
+
     def test_two_entries_and_gapless_advance(self):
         self.start()
         self.assertEqual(self.loads(), [["http://s/t0", "replace"], ["http://s/t1", "append"]])
@@ -363,6 +412,29 @@ if __name__ == "__main__":
 
 
 class TestSleepEnd(Base):
+    def test_manual_skip_clears_timer_but_reordering_keeps_it(self):
+        from unittest.mock import Mock
+        from batoplex import sleep
+        from batoplex.app import App
+
+        self.start()
+        app = App.__new__(App)
+        app.music = self.c
+        app.playback = Mock(session="idle")
+        app.toast = Mock()
+        app.sleep = sleep.SleepTimer(clock=self.clk)
+        app.sleep.owner_fn = app._play_key
+        self.c.sleep_end = lambda: app.sleep.at_end
+        app.sleep.set(sleep.END)
+        self.c.sleep_changed()
+        self.c.move(0, 1)
+        app._sleep_tick()
+        self.assertTrue(app.sleep.at_end)
+        self.c.next()
+        app._sleep_tick()
+        self.assertFalse(app.sleep.at_end)
+        self.assertIs(self.c.next_item, self.items[3])
+
     def test_end_of_track_drops_the_next_entry_and_ends(self):
         self.start(0)
         self.assertEqual(self.loads()[-1], ["http://s/t1", "append"])

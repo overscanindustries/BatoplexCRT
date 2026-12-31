@@ -92,11 +92,14 @@ class MenuScreen(Overlay):
     def rect(self):
         return draw.menu_rect(self.safe, min(self.visible_rows(), len(self.rows)))
 
+    def row_labels(self):
+        return [label for label, _ in self.rows]
+
     def draw(self, s):
         from ..overlay import icon
         self.draw_under(s)
         marks = {i: (lambda sf, x, y, col: icon(sf, "check", x, y, col))
                  for i in self.current}
         disabled = {i for i, r in enumerate(self.rows) if r[1] is None}
-        draw.menu_panel(s, self.rect(), self.title, [r[0] for r in self.rows], self.focus,
+        draw.menu_panel(s, self.rect(), self.title, self.row_labels(), self.focus,
                         top=self.top, fit=self.visible_rows(), marks=marks, disabled=disabled)

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 os.environ.setdefault("BATOPLEX_HOME", tempfile.mkdtemp())
@@ -40,6 +41,9 @@ class App:
     def __init__(self):
         self.settings = {"button_hints": False, "safe": {"left": 40, "top": 36, "right": 40, "bottom": 36}}
         self.lineup = Lineup()
+        self.src_gen = 1
+        self.sources = Mock(providers={})
+        self.sources.pinned.return_value = []
         self.toasts, self.stack, self.menus = [], [], []
 
     def toast(self, msg, private=False):
@@ -79,11 +83,34 @@ class Base(unittest.TestCase):
             os.remove(channels.path())
         except OSError:
             pass
-        chsetup._scan.update(key="k", t=time.monotonic(), res=([TV, MOVIES], []))
+        chsetup._scan.update(key=("k", 1, (), ()), t=time.monotonic(), res=([TV, MOVIES], []))
         self.app = App()
 
 
 class TestAdd(Base):
+    def test_scan_tracks_pins_and_server_connections(self):
+        scr = Mock(app=self.app)
+        scr.run_bg.side_effect = lambda fn, done, fail: done(fn())
+        results = []
+        with patch.object(chsetup, "scan_work", side_effect=lambda src, libs: libs) as work:
+            for lib in ("old", "new", "new"):
+                self.app.sources.pinned.return_value = [lib]
+                chsetup.scan(scr, results.append, self.fail)
+            self.assertEqual(results, [["old"], ["new"], ["new"]])
+            self.assertEqual(work.call_count, 2)
+            self.app.sources.providers["server"] = object()
+            chsetup.scan(scr, results.append, self.fail)
+            self.assertEqual(work.call_count, 3)
+
+    def test_show_library_keeps_play_order_after_shuffle(self):
+        for entry in channels.catalog([TV])["library"] + channels.catalog([TV])["genre"]:
+            draft = channels.draft(entry, [])
+            self.assertEqual(draft["order"], "blocks")
+            write([dict(draft, id="abcdef", order="shuffle")])
+            scr = chsetup.ManageScreen(self.app)
+            self.assertIn("Play Order", dict(scr.channel_rows(scr.chans()[0])))
+
+
     def test_suggestions_leave_out_existing_and_one_press_adds(self):
         write([{"id": "aaaaaa", "number": 2, "name": "FRASIER",
                 "source": {"type": "show", "id": "11", "title": "Frasier"}}])
@@ -155,6 +182,20 @@ class TestManage(Base):
         scr.set_name("aaaaaa", "NEWS")            # the screen read the file again
         self.assertEqual(doc()[0]["name"], "NEWS")
 
+    def test_confirmation_keeps_the_original_file_version(self):
+        scr = chsetup.ManageScreen(self.app)
+        self.app.push(scr)
+        for ask in (scr.ask_start_over, lambda: scr.ask_delete(scr.chans()[0])):
+            ask()
+            pending = self.app.stack.pop()
+            changed = doc()
+            changed[0]["name"] += "X"
+            write(changed)
+            scr.on_resume()
+            pending.on_yes()
+            self.assertEqual(doc(), changed)
+            self.assertEqual(self.app.toasts[-1], "Channel list changed — try again")
+
     def test_start_over_clears_after_the_confirm(self):
         scr = chsetup.ManageScreen(self.app)
         self.app.stack.append(scr)
@@ -194,6 +235,25 @@ class TestSchedule(Base):
         write([{"id": "aaaaaa", "number": 2, "name": "A", "order": "order", "mine": 1,
                 "source": {"type": "show", "id": "10", "title": "Seinfeld"}}])
 
+    def test_insert_during_edit_invalidates_block_index(self):
+        def block(start, show):
+            return {"start": start, "source": {"type": "show", "id": show}}
+        row = doc()[0]
+        row["blocks"] = [block("04:00", "1"), block("20:00", "2")]
+        write([row])
+        sched = chsetup.ScheduleScreen(self.app, "aaaaaa")
+        self.app.push(sched)
+        editor = chsetup.BlockScreen(self.app, sched, 1, dict(sched.ch.blocks[1]), {})
+        self.app.push(editor)
+        editor.adjust("start", 1)
+        row["blocks"].insert(1, block("12:00", "3"))
+        write([row])
+        editor.save()
+        self.assertIs(self.app.top, sched)
+        editor.save()
+        editor.delete()
+        self.assertEqual(doc(), [row])
+
     def test_add_edit_delete_blocks(self):
         sched = chsetup.ScheduleScreen(self.app, "aaaaaa")
         self.app.stack.append(sched)
@@ -210,7 +270,8 @@ class TestSchedule(Base):
         self.assertEqual(c["blocks"], [
             {"start": "04:00", "source": {"type": "show", "id": "10", "title": "Seinfeld"},
              "order": "order"},
-            {"start": "20:00", "source": {"type": "library", "section": 1}, "order": "blocks"}])
+            {"start": "20:00", "source": {"type": "library", "section": 1, "lib_type": "show"},
+             "order": "blocks"}])
         ch = channels.load().channels[0]
         self.assertEqual(chsetup.kind_name(ch), "Time Blocks")
         # edit the 20:00 block: Weekends, 30 min later

@@ -1,6 +1,6 @@
 # Configuration
 
-[Settings](#settings) · [Side panel & More](#side-panel-and-more) · [Screen saver](#screen-saver) · [Playback menu](#playback-menu) · [Queue & playlists](#queue-and-playlists) · [Channels](#channels) · [Radio](#radio) · [Visualizer](#visualizer) · [Server connections](#server-connections) · [`settings.json`](#settingsjson)
+[Settings](#settings) · [Side panel & More](#side-panel-and-more) · [Screen saver](#screen-saver) · [Playback menu](#playback-menu) · [Videos in multiple files](#videos-in-multiple-files) · [Queue & playlists](#queue-and-playlists) · [Channels](#channels) · [Radio](#radio) · [Visualizer](#visualizer) · [Server connections](#server-connections) · [`settings.json`](#settingsjson)
 
 ## Settings
 
@@ -11,7 +11,7 @@ Open **Settings** from the side panel or from any item menu (**Menu** or hold **
 | **Playback** | Skip Intro, Skip Credits, Auto Play, Show Up Next, Auto Play Countdown, Passout Protection, Rewind on Resume |
 | **Video & Audio** | Home Streaming, Remote Streaming, Display Mode, Subtitle Size, Night Audio |
 | **Appearance** | Theme, Button Hints, Theme Music, Theme Music Volume |
-| **Screen Saver** | Type, Start After, During Music, Customize, Preview Full Screen |
+| **Screen Saver** | Type, Customize, Start After, Preview Full Screen |
 | **TV Setup** | Screen Calibration, Flicker Filter, Test Patterns |
 | **Account & System** | Server, Switch User, Automatically Sign In, Start on Boot, Sign Out |
 
@@ -43,7 +43,9 @@ In **TV Setup > Test Patterns**, press **Left** or **Right** to switch patterns 
 
 ### Account & System
 
-- **Server** opens the server list where you can check connection status, switch your Home server, or reconnect all servers.
+- **Server** shows connection status and lets you select a different Home server.
+  Select **Reconnect Servers** to retry connections to your Home server and other servers.
+  If an item shows **Server offline**, reconnect its original server before you retry.
 - **Automatically Sign In** skips profile selection and personal identification number (PIN) entry at startup for the last profile you used (confirming first if the profile has a PIN). Each profile has its own setting. Use this option only on a trusted television.
 - **Sign Out** clears recent searches and disables automatic sign-in for all profiles on this device. The first update from a version without these protections also resets these two settings.
 - If Batoplex cannot verify a new account, press **A** to retry. Offline access requires a stored profile that Plex previously identified as unprotected.
@@ -74,9 +76,15 @@ Open **Settings > Screen Saver**. New installs default to **Aquarium** after 5 m
 
 - Press **Left** / **Right** on **Type** to cycle savers, or press **A** for a list with live previews (**A** accepts, **B** cancels).
 - **Start After** offers **Off**, **1 Minute**, **3 Minutes**, **5 Minutes**, **10 Minutes**, **15 Minutes**, or **30 Minutes**. You can still customize savers and use **Preview Full Screen** when the timer is off.
-- **During Music** is a global setting choosing **Visualizer**, **Album Art**, or **Screen Saver** across all savers including **Shuffle**. **Weather** keeps its forecast on the screen. **Preview Full Screen** always shows the selected saver even while music is playing.
+- When music plays, the automatic screen saver shows the **Visualizer**. If the visualizer is unavailable, Batoplex shows the selected screen saver.
+- **Preview Full Screen** shows the selected screen saver while music plays.
 
-> Upgrading from an earlier version keeps your previous screen saver. **Starfield** replaces the retired Polygons and Tunnel savers (and replaces them in Shuffle if nothing else was selected).
+### Changes after an update
+
+Batoplex replaces **3D Maze**, **Fireplace**, **Flying Objects**, **Library Art**, and **Night City** with **Aquarium**.
+**Shuffle** keeps your remaining selections. If none remain, it uses **Aquarium**.
+To show library posters, select **Bounce > Customize > Show > Posters**.
+The automatic visualizer replaces the **During Music** setting.
 
 ### Aquarium
 
@@ -91,19 +99,17 @@ The planted tank includes two red shrimp, two blue shrimp, and a mystery snail. 
 - **Lighting** defaults to **Day & Night** (or choose **Daylight** or **Moonlight**).
 - **Feeding** defaults to **Normal** (or choose **Off**, **Rarely**, or **Often**).
 - During **Preview Full Screen**, press **Left** or **Right** to trigger tank events such as feeding or a shrimp hitching a ride on the snail.
-- **Restore Defaults** asks for confirmation and resets only Aquarium (keeping **Start After**, **During Music**, and other savers intact).
+- **Restore Defaults** asks for confirmation and resets only Aquarium. It keeps **Start After** and the settings for other screen savers.
 
 *(Upgrading from Mixed, Reef, or Freshwater switches to **Classic**; older custom populations display **Custom** until you pick a Tank Style.)*
 
 ### Other screen savers
 
-- **Bounce** — Posters from pinned libraries or a DVD Video logo; **Change Color** tints the logo on wall bounces.
+- **Bounce** shows the DVD Video logo by default. Select **Customize > Show > Posters** to use posters from pinned libraries. **Change Color** changes the logo color when it hits an edge.
 - **Digital Rain** — Controls for **Color**, **Speed**, **Density**, **Text Size**, and **Characters**.
-- **Library Art** — Rotating artwork from pinned libraries with the clock and title.
-- **Flying Objects** — Toasters, TVs, or both.
-- **Weather** — Local forecast using **Automatic** location or a manual **City or ZIP**, with regional conditions, a 36-hour forecast, an extended forecast and local radar.
-- **Shuffle** — Rotates savers every 5, 10, or 30 minutes (at least one saver must stay on; Library Art and Weather are off by default).
-- **3D Maze**, **Fireplace**, **Night City**, **Pong**, and **Starfield** — Ready out of the box with no extra options.
+- **Weather** — Local forecast using **Automatic** location or a manual **ZIP or City**, with regional conditions, a 36-hour forecast, an extended forecast and local radar.
+- **Shuffle** changes the screen saver every 5, 10, or 30 minutes. Keep at least one screen saver on. **Weather** is off by default.
+- **Pong** and **Starfield** have no extra options.
 
 ### Weather
 
@@ -180,6 +186,20 @@ Press **Menu** during video playback:
 - **Night Audio** — Toggle dialogue-boosted dynamic range compression live during playback.
 - **Sleep Timer** — Stops playback after 15 to 90 minutes, or at the end of the episode, video, or track, with a 1-minute warning toast. Also available from the **Now Playing** menu.
 
+## Videos in multiple files
+
+If Plex groups several files as one title, Batoplex plays them in sequence.
+You can seek across files and resume from a single position for the entire title.
+Plex must supply a duration for each file.
+
+Batoplex plays these files directly. **Automatic** uses the original files for these titles.
+If you use a fixed streaming quality, change it before playback.
+
+1. Open **Settings > Video & Audio**.
+2. Select **Home Streaming** for a local server or **Remote Streaming** for a remote server.
+3. Select **Original**.
+4. Start the title again.
+
 ## Queue and playlists
 
 Press **Menu** (or hold **A**) on a movie, episode, show, album, track, or playlist for **Add to Queue**, **Play Next**, and **Add to Playlist**. When the video queue has items, **Video Queue** appears in both the side panel and item menus. Music queues appear as **Play Queue** inside **Now Playing**.
@@ -199,7 +219,17 @@ To customize your lineup, open **More > Channels & Radio > Manage Channels** (or
 - **Schedule** lets you add time blocks that play different content at different hours or days. Each broadcast day starts at **4:00 AM**, so blocks cannot start at 4:00 AM.
 - **Start Over** resets all channels (after confirmation) and runs **Make Channels for Me** again.
 
-Channels behave like live TV, so seeking is disabled. Press **Menu** while watching for **Mini-Guide**, **Full Guide**, **Catch Up to Live** (when paused), and **Last Channel**.
+**Play Order** appears when the source supports more than one order.
+
+| Source | Choices |
+|---|---|
+| Show, playlist, or collection | **In Order** or **Shuffle** |
+| Series library, series genre, or network | **Show Runs** or **Shuffle** |
+| Movie library or movie genre | **Shuffle** only |
+
+Channels follow a live schedule. You cannot seek.
+When the server converts a channel stream, you cannot change its audio or subtitles.
+Press **Menu** while watching for **Mini-Guide**, **Full Guide**, **Catch Up to Live** (when paused), and **Last Channel**.
 
 | Button | Channels |
 |---|---|
@@ -225,9 +255,12 @@ https://example.com/stream.aac
 
 ## Visualizer
 
-Press **Y** on **Now Playing** to open the audio spectrum. Press **LT/RT** to change tracks. Press **A** to pause or resume. Press **B** to return while the music continues.
+Press **Y** on **Now Playing** to open the audio spectrum. Press **LT/RT** to change tracks. Press **A** to pause or resume. Press **B** or **Y** to return while the music continues.
 
-Select **Visualizer** for **During Music** to show the spectrum when the screen saver starts. The beta requires `parec` and does not include MilkDrop presets.
+The idle timer starts the spectrum while music or radio plays.
+Press a direction button to return to the previous screen.
+If you pause playback or the spectrum is unavailable, the selected screen saver takes its place.
+The spectrum requires `parec`. The standard installer excludes projectM and MilkDrop presets.
 
 ## Server connections
 

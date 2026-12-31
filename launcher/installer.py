@@ -105,11 +105,14 @@ def recover(app, ports):
         staged = work[0 if path.is_relative_to(app) else 1] / str(index)
         backup = staged.with_suffix(".old")
         check_path(backup)
-        if backup.exists():
-            backup.replace(path)
-        elif not had_old and not staged.exists() and path.exists():
-            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        restore = backup.exists()
+        discard = not had_old and not staged.exists() and path.exists()
+        if (restore or discard) and path.exists():
+            if not digest or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 raise ValueError("File changed during recovery: " + str(path))
+        if restore:
+            backup.replace(path)
+        elif discard:
             path.unlink()
     if not (app / "INSTALLED").exists():
         # A first install created the staging directories. Authorize a retry in this directory.

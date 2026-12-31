@@ -38,7 +38,20 @@ The build writes the installer archive and its `.sha256` checksum to `dist/`.
 - The standard build uses the mpv spectrum. See [optional projectM builds](native/THIRD-PARTY.md) for local testing.
 - The standard installer excludes the experimental AirPlay client and bridge.
 - List any new packaged files in `tools/bundle-files.txt` (the build rejects symlinks and checks the archive against this manifest). Keep private configuration outside the checkout.
-- Release tags must match `VERSION` in `batoplex/config.py`; GitHub Actions builds from a clean checkout and drafts a release from tested artifacts.
+- Use the standard build for GitHub releases. Keep local projectM builds separate.
+
+## Prepare a release
+
+1. Check `VERSION` in `batoplex/config.py` against the installer names in the [README](README.md) and [installation guide](docs/install.md).
+2. Update the [release notes](CHANGELOG.md), [configuration guide](docs/configuration.md), and version examples in `.github/ISSUE_TEMPLATE/`.
+3. Check that the manifest includes all required files and license notices.
+4. Run the [full test suite](#tests) with the standard build.
+5. Check the pull request results before merging into `main`.
+6. Tag the tested commit with `v` and the exact version, for example `v1.0.0`.
+
+GitHub Actions checks the tag, builds from a clean checkout, and runs the full suite again.
+It verifies the checksum and creates a draft prerelease with the tested archive and checksum.
+Check both files and the release notes before publication.
 
 ## Tests
 
@@ -82,4 +95,6 @@ If you change the UI, please verify it on a real CRT when possible and attach a 
 
 ## AI use
 
-AI tools are welcome — much of this project is written with Claude Code. You must understand, run, and test everything you submit, note in the pull request what the AI did, and write the PR description and replies in your own words.
+Contributors can use artificial intelligence (AI) tools, including Claude Code and Codex.
+Understand all changes before you submit them. Run and test the changes.
+Describe the work of the AI tool in the pull request. Write the description and replies in your own words.

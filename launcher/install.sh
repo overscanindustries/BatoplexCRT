@@ -1,8 +1,8 @@
 #!/bin/bash
 # Install Batoplex on Batocera. Run as root on the Batocera PC from the unpacked bundle:
-#   cd /userdata/system/batoplex-bundle && bash install.sh
+#   cd /userdata/system/batoplex-1.0.0 && bash install.sh
 # Writes only:
-#   /userdata/system/batoplex/            app, fonts, sounds/ (menu sounds), art/ (screen savers), native/ (visualizer),
+#   /userdata/system/batoplex/            app, fonts, art/ (screen savers), optional native/ (visualizer),
 #                                         uninstall.sh,
 #                                         data/ (settings, token, cache, visualizer/ presets)
 #   /userdata/roms/ports/Batoplex.sh      menu launcher

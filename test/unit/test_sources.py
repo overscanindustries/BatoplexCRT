@@ -36,6 +36,15 @@ class TestSources(unittest.TestCase):
         self.assertEqual(s.image("/demo/art", 10, 10), "/demo/art")   # untagged: home
         self.assertEqual(s.theme_url("B|/t"), ("http://B/t", {}))
 
+    def test_saver_items_only_include_posters(self):
+        provider = P("A")
+        provider.local_images = True
+        provider.libraries = lambda cached: [Item("1", "library", "Movies")]
+        poster = Item("2", "movie", "Movie", poster="/poster")
+        backdrop = Item("3", "movie", "Other movie", art="/art")
+        provider.library_page = lambda *args: ([poster, backdrop], 2)
+        self.assertEqual(Sources([provider]).saver_items(None), [poster])
+
     def test_local_images_passes_through(self):
         d = P("demo")
         d.local_images = True

@@ -4,12 +4,7 @@ ON_OFF = [(False, "Off"), (True, "On")]          # right turns on
 SPEED = [("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")]
 SIZE = [("small", "Small"), ("medium", "Medium"), ("large", "Large")]
 
-# The visualizer when the engine runs, else the album art.
-MUSIC = ("music", "During Music", [("vis", "Visualizer"), ("album", "Album Art"),
-                                   ("keep", "Screen Saver")], "vis", None)
-
 SAVERS = {
-    "maze": ("3D Maze", []),
     "aquarium": ("Aquarium", [
         ("style", "Tank Style", [("peaceful", "Peaceful"), ("classic", "Classic"),
                                   ("lively", "Lively")], "classic", None),
@@ -19,7 +14,7 @@ SAVERS = {
                              ("often", "Often")], "normal", None),
     ]),
     "bounce": ("Bounce", [
-        ("art", "Show", [("posters", "Posters"), ("dvd", "DVD Video Logo")], "posters", None),
+        ("art", "Show", [("dvd", "DVD Video Logo"), ("posters", "Posters")], "dvd", None),
         ("logo", "Logo Style", [("classic", "Classic"), ("mark", "Official"), ("oval", "Oval")],
          "classic", ("art", "dvd")),
         ("count", "Count", [(n, str(n)) for n in range(1, 6)], 1, None),
@@ -37,13 +32,6 @@ SAVERS = {
         ("glyphs", "Characters", [("kana", "Katakana"), ("ascii", "Latin"), ("binary", "Binary")],
          "kana", None),
     ]),
-    "art": ("Library Art", []),
-    "fire": ("Fireplace", []),
-    "flying": ("Flying Objects", [
-        ("objects", "Objects", [("toasters", "Toasters"), ("tvs", "CRT TVs"), ("mixed", "Mixed")],
-         "toasters", None),
-    ]),
-    "city": ("Night City", []),
     "pong": ("Pong", []),
     "stars": ("Starfield", []),
     "weather": ("Weather", [
@@ -55,12 +43,8 @@ SAVERS = {
          10, None),
     ]),
 }
-NO_MUSIC_ROW = ("weather",)             # Weather keeps the forecast on screen
-# The types drawn by a module in batoplex/savers/ (class Saver). Bounce, Entertainment and
-# Digital Rain have their own code in saver.py.
-MODULES = {"stars": "stars", "pong": "pong", "fire": "fire",
-           "weather": "weather", "aquarium": "aquarium", "flying": "flying",
-           "city": "city", "maze": "maze"}
+# The host loads these modules by name. It starts Bounce and Digital Rain directly.
+MODULES = {"stars": "stars", "pong": "pong", "weather": "weather", "aquarium": "aquarium"}
 
 
 def label(kind):
@@ -68,14 +52,6 @@ def label(kind):
 
 
 def options(kind):
-    """All options of a type, During Music last."""
-    opts = list(SAVERS[kind][1]) if kind in SAVERS else []
-    if kind not in NO_MUSIC_ROW:
-        opts.append(MUSIC)
-    return opts
-
-
-def customize_options(kind):
     """The options shown on the Customize page for one type."""
     return list(SAVERS[kind][1]) if kind in SAVERS else []
 
@@ -91,13 +67,6 @@ def get(settings, kind, key):
     """The value of an option: the saved one, else the default. A saved value that is no
     longer a choice (a hand edit, an older build) gives the default."""
     o = option(kind, key)
-    if key == "music":
-        try:
-            v = settings["screensaver_music"]
-        except KeyError:
-            saved = ((settings["saver_opts"] or {}).get(kind) or {})
-            v = saved.get(key, o[3])
-        return v if any(v == c[0] and type(v) is type(c[0]) for c in o[2]) else o[3]
     saved = ((settings["saver_opts"] or {}).get(kind) or {})
     v = saved.get(key, o[3])
     return v if any(v == c[0] and type(v) is type(c[0]) for c in o[2]) else o[3]   # 1.0, 0
@@ -119,9 +88,6 @@ def aquarium_style(settings):
 def put(settings, kind, key, value):
     """Set an option. Only values that differ from the default are kept."""
     o = option(kind, key)
-    if key == "music":
-        settings["screensaver_music"] = value
-        return
     opts = dict(settings["saver_opts"] or {})
     mine = dict(opts.get(kind) or {})
     if value == o[3]:
@@ -140,7 +106,7 @@ def put(settings, kind, key, value):
 
 def visible(settings, kind):
     """The options that show for the current values (a `when` hides a row)."""
-    return [o for o in customize_options(kind) if shows(settings, kind, o)]
+    return [o for o in options(kind) if shows(settings, kind, o)]
 
 
 def shows(settings, kind, o):
@@ -169,15 +135,17 @@ def all_of(settings, kind):
 # Values that are not pick lists (the Weather place): kept beside the options.
 EXTRA = {"weather": ("where",), "shuffle": ("set",),
          "aquarium": ("sp_classic",)}
-# Shuffle's default set: every type but Entertainment (it needs pinned art) and Weather
-# (network requests).
-SHUFFLE_OUT = ("shuffle", "art", "weather")
+# Weather needs network access. Include it only when the user selects it.
+SHUFFLE_OUT = ("shuffle", "weather")
 
 
 def shuffle_set(settings):
     """The marked types of Shuffle (the default set when none is saved; never empty)."""
-    s = [k for k in (extra(settings, "shuffle", "set") or []) if k in SAVERS and k != "shuffle"]
-    return s or [k for k in SAVERS if k not in SHUFFLE_OUT]
+    saved = extra(settings, "shuffle", "set")
+    if not isinstance(saved, list):
+        return [k for k in SAVERS if k not in SHUFFLE_OUT]
+    valid = [k for k in saved if isinstance(k, str) and k in SAVERS and k != "shuffle"]
+    return list(dict.fromkeys(valid)) or ["aquarium"]
 
 
 def extra(settings, kind, key):
@@ -257,7 +225,6 @@ HELP = {
     "preview": "See it full screen; press any button to stop",
     "restore": "Restore the Aquarium options to their defaults",
     "aquarium.preview": "See it full screen (Left/Right trigger events)",
-    "music": "What the screen saver shows while music plays",
     "set": "Choose the screen savers Shuffle uses",
     "where": "Type a ZIP code or a city name",
     "bounce.speed": "How fast posters or logos move",
@@ -274,7 +241,6 @@ HELP = {
     "aquarium.style": "How many fish and how active they are",
     "aquarium.feed": "How often food drops into the tank",
     "aquarium.moon": "Switch between daylight and moonlight, or keep one",
-    "flying.objects": "Which objects fly across the screen",
     "shuffle.every": "How long each screen saver shows",
     "weather.place": "Detect location automatically, or set a ZIP or city",
     "weather.units": "Show temperatures in °F or °C",

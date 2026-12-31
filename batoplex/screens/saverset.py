@@ -52,7 +52,7 @@ class PreviewBox:
         from ..saver import Screensaver
         self.key = key
         self.img = None                           # no picture of the old type for a field
-        self.sv = Screensaver(self.app, kind=kind, music=False, inset=True)
+        self.sv = Screensaver(self.app, kind=kind, inset=True)
         if self.allow_fetch:
             self.allow_fetch = False
             if getattr(self.sv, "impl", None) is not None:
@@ -199,17 +199,10 @@ class SaverScreen(_SaverPage):
     def rows(self):
         st = self.app.settings
         kind = self.kind
-        out = [("action", "type", "Type", draw.with_chevron(saveropts.label(kind))),
-               ("choice", "min", "Start After", value_label(START, st["screensaver_min"]))]
-        if kind not in saveropts.NO_MUSIC_ROW:
-            out.append(("choice", "opt:music", "During Music",
-                        value_label(saveropts.MUSIC[2], saveropts.get(st, kind, "music"))))
-        if kind == "flying":
-            o = saveropts.option(kind, "objects")
-            out.append(("choice", "opt:objects", o[1],
-                        value_label(o[2], saveropts.get(st, kind, "objects"))))
-        elif saveropts.customize_options(kind):
+        out = [("action", "type", "Type", draw.with_chevron(saveropts.label(kind)))]
+        if saveropts.options(kind):
             out.append(("action", "customize", "Customize", draw.CHEVRON))
+        out.append(("choice", "min", "Start After", value_label(START, st["screensaver_min"])))
         out.append(("action", "preview", "Preview Full Screen", ""))
         return out
 
@@ -356,12 +349,7 @@ class CustomizeScreen(_SaverPage):
         def restore():
             st = self.app.settings
             opts = dict(st["saver_opts"] or {})
-            current = dict(opts.get("aquarium") or {})
-            music = current.get("music")
-            if music is None:
-                opts.pop("aquarium", None)
-            else:
-                opts["aquarium"] = {"music": music}
+            opts.pop("aquarium", None)
             st["saver_opts"] = opts
             self.app.saved(st.save())
         self.app.overlay(ConfirmDialog(self.app, self, "Restore Aquarium defaults?", "Restore",
