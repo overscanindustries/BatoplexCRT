@@ -434,12 +434,12 @@ class DetailScreen(Screen):
             y += logo_h
         else:
             for ln in lines:
-                draw.text(s, ln, "title", C["text"], cx, y, w=cw)
+                draw.text(s, ln, "title", C["text"], cx, y, w=cw, shadow_safe=self.safe)
                 y += 40
         if it.type == "episode":
-            draw.text(s, it.title, "heading", C["text"], cx, y, w=cw)
+            draw.text(s, it.title, "heading", C["text"], cx, y, w=cw, shadow_safe=self.safe)
             y += 28
-        draw.text(s, meta_line(it), "label", C["text2"], cx, y + 4, w=cw)
+        draw.text(s, meta_line(it), "label", C["text2"], cx, y + 4, w=cw, shadow_safe=self.safe)
         y += 4 + 24
         if badges:
             # The badge line 4 px under the meta line. The gap under
@@ -583,14 +583,15 @@ def lift(c, d):
 
 
 def scrim_mask(w=641, h=None):
-    """White with alpha: opaque left and at the bottom, 72 % at the top right, where the
-    backdrop shows (text over it keeps its contrast)."""
+    """Shade the top bar and the summary. Keep artwork visible around the title."""
     h = h or tokens.BACKDROP[1]
 
     def fn(x, y):
-        left = 1.0 if x <= 200 else max(0.72, 1.0 - 0.28 * (x - 200) / 280)
-        bot = 0.0 if y <= 140 else min(1.0, (y - 140) / 160)
-        return 1 - (1 - left) * (1 - bot)
+        title = 0.50 * min(1, max(0, (596 - x) / 220))
+        top = draw.top_shade(x, y)
+        summary = 0.72 * min(1, max(0, (y - 108) / 68))
+        bottom = min(1, max(0, (y - 222) / 128))
+        return 1 - (1 - title) * (1 - top) * (1 - summary) * (1 - bottom)
     return draw.gradient_alpha(w, h, (255, 255, 255), fn)
 
 

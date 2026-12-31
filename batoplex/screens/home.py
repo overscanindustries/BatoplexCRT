@@ -574,7 +574,8 @@ class HomeScreen(Screen):
             self.reset_logo()
             # With large margins only a single line fits below the top bar.
             line = " • ".join(p for p in (ep_code(it, sep=" "), it.title, it.show_title) if p)
-            draw.text(s, line, "label", C["text"], g["x"], g["title_min_top"], w=min(sw, HOME["title_w"]))
+            draw.text(s, line, "label", C["text"], g["x"], g["title_min_top"],
+                      w=min(sw, HOME["title_w"]), shadow_safe=self.safe)
         else:
             self._draw_title(s, it, g)
         if show_meta:
@@ -593,7 +594,7 @@ class HomeScreen(Screen):
                 line = " • ".join(p for p in (meta, name) if p)
                 if not episode or draw.width(line, "label") <= mw:
                     meta = line
-            draw.text(s, meta, "label", C["text2"], g["x"], g["meta_y"], w=mw)
+            draw.text(s, meta, "label", C["text2"], g["x"], g["meta_y"], w=mw, shadow_safe=self.safe)
         self._draw_label(s, g)
         self._draw_row(s, g)
         if self.fade_img is not None and self.row_fade.active:
@@ -631,42 +632,42 @@ class HomeScreen(Screen):
                 bottom=True):
             return
         if draw.width(title, "display") <= w and room >= 52:
-            draw.text(s, title, "display", C["text"], g["x"], g["title_bottom"] - 52)
+            draw.text(s, title, "display", C["text"], g["x"], g["title_bottom"] - 52, shadow_safe=self.safe)
             return
         if room < 40:                              # the last step: heading, one line
             y = max(g["title_min_top"], g["title_bottom"] - 28)
-            draw.text(s, title, "heading", C["text"], g["x"], y, w=w)
+            draw.text(s, title, "heading", C["text"], g["x"], y, w=w, shadow_safe=self.safe)
             return
         lines = draw.wrap(title, "title", w, 2 if room >= 80 else 1)
         y = g["title_bottom"] - 40 * len(lines)
         for ln in lines:
-            draw.text(s, ln, "title", C["text"], g["x"], y, w=w)
+            draw.text(s, ln, "title", C["text"], g["x"], y, w=w, shadow_safe=self.safe)
             y += 40
 
     def _draw_label(self, s, g):
         x0, x1, y = g["x"], 640 - self.safe["right"], g["label_y"]
         if self.embedded and not self.backdrop:
             # Detail page rows zone: show cues for returning to Details and moving between rows.
-            draw.text(s, self.row.title, "label", C["text"], x0, y, w=260)
+            draw.text(s, self.row.title, "label", C["text"], x0, y, w=260, shadow_safe=self.safe)
             cue_x = x1
             if self.r + 1 < len(self.rows):
                 nxt = self.rows[self.r + 1].title
-                tw = draw.text(s, nxt, "small", C["dim"], cue_x, y + 2, w=150, align="right")
+                tw = draw.text(s, nxt, "small", C["text2"], cue_x, y + 2, w=150, align="right", shadow_safe=self.safe)
                 cue_x -= tw + 8 + tokens.CUE
-                draw.triangle(s, C["dim"], cue_x, y + 8, up=False)
+                draw.triangle(s, C["text2"], cue_x, y + 8, up=False)
                 cue_x -= 16
             if self.r == 0:
-                tw = draw.text(s, "Details", "small", C["dim"], cue_x, y + 2, align="right")
-                draw.triangle(s, C["dim"], cue_x - tw - 8 - tokens.CUE, y + 8, up=True)
+                tw = draw.text(s, "Details", "small", C["text2"], cue_x, y + 2, align="right", shadow_safe=self.safe)
+                draw.triangle(s, C["text2"], cue_x - tw - 8 - tokens.CUE, y + 8, up=True)
             else:
                 prev = self.rows[self.r - 1].title
-                tw = draw.text(s, prev, "small", C["dim"], cue_x, y + 2, w=140, align="right")
-                draw.triangle(s, C["dim"], cue_x - tw - 8 - tokens.CUE, y + 8, up=True)
+                tw = draw.text(s, prev, "small", C["text2"], cue_x, y + 2, w=140, align="right", shadow_safe=self.safe)
+                draw.triangle(s, C["text2"], cue_x - tw - 8 - tokens.CUE, y + 8, up=True)
             return
-        draw.text(s, self.row.title, "label", C["text"], x0, y, w=300)
+        draw.text(s, self.row.title, "label", C["text"], x0, y, w=300, shadow_safe=self.safe)
         if len(self.rows) > 1 and not self.embedded:
-            draw.text(s, "%d / %d" % (self.r + 1, len(self.rows)), "small", C["dim"],
-                      x1, y + 2, align="right")
+            draw.text(s, "%d / %d" % (self.r + 1, len(self.rows)), "small", C["text2"],
+                      x1, y + 2, align="right", shadow_safe=self.safe)
 
     def _draw_row(self, s, g):
         row = self.row

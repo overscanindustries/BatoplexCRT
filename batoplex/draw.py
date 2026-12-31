@@ -56,7 +56,7 @@ def _nbytes(img):
     return w * h * img.get_bytesize()
 
 
-def text(surf, s, style, color, x, y, w=None, align="left", alpha=None):
+def text(surf, s, style, color, x, y, w=None, align="left", alpha=None, shadow_safe=None):
     """Draw one line. y is the top of the line box (snapped even). Returns the width used."""
     f, line, upper = fonts.style(style)
     if alpha is None:
@@ -73,6 +73,15 @@ def text(surf, s, style, color, x, y, w=None, align="left", alpha=None):
     elif align == "center":
         tx = x + ((w or 0) - img.get_width()) // 2
     ty = even(y + (line - f.get_height()) // 2)
+    if shadow_safe:
+        # Keep the contrast at the glyphs instead of darkening the entire picture.
+        shade = _line(f, upper, s, C["bg"], w)
+        clip = surf.get_clip()
+        x0, y0, x1, y1 = safe_box(shadow_safe)
+        surf.set_clip(clip.clip((x0, y0, x1 - x0, y1 - y0)))
+        for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+            surf.blit(shade, (int(tx) + dx, ty + dy))
+        surf.set_clip(clip)
     surf.blit(img, (int(tx), ty))
     return img.get_width()
 
@@ -878,15 +887,19 @@ def home_scrim(w=tokens.MODE_W, h=tokens.BACKDROP[1]):
     return cached(("home_scrim", w, h, tuple(C["bg"])), lambda: _home_scrim(w, h))
 
 
+def top_shade(x, y):
+    """Protect the clock even at the largest calibration margin."""
+    corner = min(1, max(0, (x - 400) / 96))
+    return 0.76 * min(1, max(0, (128 - y) / (68 - 36 * corner)))
+
+
 def _home_scrim(w, h):
     def fn(x, y):
-        # Keep the title and metadata readable up to the right edge of the text.
-        left = 0.68 * min(1, max(0, (540 - x) / 140))
-        bot = min(1, max(0, (y - 120) / 168))
-        # Shade the clock and the row count without covering the whole picture.
-        right = min(1, max(0, (x - 412) / 112))
-        shade = 0.80 - 0.54 / (1 + ((y - 112) / 38) ** 2)
-        return 1 - (1 - min(1, left + right * shade)) * (1 - bot)
+        # Leave the right side open between the top bar and the posters.
+        left = 0.58 * min(1, max(0, (440 - x) / 300))
+        top = top_shade(x, y)
+        bottom = min(1, max(0, (y - 190) / 144))
+        return 1 - (1 - left) * (1 - top) * (1 - bottom)
     return gradient_alpha(w, h, C["bg"], fn)
 
 

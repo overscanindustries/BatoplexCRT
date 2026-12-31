@@ -20,7 +20,7 @@ SUB_FONT_SIZE, SUB_SAMPLE_SIZE = 50, 24
 # it with Stock so a module that never calls apply() still draws.
 C = {}
 
-GAIN_BASE = {"art": 0.92, "unfocused": 0.72, "backdrop": 0.80, "backdrop_detail": 0.50}
+GAIN_BASE = {"art": 0.92, "unfocused": 0.72, "backdrop": 1.0, "backdrop_detail": 1.0}
 GAIN = dict(GAIN_BASE)
 
 # (font file key, size, line box, uppercase).

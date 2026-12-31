@@ -246,6 +246,26 @@ class TestLanding2(Base):
         finally:
             draw.text = real
 
+    def test_backdrop_exposure_and_clock(self):
+        from batoplex.screens.detail import scrim_mask
+        home, detail = draw.home_scrim(), scrim_mask()
+        self.assertLess(home.get_at((480, 150)).a, 32)
+        self.assertLess(detail.get_at((544, 116)).a, 120)
+        for mask in (home, detail):
+            self.assertGreater(mask.get_at((548, 88)).a, 175)
+            self.assertEqual(mask.get_at((430, 358)).a, 255)
+
+    def test_text_shadow_respects_safe_area_and_clip(self):
+        self.s.fill("red")
+        clip = pygame.Rect(0, 120, 640, 96)
+        self.s.set_clip(clip)
+        draw.text(self.s, "Watch Next", "label", C["text"], 40, 136, shadow_safe=tokens.SAFE)
+        draw.text(self.s, "12 / 12", "small", C["text2"], 600, 172,
+                  align="right", shadow_safe=tokens.SAFE)
+        self.assertEqual(self.s.get_clip(), clip)
+        for x in (38, 39, 600, 601):
+            self.assertTrue(all(self.s.get_at((x, y)) == pygame.Color("red") for y in range(120, 216)))
+
     def test_detail_tint(self):
         import colorsys
         from batoplex.screens import detail
