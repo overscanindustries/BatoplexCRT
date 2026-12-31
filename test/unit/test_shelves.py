@@ -100,6 +100,27 @@ class HomeLayoutTests(unittest.TestCase):
         draw.home_poster(s, self.page.item, r, img)
         self.assertEqual(s.get_at((r.left + 16, r.bottom - 10))[:3], tokens.C["accent"])
 
+    def test_white_backdrop_fades_from_title_to_unshaded_art(self):
+        art = pygame.Surface((tokens.MODE_W, tokens.BACKDROP[1]))
+        art.fill("white")
+        plate = draw.browse_backdrop(art)
+        values = [plate.get_at((x, 100)).r for x in range(tokens.CANVAS_W)]
+        self.assertLess(values[40], 60)
+        self.assertLess(values[320], 120)
+        self.assertEqual(values[560:], [255] * 80)
+        self.assertTrue(all(-1 <= b - a <= 3 for a, b in zip(values, values[1:])))
+
+    def test_long_line_gains_an_outline_where_the_art_gets_brighter(self):
+        ramp = tokens.HOME["outline_ramp"]
+        shade = pygame.Surface((360, 24), pygame.SRCALPHA)
+        shade.fill((24, 24, 24, 200))
+        for margin in (40, 72):
+            result = draw._ramp_outline(shade, margin, ramp)
+            self.assertEqual(result.get_at((0, 12)).a, 0)
+            self.assertAlmostEqual(result.get_at((270 - margin, 12)).a, 100, delta=1)
+            self.assertEqual(result.get_at((330 - margin, 12)).a, 200)
+            self.assertEqual(shade.get_at((0, 12)).a, 200)
+
     def test_backdrop_tint_and_empty_art(self):
         art = pygame.Surface((641, 360))
         art.fill((213, 66, 149))

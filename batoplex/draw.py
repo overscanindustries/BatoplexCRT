@@ -56,7 +56,8 @@ def _nbytes(img):
     return w * h * img.get_bytesize()
 
 
-def text(surf, s, style, color, x, y, w=None, align="left", alpha=None, shadow_safe=None):
+def text(surf, s, style, color, x, y, w=None, align="left", alpha=None, shadow_safe=None,
+         outline_ramp=None):
     """Draw one line. y is the top of the line box (snapped even). Returns the width used."""
     f, line, upper = fonts.style(style)
     if alpha is None:
@@ -79,11 +80,33 @@ def text(surf, s, style, color, x, y, w=None, align="left", alpha=None, shadow_s
         clip = surf.get_clip()
         x0, y0, x1, y1 = safe_box(shadow_safe)
         surf.set_clip(clip.clip((x0, y0, x1 - x0, y1 - y0)))
-        for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
-            surf.blit(shade, (int(tx) + dx, ty + dy))
+        if not outline_ramp or tx + shade.get_width() > outline_ramp[0]:
+            edge = _ramp_outline(shade, int(tx), outline_ramp) if outline_ramp else shade
+            for dx, dy in ((-2, 0), (2, 0), (0, -2)):
+                surf.blit(edge, (int(tx) + dx, ty + dy))
+        surf.blit(shade, (int(tx), ty + 2))
         surf.set_clip(clip)
     surf.blit(img, (int(tx), ty))
     return img.get_width()
+
+
+def _ramp_outline(shade, x, limits):
+    """Add the top and sides of the shadow gradually. Preserve the cached glyphs."""
+    start, end = limits
+    height = shade.get_height()
+
+    def mask():
+        strip = pygame.Surface((tokens.MODE_W, height), pygame.SRCALPHA, 32)
+        strip.fill("white")
+        for col in range(end):
+            alpha = round(255 * max(0, col - start) / (end - start))
+            strip.fill((255, 255, 255, alpha), (col, 0, 1, height))
+        return strip
+
+    result = shade.copy()
+    ramp = cached(("outline", limits, height), mask)
+    result.blit(ramp, (-x, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    return result
 
 
 def width(s, style):
@@ -934,11 +957,15 @@ def browse_backdrop(img):
             # Interpolate a small alpha map to avoid a full canvas loop on first use.
             small = pygame.Surface((80, 46), pygame.SRCALPHA, 32)
             for x in range(80):
-                left = 0.82 * min(1, max(0, (56 - x) / 30))
+                # Ease out of the title area and leave the far right unobscured.
+                t = min(1, x / 70) ** 2
+                left = 0.94 * (1 - t * t * (3 - 2 * t))
                 for y in range(46):
                     low = min(1, max(0, (y - 16) / 25))
                     shade = 1 - (1 - left) * (1 - low)
-                    small.set_at((x, y), (255, 255, 255, round(shade * 255)))
+                    # Darken the artwork tint behind the title. Restore it at the posters.
+                    gain = round(255 * (1 - 0.62 * left * (1 - low)))
+                    small.set_at((x, y), (gain, gain, gain, round(shade * 255)))
             return pygame.transform.smoothscale(small, (w, tokens.BACKDROP[1]))
         mask = cached("browse_shade", shade)
         tint = mask.copy()

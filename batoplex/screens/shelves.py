@@ -53,7 +53,7 @@ def title(screen, s, item, g):
     lines = draw.wrap(item.hero_title, "home_title", w, min(2, (bottom - top) // line))
     for i, text in enumerate(lines):
         draw.text(s, text, "home_title", C["text"], x, bottom - (len(lines) - i) * line,
-                  w=w, shadow_safe=screen.safe)
+                  w=w, shadow_safe=screen.safe, outline_ramp=HOME["outline_ramp"])
 
 
 def information(item, width, has_logo):
@@ -88,7 +88,8 @@ def paint(screen, s, g):
         background = s.subsurface(rect).copy()
     title(screen, s, item, g)
     info = information(item, width, screen.logo_layer is not None)
-    draw.text(s, info, "small", C["text2"], g["x"], g["meta_y"], w=width, shadow_safe=screen.safe)
+    draw.text(s, info, "small", C["text2"], g["x"], g["meta_y"], w=width,
+              shadow_safe=screen.safe, outline_ramp=HOME["outline_ramp"])
     if fade:
         background.set_alpha(round(fade * 255))
         s.blit(background, rect)
@@ -105,7 +106,8 @@ def paint(screen, s, g):
         selected = index == screen.r
         row = screen.rows[index]
         draw.text(s, heading(row), "home_row", C["text"] if selected else C["text2"],
-                  g["x"], y, w=g["right"] - g["x"], shadow_safe=screen.safe)
+                  g["x"], y, w=g["right"] - g["x"], shadow_safe=screen.safe,
+                  outline_ramp=HOME["outline_ramp"])
         active = selected and abs(offset) < g["step"] // 2
         top = y + (g["ftop"] - start if active else tokens.TYPE["home_row"][2] + HOME["preview_gap"])
         posters(s, screen.app.images, row, g, top, active, int(screen.slide.value) if selected else 0)

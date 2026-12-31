@@ -52,6 +52,7 @@ FONT_FILES = {
 HOME = {
     "title_w": 360,
     "poster": (112, 168), "poster_f": (114, 172), "poster_radius": 6,
+    "outline_ramp": (220, 320),  # Fade the text outline in as the backdrop gets brighter.
     "logo": (280, 80), "min_title_h": 56, "preview": 32, "min_preview": 20,
     "row_spacing": 16, "preview_gap": 8, "meta_gap": 12, "hint_space": 32,
     "embedded_f": (124, 184), "poster_mid": (118, 176),
