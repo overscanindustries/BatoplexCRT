@@ -36,6 +36,10 @@
 
 ### Plex browsing and playback
 
+- Home shows title logos and episode names. Use the item menu to remove a title from Continue Watching.
+- **Settings > Appearance** includes **Title Logos** and **4:3 Only**. Each profile has its own settings.
+- Hold **Left** or **Right** to see a preview while seeking when Plex has preview images.
+
 - Multi-server Home, Search, and Watchlist across owned and shared servers, plus Plex Home profiles with PIN support and optional auto sign-in.
 - Sortable, filterable libraries with A–Z jump, Recommendations, Collections, and Categories. Title pages include ratings, cast & crew, trailers, extras, similar titles, and optional show theme music.
 - `mpv` playback with Skip Intro and Skip Credits, chapter jumps, audio and subtitle switching, Up Next countdown, Passout Protection, Rewind on Resume, Night Audio (dialogue lift and dynamic range compression), and a Sleep Timer.
@@ -110,7 +114,7 @@ To launch automatically with Batocera, enable **Settings > Account & System > St
 <summary>Credits</summary>
 
 - [240-MP](https://github.com/anthonycaccese/240-MP) by Anthony Caccese, whose Plex and `mpv` integration inspired this project.
-- [MisterZine](https://github.com/matijaerceg/misterzine-on-device) by Matija Erceg, for CRT UX inspiration.
+- [MisterZine](https://github.com/matijaerceg/misterzine-plex-core) by Matija Erceg, for CRT UX inspiration.
 - [mpv](https://mpv.io), [pygame](https://www.pygame.org), and [Batocera](https://batocera.org).
 - [projectM](https://github.com/projectM-visualizer/projectm) (LGPL-2.1) and the [MilkDrop preset authors](native/THIRD-PARTY.md#milkdrop-presets) for the optional music visualizer.
 - [Barlow](https://github.com/jpt/barlow), [Noto Sans JP](https://github.com/notofonts/noto-cjk) (Digital Rain subset), and [Liberation Sans Bold](https://github.com/liberation-fonts/liberation-fonts) (SIL OFL 1.1).
