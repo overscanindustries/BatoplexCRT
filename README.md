@@ -57,7 +57,7 @@ Calibrate the picture on your television to keep controls and subtitles in view.
 
 ## Install
 
-<img src="art/batoplex-cover.png" align="right" width="144" alt="BatoplexCRT cover in Ports">
+<a href="art/batoplex-cover.png"><img src="art/batoplex-cover.png" align="right" width="176" alt="BatoplexCRT cover with a television and video cassette against mint and purple stripes"></a>
 
 Use **Batocera 43 (`x86_64`)**, a Plex Media Server, and a controller, keyboard, or media remote.
 Installation requires Secure Shell (SSH) access to Batocera.
