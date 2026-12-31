@@ -9,6 +9,7 @@
 <p align="center">
   <a href="CHANGELOG.md">Release notes</a> ·
   <a href="#features">Features</a> ·
+  <a href="#screen-savers">Screen savers</a> ·
   <a href="#install">Install</a> ·
   <a href="#controls">Controls</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
@@ -46,14 +47,44 @@ Calibrate the picture on your television to keep controls and subtitles in view.
 - **[Internet Radio](docs/configuration.md#radio)** — Search, preview, and save stations directly on the TV, or bring your own `radio.m3u`.
 - **[Music Visualizer](docs/configuration.md#visualizer)** — Watch the audio spectrum while music or radio plays.
 
-### Themes, audio & screen savers
+### Themes and audio
 
 - **Themes & Button Hints** — Three high-contrast CRT themes (`Stock`, `Midnight`, and `Hearth`), standardized 12-hour clocks, and optional **Button Hints** throughout the app.
 - **Night Audio & Sleep Timer** — Compress sudden volume spikes and lift dialogue for late-night watching (toggleable live from the playback menu), and stop playback after a set duration or at the end of an episode, video, or track.
-- **[Six screen savers](docs/configuration.md#screen-saver)** — Choose **Aquarium**, **Bounce**, **Digital Rain**, **Pong**, **Starfield**, or **Weather** with local forecasts and radar. Use **Shuffle** to switch between your favorites.
 
-| ![Episode selection](docs/images/episodes.png) | ![Aquarium screen saver](docs/images/aquarium.png) |
-|---|---|
+| Episode selection | Theme selection |
+|:---:|:---:|
+| ![Season and episode list](docs/images/episodes.png) | ![Midnight theme preview](docs/images/themes.png) |
+
+## Screen savers
+
+Open **Settings > Screen Saver > Type** to preview all six screen savers.
+Select **Preview Full Screen** to see your choice on the television.
+
+| Aquarium | Weather |
+|:---:|:---:|
+| ![Fish, shrimp, and a snail in a planted tank](docs/images/aquarium.png) | ![Local Weather with sample conditions for Austin](docs/images/weather.png) |
+| Choose a tank style, lighting, and feeding frequency. | See local conditions, forecasts, regional maps, and radar. |
+
+| Bounce | Digital Rain |
+|:---:|:---:|
+| ![The default DVD Video logo on a black screen](docs/images/bounce.png) | ![Columns of green characters on a black screen](docs/images/digital-rain.png) |
+| The **DVD Video Logo** changes color at each edge. You can also select library posters. | Choose the characters, color, size, speed, and density. |
+
+| Pong | Starfield |
+|:---:|:---:|
+| ![Two paddles and a ball on the Pong court](docs/images/pong.png) | ![Stars moving out from the center of the screen](docs/images/starfield.png) |
+| Watch two paddles play to 11 points. | Watch stars move toward you from the center of the screen. |
+
+### Screen saver settings
+
+| Settings > Screen Saver | Screen Saver > Type |
+|:---:|:---:|
+| ![Aquarium with Customize, Start After, and Preview Full Screen](docs/images/screen-saver-settings.png) | ![All six screen savers and Shuffle, with a live Bounce preview](docs/images/screen-saver-types.png) |
+
+New installations start **Aquarium** after five minutes of inactivity.
+Use **Shuffle** to switch between selected screen savers every 5, 10, or 30 minutes.
+See [screen saver options](docs/configuration.md#screen-saver) for the Bounce and Shuffle settings.
 
 ## Install
 
