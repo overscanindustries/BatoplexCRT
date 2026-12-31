@@ -4,6 +4,7 @@ One row on screen. The focus stays in the left slot and the row slides under it.
 The backdrop follows the focused title after it settles, with a crossfade."""
 
 import time
+from dataclasses import replace
 
 import pygame
 
@@ -89,6 +90,7 @@ class HomeScreen(Screen):
     # ------------------------------------------------------------ data
     def reload(self, keep_focus=False):
         # A generation: when loads overlap, only the newest one lands.
+        self.loading = True
         self.load_gen = gen = getattr(self, "load_gen", 0) + 1
 
         def done(rows):
@@ -218,6 +220,8 @@ class HomeScreen(Screen):
         if it is not None and it.type in ("movie", "episode"):
             rows.append(("Mark as Unplayed" if it.watched else "Mark as Played",
                          lambda: self.app.mark_watched(it, not it.watched)))
+        if it is not None and self.row.key == "continue" and it.type in ("movie", "episode"):
+            rows.append(("Remove from Continue Watching", lambda: self._remove_continue(it)))
         if it is not None and it.type == "episode" and it.show_id:
             rows.append(("Go to Show", lambda: self.app.go_to_show(it)))
         if it is not None and it.type in ("artist", "album", "track"):
@@ -229,6 +233,35 @@ class HomeScreen(Screen):
             from .actions import item_rows
             rows += item_rows(self.scr_for_bg(), it)
         return rows
+
+    def _remove_continue(self, it):
+        app = self.app
+        provider = app.sources.strict(it.server_id)
+        if provider is None:
+            app.toast("Server offline")
+            return
+        gen = app.src_gen
+
+        def done(_):
+            if gen != app.src_gen:
+                return
+            rows = []
+            for row in self._base:
+                if row.key == "continue":
+                    items = [i for i in row.items if (i.server_id, i.id) != (it.server_id, it.id)]
+                    row = replace(row, items=items, total=len(items))
+                if row.items:
+                    rows.append(row)
+            self.set_rows(rows)
+            if self.loading and self.loader:
+                # Replace an older request that can still include the removed item.
+                self.reload(keep_focus=True)
+            app.toast("Removed from Continue Watching")
+
+        def fail(_):
+            if gen == app.src_gen:
+                app.toast("Could not remove from Continue Watching")
+        self.run_bg(lambda: provider.remove_continue(it), done, fail)
 
     def scr_for_bg(self):
         """The screen that runs a worker for a menu row: an embedded view's parent library

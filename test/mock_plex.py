@@ -467,7 +467,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/hubs/continueWatching/items":
             lv = int(os.environ.get("MOCK_LAST_VIEWED", "1700000000"))
             items = [dict(ALL[rk], lastViewedAt=lv + int(rk)) for rk, v in STATE["viewOffset"].items()
-                     if v and not STATE["viewCount"].get(rk)]
+                     if v and not STATE["viewCount"].get(rk) and rk not in STATE.get("removed", [])]
             return self.send_json(container(items))
         if p == "/library/sections/6/recentlyAdded":
             return self.send_json(container(MOVIES[:20], start, size))
@@ -864,6 +864,11 @@ class H(BaseHTTPRequestHandler):
             return self.discover("PUT", u.path, q)
         if not server_token_ok(self.headers.get("X-Plex-Token")):
             return self.send_json({}, 401)
+        if u.path == "/actions/removeFromContinueWatching":
+            if q.get("ratingKey") not in ALL:
+                return self.send_json({}, 404)
+            STATE.setdefault("removed", []).append(q["ratingKey"])
+            return self.send_json({})
         m = re.match(r"/library/parts/(\d+)$", u.path)
         if not m or int(m.group(1)) not in PARTS:
             return self.send_json({}, 404)

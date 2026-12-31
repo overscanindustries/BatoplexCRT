@@ -936,6 +936,9 @@ class PlexProvider:
         self._sections_loaded = True
         return self.sections
 
+    def remove_continue(self, item):
+        self._write("PUT", "/actions/removeFromContinueWatching", {"ratingKey": item.id})
+
     def continue_watching(self, size=24, _home_state=None):
         for path in ("/hubs/continueWatching/items", "/library/onDeck"):
             try:
