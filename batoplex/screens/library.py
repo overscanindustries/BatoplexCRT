@@ -486,14 +486,15 @@ class LibraryScreen(_LibraryBase):
         x, y = sf["left"], sf["top"] - lift
         end = tokens.CANVAS_W - sf["right"]
         s.set_clip(clip.clip((x, sf["top"], end - x, spec["height"])))
+        # Keep the same spacing when a video library omits Playlists.
+        widths = {label: draw.width(label, "small") for label in MUSIC_TABS}
+        free = end - x - sum(widths.values())
         pad = spec["padding"]
-        style = "small" if self.music else "body"
-        widths = [draw.width(label, style) + 2 * pad for label in self.tabs]
-        if sum(widths) > end - x:
+        if free < 2 * pad * len(widths):
             pad = tokens.SPACE[0]
-            widths = [draw.width(label, style) + 2 * pad for label in self.tabs]
-        gap = (end - x - sum(widths)) // (len(widths) - 1)
-        for i, (label, w) in enumerate(zip(self.tabs, widths)):
+        gap = (free - 2 * pad * len(widths)) // (len(widths) - 1)
+        for i, label in enumerate(self.tabs):
+            w = widths[label] + 2 * pad
             col = C["text2"]
             if i == self.tab:
                 if self.in_tabs:
@@ -502,7 +503,7 @@ class LibraryScreen(_LibraryBase):
                 else:
                     col = C["text"]
                     draw.rect(s, C["accent"], (x + pad, y + spec["height"] - 4, w - 2 * pad, 4))
-            draw.text(s, label, style, col, x + pad, y)
+            draw.text(s, label, "small", col, x + pad, y)
             x += w + gap
         s.set_clip(clip)
 

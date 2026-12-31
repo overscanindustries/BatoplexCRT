@@ -194,6 +194,22 @@ class VideoLibraryTests(unittest.TestCase):
             page.draw(self.app.canvas)
             self.assertEqual(frame.call_count, 2)
 
+    def test_video_tabs_use_music_font_and_positions(self):
+        for margin in (40, 72):
+            self.app.settings["safe"] = dict.fromkeys(tokens.SAFE, margin)
+            positions = []
+            for kind in ("artist", "movie", "show"):
+                self.app.sources.section_type = lambda lib: kind
+                page = self.library(0)
+                with patch.object(draw, "text", wraps=draw.text) as labels:
+                    page.draw(self.app.canvas)
+                tabs = [c.args for c in labels.call_args_list if c.args[1] in page.tabs]
+                self.assertEqual([a[1] for a in tabs], list(page.tabs))
+                self.assertTrue(all(a[2] == "small" and a[5] == margin for a in tabs))
+                positions.append([a[4] for a in tabs])
+            self.assertEqual(positions[1], positions[0][:4])
+            self.assertEqual(positions[2], positions[0][:4])
+
     def test_recommended_safe_area_with_tabs(self):
         for top in range(36, 73, 4):
             for bottom in range(36, 73, 4):

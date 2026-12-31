@@ -276,6 +276,24 @@ class BrowseTests(unittest.TestCase):
         home.set_rows([])
         self.assertIsNone(home.back_ref)
 
+    def test_season_uses_show_logo_or_show_name_above_season_label(self):
+        app = self.app
+        season = self.p._item({"type": "season", "ratingKey": "3", "title": "Season 1",
+                               "parentRatingKey": "7", "parentTitle": "Series", "parentYear": 1998})
+        home = HomeScreen(app, rows=[Row("recent", "Recently Added", [season])])
+        self.assertEqual(home.menu_title, "Season 1")
+        app.images.kept[(Logo("A", "7"), *tokens.LOGO)] = images.fit_logo(mark(), *tokens.LOGO)
+        with patch.object(draw, "text", wraps=draw.text) as txt:
+            home.draw(app.canvas)
+            self.assertEqual(home.logo_layer[0], ("A", "7"))
+            self.assertEqual(titles(txt), [])
+            self.assertIn("Season 1 • 1998", [c.args[1] for c in txt.call_args_list])
+        app.settings["title_logos"] = False
+        with patch.object(draw, "text", wraps=draw.text) as txt:
+            home.draw(app.canvas)
+            self.assertEqual(titles(txt), ["Series"])
+            self.assertIn("Season 1 • 1998", [c.args[1] for c in txt.call_args_list])
+
     def test_filter_offsets_and_letters_survive_empty_server_pages(self):
         raw = [movie(n, 1.33 if n in (1, 205, 217) else 1.78) for n in range(225)]
 

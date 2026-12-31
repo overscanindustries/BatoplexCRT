@@ -617,7 +617,10 @@ class HomeScreen(Screen):
             self._draw_title(s, it, g)
         if show_meta:
             mw = min(HOME["title_w"], sw)
-            meta = meta_line(it)
+            if it.type == "season":
+                meta = shelves.information(it, mw, self.logo_layer is not None)
+            else:
+                meta = meta_line(it)
             if episode and (it.show_title or self.logo_layer):
                 # Reserve the number and duration before fitting the episode name.
                 rest = meta[len(ep_code(it)):].lstrip(" •")
@@ -663,10 +666,10 @@ class HomeScreen(Screen):
     def _draw_title(self, s, it, g):
         """The largest of: display one line, title two lines, title one line, heading one
         line, that fits the width and leaves hero_top_min under the top bar."""
-        title = it.hero_title
+        title = shelves.title_text(it)
         w = tokens.HOME["title_w"]
         room = g["title_bottom"] - g["title_min_top"]
-        if self.backdrop and it.type != "season" and self.title_logo(
+        if self.backdrop and self.title_logo(
                 s, it.logo, g["x"], g["title_min_top"], min(w, tokens.LOGO[0]), room,
                 bottom=True):
             return

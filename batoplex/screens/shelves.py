@@ -49,16 +49,22 @@ def geometry(safe, hints, tabs=0):
             "end": label + preview_top + preview if preview else ftop + FH + inset}
 
 
+def title_text(item):
+    # A season keeps its own name in menus and below the show title.
+    if item.type == "season" and item.show_title:
+        return item.show_title
+    return item.hero_title
+
+
 def title(screen, s, item, g):
     x, top, bottom = g["x"], g["title_min_top"], g["title_bottom"]
     w = min(HOME["title_w"], g["right"] - x)
     # Use the same height for most logos. Only unusually wide artwork hits the width cap.
     logo_w, logo_h = HOME["logo"]
     height = min(logo_h, bottom - top)
-    if item.type != "season" and screen.title_logo(s, item.logo, x, bottom - height, logo_w,
-                                                    height, bottom=True):
+    if screen.title_logo(s, item.logo, x, bottom - height, logo_w, height, bottom=True):
         return
-    name = item.hero_title
+    name = title_text(item)
     style = "home_title"
     if bottom - top < tokens.TYPE[style][2]:
         style = "heading"
@@ -74,6 +80,8 @@ def title(screen, s, item, g):
 def information(item, width, has_logo):
     """On episodes, reserve the number and time before fitting the name."""
     meta = meta_line(item)
+    if item.type == "season" and (item.show_title or has_logo):
+        return " • ".join(p for p in (item.title, meta) if p)
     if item.type == "episode" and (item.show_title or has_logo) and item.title:
         code = ep_code(item, sep=" ")
         rest = meta[len(ep_code(item)):].lstrip(" •")
