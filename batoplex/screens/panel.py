@@ -1,7 +1,7 @@
 """Side panel with fixed navigation, playback shortcuts and the profile's ordered pins."""
 import pygame
 
-from .. import draw, inputs, tokens
+from .. import avatars, draw, inputs, tokens
 from ..config import LIVE_PIN, SPECIAL_PINS, WATCH_PIN, RADIO_PIN, PLAYLIST_PIN
 from ..tokens import C
 from . import Overlay
@@ -12,11 +12,20 @@ EDGE = tokens.PANEL_EDGE  # panel width from the safe left edge
 
 class PanelScreen(Overlay):
     name = "PANEL"
+    profile = None
 
     def __init__(self, app, under, focus=None, via="back"):
         super().__init__(app, under)
         self.via = via
         self.top = 0
+        self.profile = (app.secrets.get("profile") or {}) if getattr(app, "home_users_n", lambda: 0)() > 1 else {}
+        self.avatar = None
+        url = self.profile.get("thumb")
+        if url and str(url).startswith(("http://", "https://")):
+            def loaded(data):
+                self.avatar = avatars.round_image(data, tokens.CHIP_H)
+                self.dirty = True
+            self.run_bg(lambda: avatars.fetch(url), loaded)
         self.rows = self._rows()
         keys = [r[0] for r in self.rows]
         # an origin row that went away (last station removed, queue emptied): the source row
@@ -80,14 +89,17 @@ class PanelScreen(Overlay):
         """[(key, title, server tag or "", down)]; Settings is drawn at the bottom."""
         src = self.app.sources
         rows = [("home", "Home", "", False), ("search", "Search", "", False)]
+        if self.profile:
+            rows.insert(0, ("profile", self.profile.get("title") or "Switch User", "", False))
         music = getattr(self.app, "music", None)
         self._music_on = bool(music is not None and music.active)
         if self._music_on:
             rows.append(("nowplaying", "Now Playing", "", False))
         st = self.app.settings
-        many = src.server_count() > 1 or any(
-            e["server"] not in (src.home_id,) + SPECIAL_PINS for e in st.pin_entries())
         libs = {(l.server_id, l.section_id): l for l in src.pinned(st)}
+        names = [lib.title.casefold() for lib in libs.values()]
+        self.kinds = {key: src.section_type(lib) if hasattr(src, "section_type") else ""
+                      for key, lib in libs.items()}
         if src.local_images:
             for lib in libs.values():
                 rows.append(((lib.server_id, lib.section_id), lib.title, "", False))
@@ -103,7 +115,8 @@ class PanelScreen(Overlay):
                 if lib is None:
                     continue
                 down = bool(lib.extra.get("down"))
-                tag = ("Server offline" if down else src.server_name(lib.server_id)) if many or down else ""
+                duplicate = names.count(lib.title.casefold()) > 1
+                tag = "Server offline" if down else src.server_name(sid) if duplicate else ""
                 rows.append(((lib.server_id, lib.section_id), lib.title, tag, down))
         n = len(getattr(self.app, "vqueue", None) or [])
         if n:                                        # the local video queue
@@ -174,6 +187,9 @@ class PanelScreen(Overlay):
                 if hasattr(self.app, "toast"):
                     self.app.toast("%s is offline" % (name or title))
                 return
+            if key == "profile":
+                self.app.open_profiles()
+                return
             self.app.pop()
             if key == self.app.source_key:
                 return                               # the current source: just close
@@ -239,8 +255,7 @@ class PanelScreen(Overlay):
         return self.safe["left"] + EDGE
 
     def scrim(self, s):
-        x0 = self.safe["left"]
-        draw.scrim(s, (x0 + EDGE, 0, 641 - x0 - EDGE, 480))
+        draw.scrim(s)
 
     def _is_pin_focused(self):
         if not self.rows or getattr(self.app.sources, "local_images", False):
@@ -252,8 +267,11 @@ class PanelScreen(Overlay):
         self.draw_under(s)
         g = self.geo()
         x0 = g["x0"]
-        draw.rect(s, C["raised"], (0, 0, x0 + EDGE, 480))
-        s.fill(C["track"], (x0 + EDGE - 2, 0, 2, 480))
+        pad = tokens.PANEL_PAD
+        panel = pygame.Rect(x0 - pad, g["top"] - pad, EDGE + pad,
+                            tokens.CANVAS_H - self.safe["bottom"] - g["top"] + 2 * pad)
+        draw.rounded(s, C["bg"], panel.move(4, 4), 2 * tokens.RADIUS)
+        draw.panel_fill(s, panel)
         nav = self.rows[:-1]
         end = self._visible_end(g)
         y = g["top"]
@@ -277,7 +295,53 @@ class PanelScreen(Overlay):
         key, title, tag, down = self.rows[i]
         foc = i == self.focus
         cur = key == self.app.source_key
-        if tag:
-            draw.row_two(s, (x0, y, W), title, tag, focused=foc, current=cur, enabled=not down)
+        h = self._row_h(self.rows[i])
+        r = (x0, y, W, h)
+        if foc:
+            draw.focus_fill(s, r)
+        elif cur:
+            draw.current_bar(s, r)
+        color = C["ink"] if foc else C["dim"] if down else C["text"]
+        ix = x0 + tokens.SPACE[2]
+        iy = y + (h - tokens.PANEL_ICON) // 2
+        if key == "profile" and self.avatar is not None:
+            s.blit(self.avatar, (ix - 4, iy - 4))
         else:
-            draw.row(s, (x0, y, W), title, focused=foc, current=cur, enabled=not down)
+            _icon(s, self.kinds.get(key, key), ix, iy, color)
+        tx = ix + tokens.PANEL_ICON + tokens.SPACE[2]
+        width = x0 + W - tx - tokens.SPACE[2]
+        draw.text(s, title, "label", color, tx, y + (4 if tag else 8), w=width)
+        if tag:
+            draw.text(s, tag, "small", C["ink"] if foc else C["text2"], tx, y + 28, w=width)
+
+
+def _icon(s, kind, x, y, col):
+    """Each destination uses a 24 pixel symbol."""
+    from ..overlay import icon
+    def path(*points):
+        pygame.draw.lines(s, col, False, [(x + a, y + b) for a, b in points], 3)
+
+    if kind == "home":
+        path((1, 12), (12, 2), (23, 12))
+        path((5, 10), (5, 20), (19, 20), (19, 10))
+    elif kind == "search":
+        pygame.draw.circle(s, col, (x + 10, y + 10), 8, 3)
+        path((16, 16), (22, 22))
+    elif kind in ("show", "livetv"):
+        pygame.draw.rect(s, col, (x + 1, y + 4, 22, 14), 2, border_radius=3)
+        draw.rect(s, col, (x + 6, y + 20, 12, 2))
+    elif kind == "artist":
+        path((8, 18), (8, 6), (20, 4), (20, 16))
+        for dx, dy in ((5, 18), (17, 16)):
+            pygame.draw.circle(s, col, (x + dx, y + dy), 4)
+    elif kind == "settings":
+        for dy, dx in ((6, 8), (12, 16), (18, 10)):
+            draw.rect(s, col, (x + 2, y + dy, 20, 2))
+            draw.rect(s, col, (x + dx - 2, y + dy - 2, 4, 6))
+    elif kind == "profile":
+        pygame.draw.circle(s, col, (x + 12, y + 6), 5)
+        pygame.draw.rect(s, col, (x + 3, y + 14, 18, 8), border_radius=4)
+    else:
+        name = {"watchlist": "bookmark", "playlists": "queue", "vqueue": "queue",
+                "more": "more", "nowplaying": "play", "radio": "visualizer"}.get(kind, "trailer")
+        icon(s, name, x, y, col)

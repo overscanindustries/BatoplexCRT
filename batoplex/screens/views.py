@@ -518,7 +518,7 @@ class GridView:
         if self.compact:
             top_a = self.scr._content_top() + tokens.VIDEO_TABS["toolbar"]
         else:
-            top_a = self.top + (60 if self.has_button else 52)
+            top_a = self.top + (52 if self.has_button else 44 if self.chips or self.head else 12)
         lift = max(0, top_a - clip_top)
         return dict(x0=x0, x1=x1, y1=y1, gap=gap, clip_top=clip_top, top_a=top_a, lift=lift,
                     pw=pw, ph=ph, pitch=pitch, grid_w=cols * pw + (cols - 1) * gap)
@@ -534,10 +534,9 @@ class GridView:
             return 0                                 # the chrome shows
         g = self.geo()
         target = g["lift"] + (fr - 1) * g["pitch"]
-        if self.compact:
-            # Large margins can leave less than two rows under the fixed toolbar.
-            overflow = g["clip_top"] + g["pitch"] + g["ph"] - g["y1"]
-            target += max(0, (overflow + 3) // 4 * 4)
+        # Large margins can leave less than two rows under the fixed toolbar.
+        overflow = g["clip_top"] + g["pitch"] + g["ph"] - g["y1"]
+        target += max(0, (overflow + 3) // 4 * 4)
         return target
 
     def focused_grid(self):
@@ -551,7 +550,11 @@ class GridView:
         right = g["x1"]
         for k in reversed(range(len(self.chips))):
             sort = self.chips[k] == "sort"
-            label = self.sort["title"] if sort else (self.filter_label if self.filters else "Filter")
+            action = self.actions.get(self.chips[k])
+            if action:
+                label = action[0]()
+            else:
+                label = self.sort["title"] if sort else (self.filter_label if self.filters else "Filter")
             arrow = ("down" if self.sort["dir"] == "desc" else "up") if sort else None
             focused = self.zone == "chips" and self.chip == k and not self.scr.in_tabs
             right -= draw.chip(s, right, y, label, focused, arrow=arrow, right=True,
@@ -562,7 +565,7 @@ class GridView:
         item = self.item()
         if item:
             title = item.title
-            if item.year and item.type != "collection":
+            if item.year and item.type not in ("artist", "collection"):
                 title += " • %s" % item.year
             draw.text(s, title, "body", C["text"], g["x0"], y + 2,
                       w=right - g["x0"] - spec["heading_gap"])
@@ -585,8 +588,7 @@ class GridView:
                 foc = self.zone == "chips" and k == self.chip
                 if c in BUTTONS:
                     w = draw.button_w(label)
-                    draw.button(s, (cx, ty, w, tokens.CTRL_H), label, focused=foc,
-                                kind="primary" if c == "play" else "secondary")
+                    draw.button(s, (cx, ty, w, tokens.CTRL_H), label, focused=foc)
                 else:
                     arrow = None
                     if c == "sort" and c not in self.actions:   # the direction triangle
@@ -680,21 +682,15 @@ class GridView:
                     music_cell(s, it, rect, img, foc, getattr(self, "cell_sub", None))
                     continue
                 img = self.app.images.get(it.poster, pw, ph, gain)
-                if self.compact:
-                    draw.home_poster(s, it, rect, img)
-                    if foc:
-                        draw.home_frame(s, rect)
-                else:
-                    poster(s, it, rect, img)
-                    if foc:
-                        draw.focus_frame(s, rect)
+                poster(s, it, rect, img)
+                if foc:
+                    draw.home_frame(s, rect)
             r += 1
 
 
 def poster(s, it, r, img):
     """A poster with the title as a stand-in until the image arrives, and its marks."""
-    draw.art(s, it, r, img)
-    draw.art_marks(s, it, r)
+    draw.home_poster(s, it, r, img)
 
 
 def music_cell(s, it, r, img, foc, sub=None):

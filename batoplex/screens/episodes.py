@@ -1,11 +1,9 @@
-"""Episode picker: season tabs, 7-row episode list, still + summary.
-The list never scrolls smoothly: it steps one row in one field (no vertical motion)."""
-from .. import draw, inputs, tokens
-from ..tokens import C, EPISODES as E
-from . import Screen, ep_code, fmt_dur
+"""Show artwork, season tabs and a horizontal row of episodes."""
+import pygame
 
-SW, SH = E["still"]
-ROW_H, PITCH = tokens.ROW_H, tokens.ROW_PITCH
+from .. import anim, draw, inputs, tokens
+from ..tokens import C, EPISODES as E
+from . import Screen, meta_line, shelves
 
 
 class EpisodeScreen(Screen):
@@ -21,7 +19,8 @@ class EpisodeScreen(Screen):
         self.s = 0
         self.eps = {}          # season id -> list
         self.focus = {}        # season id -> index
-        self.top = {}          # season id -> first visible row
+        self.slide = anim.Anim(tokens.FAST, q=tokens.Q_X, min_step=tokens.MIN_STEP_X)
+        self.art = getattr(show, "art", None) or getattr(focus_episode, "art", None)
         self.in_tabs = False
         self.in_title = False      # up from the tabs; A: the show page
         self.target = focus_episode
@@ -48,6 +47,8 @@ class EpisodeScreen(Screen):
             if full.type == "show" and full.extra.get("guid"):
                 self.show = full
                 self.logo = full.logo or self.logo
+                self.art = full.art or self.art
+                self.anim = True
         self.run_bg(lambda: self.prov.details(base), done, lambda e: None)
 
     def _load_seasons(self):
@@ -102,6 +103,7 @@ class EpisodeScreen(Screen):
     def _load_season(self):
         se = self.seasons[self.s]
         if se.id in self.eps:
+            self.loading, self.error = False, None
             self.anim = True
             return
         self.loading, self.error = True, None
@@ -125,7 +127,9 @@ class EpisodeScreen(Screen):
             else:
                 idx = next((i for i, e in enumerate(eps) if not e.watched), 0)
             self.focus[sid] = idx
-            self.top[sid] = max(0, min(idx - 3, len(eps) - self._geo()["rows"]))
+            if current() and eps:
+                self.art = self.art or eps[idx].art
+                self.logo = self.logo or eps[idx].logo
             self.anim = True
         def fail(e):
             if gen == self.load_gen and current():
@@ -189,6 +193,9 @@ class EpisodeScreen(Screen):
 
     def show_item(self):
         if self.show is not None:
+            if self.logo and not self.show.logo:
+                from dataclasses import replace
+                return replace(self.show, logo=self.logo)
             return self.show
         from ..model import Item
         return Item(id=self.show_id, type="show", title=self.show_title, server_id=self.sid,
@@ -208,6 +215,13 @@ class EpisodeScreen(Screen):
             self._last_theme = ref
             return ref
         return getattr(self, "_last_theme", None)
+
+    def focus_identity(self):
+        if self.in_title:
+            return ("show", self.show_id)
+        if self.in_tabs:
+            return ("season", self.season.id if self.season else None)
+        return ("episode", self.episode.id if self.episode else None)
 
     @property
     def menu_title(self):
@@ -257,10 +271,8 @@ class EpisodeScreen(Screen):
             for n, e in enumerate(eps):
                 if e.id == item_id and server_id in (None, e.server_id):
                     self.s, self.focus[se.id] = i, n
-                    top = self.top.get(se.id, 0)
-                    if not top <= n < top + self._geo()["rows"]:
-                        self.top[se.id] = max(0, min(n - 3, len(eps) - self._geo()["rows"]))
-                    self.in_tabs = False
+                    self.slide.set(0)
+                    self.in_title = self.in_tabs = False
                     return
         # An episode of a season that is not loaded yet: keep the current focus.
 
@@ -281,22 +293,15 @@ class EpisodeScreen(Screen):
             return
         eps = self.eps.get(se.id) or []
         n = self.focus.get(se.id, 0) + d
-        if n < 0:
-            self.in_tabs = True
-            return
-        if n >= len(eps):
-            return
-        self.focus[se.id] = n
-        top = self.top.get(se.id, 0)
-        if n < top:
-            top = n
-        elif n >= top + self._geo()["rows"]:
-            top = n - self._geo()["rows"] + 1
-        self.top[se.id] = top
+        if 0 <= n < len(eps):
+            self.focus[se.id] = n
+            shift = self._start(n, len(eps)) - self._start(n - d, len(eps))
+            self.slide.start(self.slide.value + shift * self._pitch(), 0)
 
     def _season(self, d):
         n = self.s + d
         if 0 <= n < len(self.seasons):
+            self.slide.set(0)
             self.s = n
             self._load_season()
 
@@ -329,9 +334,13 @@ class EpisodeScreen(Screen):
                 self.in_title = True
         elif a == inputs.OK and self.error and self.episode is None:
             self.retry()
-        elif a == inputs.UP:
+        elif a == inputs.UP and self.seasons:
+            self.in_tabs = True
+        elif a == inputs.DOWN and self.episode:
+            self.app.open_menu()
+        elif a == inputs.LEFT:
             self._move(-1)
-        elif a == inputs.DOWN:
+        elif a == inputs.RIGHT:
             self._move(1)
         elif a == inputs.OK and self.episode:
             self.app.play(self.episode, resume=True)
@@ -357,28 +366,8 @@ class EpisodeScreen(Screen):
     def update(self):
         d = self.anim
         self.anim = False
-        ep = self.episode
-        if ep:
-            g = self._geo()
-            self.app.images.prefetch(ep.still, g["sw"], g["sh"], tokens.GAIN["art"])
-        return d or self.logo_due() or self.late_due() or self.app.images.version != getattr(self, "_iv", -1)
-
-    def _geo(self):
-        """Layout from the live safe area: rows of 40 on a 44 pitch,
-        the last one ending 12 px above the safe bottom (no hint bar); the
-        list narrows and the still shrinks so both stay inside the safe area."""
-        sf = self.safe
-        x, right = sf["left"], 640 - sf["right"]
-        ly = sf["top"] + 32 + 40
-        hint_y = 480 - sf["bottom"] - (28 if self.show_hints else 0)
-        rows = max(3, (hint_y - 12 - ly + PITCH - ROW_H) // PITCH)
-        lw = E["list_w"] if right - (x + E["list_w"] + 16) >= 200 else 288
-        px = x + lw + 16
-        pw = right - px
-        sw = min(SW, pw) & ~1
-        sh = (sw * 9 // 16) & ~1
-        return dict(x=x, right=right, ly=ly, rows=rows, lw=lw, px=px, pw=pw, sw=sw, sh=sh,
-                    hint_y=hint_y)
+        return (d or self.slide.active or self.logo_due() or self.late_due()
+                or self.app.images.version != getattr(self, "_iv", -1))
 
     def tab_labels(self):
         """"Season 1" for 5 seasons or fewer, else "S1"."""
@@ -393,114 +382,88 @@ class EpisodeScreen(Screen):
 
     def draw(self, s):
         self._iv = self.app.images.version
-        sf = self.safe
-        s.fill(C["bg"])
-        x, right = sf["left"], 640 - sf["right"]
-        top = sf["top"]
-        g = self._geo()
-        # Page-title top bar: the show in heading; the year and seasons and
-        # the clock right.
-        info = ""
-        if self.show and self.show.year and self.seasons:
-            info = "%s • %d season%s" % (self.show.year, len(self.seasons),
-                                          "" if len(self.seasons) == 1 else "s")
-        iw = draw.width(info, "small") + 16 if info else 0
-        cx = right - self.topbar(s, "" if self.in_title else self.show_title, reserve=iw,
-                                 page=True, logo=self.logo)
-        if self.in_title and self.logo_layer:
-            rect = self.logo_layer[1]
-            draw.rect(s, C["focus"], (x, top + tokens.EPISODE_LOGO[1], rect.w, tokens.FOCUS_OUTLINE))
-        elif self.in_title and self._logo_wait is None:
-            tw = min(draw.width(self.show_title, "heading") + 2 * tokens.INSET,
-                     cx - 16 - iw - x)
-            draw.focus_fill(s, (x, top - 2, tw, tokens.CHIP_H))
-            draw.text(s, self.show_title, "heading", C["ink"], x + tokens.INSET, top,
-                      w=tw - 2 * tokens.INSET)
-        if info:
-            draw.text(s, info, "small", C["text2"], cx - 16, top, align="right")
-        if self.error and not self.seasons:
-            draw.state(s, x, g["ly"], right - x, "Can't load this show", self.retry_line)
-            return
-        if self.late(self.loading and not self.seasons, "seasons"):
-            draw.state(s, x, g["ly"], right - x, "Loading…")
-        if not self.seasons:
-            if not self.loading:
-                draw.state(s, x, g["ly"], right - x, "No seasons")
-            return
-        ty = top + 32
-        self.tab_off = draw.tabs(s, self.tab_labels(), self.s, self.in_tabs and not self.in_title,
-                                 x, right, ty,
-                                 getattr(self, "tab_off", 0))
-        ly = g["ly"]
-        se = self.season
-        eps = self.eps.get(se.id) if se else None
-        rows, lw = g["rows"], g["lw"]
-        if se is not None and se.id in self.eps:    # the safe area may have changed (Calibrate)
-            fi, eps_n = self.focus.get(se.id, 0), len(self.eps[se.id])
-            topi = max(0, min(self.top.get(se.id, 0), max(0, eps_n - rows)))
-            if fi < topi:
-                topi = fi
-            elif fi >= topi + rows:
-                topi = fi - rows + 1
-            self.top[se.id] = topi
-        if eps is None and self.error and not self.loading:
-            draw.state(s, x, ly, lw, "Can't load this season", self.retry_line)
-        elif eps is None:
-            if self.late(True, "season"):
-                draw.state(s, x, ly, lw, "Loading…")
-        elif not eps:
-            self.late(False, "season")
-            draw.state(s, x, ly, lw, "No episodes")
-        else:
-            self.late(False, "season")
-            topi = self.top.get(se.id, 0)
-            fi = self.focus.get(se.id, 0)
-            self._nw = 40 if any((e.index or 0) >= 100 for e in eps) else 32
-            for r, i in enumerate(range(topi, min(len(eps), topi + rows))):
-                self._row(s, eps[i], x, ly + r * PITCH, lw, i == fi and not self.in_tabs)
-            draw.scrollbar(s, x + lw + 4, ly, rows * PITCH - (PITCH - ROW_H), topi, rows,
-                           len(eps))
-        # right pane
-        ep = self.episode
-        px, pw = g["px"], g["pw"]
-        if ep:
-            sw, sh = g["sw"], g["sh"]
-            img = self.app.images.get(ep.still, sw, sh, tokens.GAIN["art"])
-            draw.art(s, ep, (px, ly, sw, sh), img, lines=3)
-            yy = ly + sh + 10
-            th = draw.paragraph(s, ep.title, "label", C["text"], px, yy, pw, 2)
-            yy += th + 4
-            bits = [ep_code(ep)] if ep_code(ep) else []
-            if ep.view_offset_ms and not ep.watched:
-                bits.append("%s left" % fmt_dur(ep.duration_ms - ep.view_offset_ms))
-            elif ep.duration_ms:
-                bits.append(fmt_dur(ep.duration_ms))
-            draw.text(s, " • ".join(bits), "small", C["text2"], px, yy, w=pw)
-            sy = yy + 28
-            rem_lines = max(0, (g["hint_y"] - 12 - sy) // 24)
-            if rem_lines:
-                draw.paragraph(s, ep.summary, "small", C["text2"], px, sy, pw, rem_lines)
+        x, top, right, bottom = draw.safe_box(self.safe)
         if self.show_hints:
-            hints = [("A", "Play"), ("X", "Details"), ("Y", "Played"), ("LB", "Seasons")] \
-                if self.is_pad else [("A", "Play"), ("menu", "Options"), ("B", "Back")]
+            bottom -= tokens.HOME["hint_space"]
+        img = self.app.images.get(self.art, tokens.MODE_W, tokens.BACKDROP[1], tokens.GAIN["backdrop"])
+        self.artwork(s, img)
+        # Reduce the title slot only where calibration and hints leave very little space.
+        # Reserve one line of summary above the stills when margins are largest.
+        reserve = (tokens.INSET + tokens.ROW_PITCH + tokens.TYPE["heading"][2] + tokens.CHIP_H
+                   + E["still"][1] + E["caption"] + tokens.TYPE["small"][2] + tokens.SPACE[1])
+        room = min(tokens.HOME["title_height"], bottom - top - reserve)
+        ty = top + room + tokens.INSET
+        show = self.show_item()
+        shelves.title(self, s, show, dict(x=x, right=right, title_min_top=top, title_bottom=top + room))
+        if self.in_title:
+            tw = self.logo_layer[1].w if self.logo_layer else min(
+                tokens.HOME["title_w"], draw.width(self.show_title, "home_title"))
+            draw.rect(s, C["focus"], (x, top + room + 4, tw, tokens.FOCUS_OUTLINE))
+        if self.seasons:
+            self.tab_off = draw.tabs(s, self.tab_labels(), self.s, self.in_tabs and not self.in_title,
+                                     x, right, ty, getattr(self, "tab_off", 0))
+        y = ty + tokens.ROW_PITCH
+        eps = self.eps.get(self.season.id) if self.season else None
+        if self.late(self.loading and eps is None):
+            draw.state(s, x, y, right - x, "Loading…")
+        elif eps is None and self.error:
+            msg = "Can't load this season" if self.seasons else "Can't load this show"
+            draw.state(s, x, y, right - x, msg, self.retry_line)
+        elif not eps and not self.loading:
+            draw.state(s, x, y, right - x, "No episodes" if self.seasons else "No seasons")
+        elif eps:
+            ep = self.episode
+            row = bottom - E["still"][1] - E["caption"]
+            draw.text(s, ep.title, "heading", C["text"], x, y, w=right - x, shadow_safe=self.safe)
+            y += tokens.TYPE["heading"][2]
+            draw.text(s, meta_line(ep), "small", C["text2"], x, y, w=right - x, shadow_safe=self.safe)
+            y += tokens.CHIP_H
+            line = tokens.TYPE["small"][2]
+            count = min(3, max(0, (row - y - tokens.SPACE[1]) // line))
+            for i, text in enumerate(draw.wrap(ep.summary, "small", tokens.DETAIL["summary_w"], count)):
+                draw.text(s, text, "small", C["text2"], x, y + i * line,
+                          w=tokens.DETAIL["summary_w"], shadow_safe=self.safe)
+            self._stills(s, eps, x, right, row, bottom)
+        if self.show_hints:
+            if self.in_title or self.in_tabs:
+                hints = [("A", "Show Details" if self.in_title else "Select"), ("B", "Back")]
+            elif self.episode and self.is_pad:
+                hints = [("A", "Play"), ("X", "Details"), ("Y", "Played"), ("LB", "Seasons")]
+            else:
+                hints = ([("A", "Play")] if self.episode else []) + [("menu", "Options"), ("B", "Back")]
             self.hintbar(s, hints)
 
-    def _row(self, s, e, x, y, lw, foc):
-        """A 40 px row; the number, the title, the length right and
-        the state column at the right edge. Watched: the title in dim."""
-        if foc:
-            draw.focus_fill(s, (x, y, lw, ROW_H))
-        ink = C["ink"]
-        tx = x + tokens.INSET + getattr(self, "_nw", 32)
-        state_x = x + lw - tokens.INSET - 8
-        dur = fmt_dur(e.duration_ms) if e.duration_ms else ""
-        dw = draw.width(dur, "small") + 12 if dur else 0
-        draw.text(s, "%02d" % (e.index or 0), "list", ink if foc else C["dim"],
-                  x + tokens.INSET, y + 8)
-        tcol = ink if foc else (C["dim"] if e.watched else C["text"])
-        ty = y + 6 if (e.progress or 0) > 0 else y + 8
-        draw.text(s, e.title, "list", tcol, tx, ty, w=state_x - 12 - dw - tx)
-        if dur:
-            draw.text(s, dur, "small", ink if foc else C["text2"], state_x - 12, y + 8,
-                      align="right")
-        draw.row_marks(s, e, state_x, y, tx, foc)
+    def _start(self, selection, length):
+        # Keep the previous stills in view at the end of the season.
+        return min(selection, max(0, length - E["visible"]))
+
+    def _pitch(self):
+        x, _, right, _ = draw.safe_box(self.safe)
+        room = right - x - 2 * tokens.FOCUS_KEYLINE - E["still"][0]
+        return min(E["pitch"], room // (E["visible"] - 1))
+
+    def _stills(self, s, eps, x, right, y, bottom):
+        w, h = E["still"]
+        k = tokens.FOCUS_KEYLINE
+        pitch = self._pitch()
+        selected = self.focus.get(self.season.id, 0)
+        offset = int(self.slide.value)
+        clip = s.get_clip()
+        s.set_clip(clip.clip((x, y - k, right - x, bottom - y + k)))
+        start = self._start(selected, len(eps))
+        first = start - offset // pitch - 1
+        for i in range(max(0, first), min(len(eps), first + 6)):
+            ep = eps[i]
+            r = pygame.Rect(x + k + (i - start) * pitch + offset, y, w, h)
+            # Keep the same image cache entry as a still moves into focus.
+            img = self.app.images.get(ep.still, w, h, tokens.GAIN["art"])
+            draw.home_poster(s, ep, r, img)
+            if r.right > right or r.left < x:
+                continue
+            color = C["dim"] if ep.watched else C["text"] if i == selected else C["text2"]
+            draw.text(s, "Episode %s" % (ep.index if ep.index is not None else i + 1),
+                      "small", color, r.x, r.bottom + 4, w=w)
+        if not self.in_tabs:
+            fx = x + (selected - start) * pitch
+            draw.home_frame(s, pygame.Rect(fx, y - k, w + 2 * k, h + 2 * k))
+        s.set_clip(clip)

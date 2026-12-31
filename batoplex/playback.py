@@ -219,6 +219,7 @@ class Session:
         self.spawned = None       # set by the worker as soon as the process exists
         self.pi = None
         self.full = None
+        self.pause_logo = None
         self.plex_session = str(uuid.uuid4())
         self.finalized = False
         self.sub = self.audio = None   # the chosen tracks (set once the file loads)
@@ -2360,6 +2361,11 @@ class PlaybackController:
             return
         if panel_top is None and (now < self.mini_until or self.scrub):
             panel_top = O.mini_top(safe)
+        expanded = self.bar and self.paused and not self.scrub and panel_top is None
+        if expanded:
+            panel_top = O.bar_top(safe) - O.PAUSE_EXTRA
+        else:
+            s.pause_logo = None
         self._sub_margin(self.bar, panel_top)
         # bar or mini bar (same overlay id)
         if self.bar and not self.paused and now > self.bar_until and not self.scrub:
@@ -2368,8 +2374,22 @@ class PlaybackController:
         sig_t = int(m["scrub_s"] if m["scrub_s"] is not None else self.time_s)
         if self.bar:
             top = O.bar_top(safe)
-            sig = ("bar", sig_t, self.paused, self.bar_row, self.bar_btn, int(self.duration_s),
-                   m["title"], tuple(safe.values()), len(m["chapters"]))
+            if expanded:
+                from .screens import ep_code
+                it = s.full or s.item
+                top -= O.PAUSE_EXTRA
+                m.update(paused=True, title=it.hero_title)
+                if it.type == "episode":
+                    m["episode"] = " • ".join(p for p in (ep_code(it, " "), it.title) if p)
+                if it.logo and self.image and self.settings["title_logos"]:
+                    # Keep the text title for this pause if the logo is still loading.
+                    if s.pause_logo is None:
+                        s.pause_logo = self.image(it.logo, *tokens.LOGO) or False
+                    m["logo"] = s.pause_logo or None
+            sig = ("bar", sig_t, self.paused, expanded, m.get("logo") is not None,
+                   self.bar_row, self.bar_btn, int(self.duration_s), tuple(m["buttons"]), m["sleep"],
+                   m["ends"] if expanded else "", m["title"], m.get("episode"), tuple(safe.values()),
+                   len(m["chapters"]))
             ov.show(O.BAR, 0, top, 641, 480 - top, lambda surf, m=m: O.draw_bar(surf, m, safe), sig=sig)
         elif now < self.mini_until or self.scrub:
             top = O.mini_top(safe)
@@ -2393,7 +2413,7 @@ class PlaybackController:
         m = {"show": full.show_title if full.type == "episode" else full.title,
              "line": ep_code(full, sep=" ") if full.type == "episode" else "",
              "title": full.title if full.type == "episode" else "",
-             "count": count, "paused": bool(u.get("paused")), "eof": bool(self.eof),
+             "count": count, "total": self.settings["autoplay_countdown_s"], "paused": bool(u.get("paused")), "eof": bool(self.eof),
              "starting": bool(u["go"] and not u["still"]),
              "still": u["still"], "focus": u["focus"], "img": img}
         rem_m = None

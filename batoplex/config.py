@@ -475,11 +475,11 @@ class Settings:
         return self._seed_special(profile, RADIO_ENTRY, "radio_seeded")
 
     WATCH_SORTS = ("added", "title", "release")
-    WATCH_FILTERS = ("all", "movie", "show")
+    WATCH_FILTERS = ("all", "movie", "show", "unplayed")
 
     def watch_view(self, profile=None):
         """The Watchlist sort ("added", "title", "release"), its direction and the filter
-        ("all", "movie", "show") of the profile."""
+        ("all", "movie", "show", "unplayed") of the profile."""
         p = (self.v.get("profiles") or {}).get(profile or self.profile) or {}
         v = p.get("watch_view") or {}
         sort = v.get("sort") if v.get("sort") in self.WATCH_SORTS else "added"

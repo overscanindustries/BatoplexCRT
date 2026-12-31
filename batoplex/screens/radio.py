@@ -4,8 +4,6 @@ opens the station directory; Start on a station: "Remove from Radio"."""
 from .. import draw, inputs, radio, tokens
 from . import Screen, listlayout
 
-WIDTH = 360                  # the list is 360 px wide, left-aligned
-
 
 class RadioScreen(Screen):
     name = "RADIO"
@@ -93,19 +91,19 @@ class RadioScreen(Screen):
         self._reload()
 
     def draw(self, s):
-        draw.background(s)
+        self.artwork(s, None)
         self.topbar(s, "Radio")
         skip = 0
         err = radio.error()
         if err:
-            x, _w, y0, _y1 = listlayout.area(self)
-            draw.state(s, x + tokens.INSET, y0, WIDTH - 2 * tokens.INSET, err)
+            x, w, y0, _y1 = listlayout.area(self)
+            draw.state(s, x + tokens.INSET, y0, w - 2 * tokens.INSET, err)
             skip = 44
         elif not self.stations:                        # state text
-            x, _w, y0, _y1 = listlayout.area(self)
-            draw.state(s, x + tokens.INSET, y0, WIDTH - 2 * tokens.INSET, "No stations")
+            x, w, y0, _y1 = listlayout.area(self)
+            draw.state(s, x + tokens.INSET, y0, w - 2 * tokens.INSET, "No stations")
             skip = 44
-        listlayout.draw_list(self, s, self.rows(), self.focus, width=WIDTH, skip=skip,
+        listlayout.draw_list(self, s, self.rows(), self.focus, skip=skip,
                              current=lambda r: bool(r[3]))
         hints = [("A", "Play" if self.station else "Open")]
         if self.station is not None:

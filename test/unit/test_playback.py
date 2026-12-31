@@ -625,6 +625,26 @@ class TestControls(Base):
         self.c.action(inputs.OK)                      # second A pauses
         self.assertIn(["set_property", "pause", True], m.cmds)
 
+    def test_pause_keeps_text_until_next_pause_if_logo_is_late(self):
+        self.make()
+        m = self.start()
+        self.c.settings = StrictSettings(dict(SETTINGS, title_logos=True))
+        (self.c.s.full or self.c.s.item).logo = "logo"
+        image = None
+        self.c.image = lambda *args: image
+        self.c.action(inputs.DOWN)
+        m.prop("pause", True)
+        self.c.tick()
+        self.assertEqual(self.bar()[3:5], (True, False))
+        image = object()
+        self.c.tick()
+        self.assertEqual(self.bar()[3:5], (True, False))
+        m.prop("pause", False)
+        self.c.tick()
+        m.prop("pause", True)
+        self.c.tick()
+        self.assertEqual(self.bar()[3:5], (True, True))
+
     def test_rewind_on_resume_after_a_long_pause(self):
         self.make()
         m = self.start()

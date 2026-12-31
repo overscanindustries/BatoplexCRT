@@ -165,5 +165,8 @@ def posters(s, cache, row, g, top, active, offset, show_frame):
                 draw.text(s, sub, "small", C["dim"], r.x, r.bottom + 28, w=r.w)
     if active and show_frame:
         square = row.items[row.focus].type in SQUARE
-        draw.home_frame(s, pygame.Rect(g["x"], top - key, FW + 2 * key,
-                                       (FW if square else FH) + 2 * key))
+        frame = pygame.Rect(g["x"], top - key, FW + 2 * key, (FW if square else FH) + 2 * key)
+        if row.items[row.focus].type == "artist":
+            pygame.draw.circle(s, C["focus"], frame.center, frame.w // 2, tokens.FOCUS_OUTLINE)
+        else:
+            draw.home_frame(s, frame)

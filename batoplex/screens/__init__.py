@@ -172,26 +172,22 @@ class Screen:
         s.blit(img if scale == 1 else pygame.transform.smoothscale(img, size), rect)
         return True
 
-    def topbar(self, s, label, reserve=0, root=False, title=False, page=False, logo=None):
-        """The screen label left in small text2, Title Case; the clock right in
-        small text2, at the safe top. reserve: px left of the clock kept free (a glyph).
-        root: a side panel source (no mark).
-        title: the label is the focused title of a grid (less chrome): the
-        same slot and style, in text. page: page-title mode (Episodes): the label in heading,
-        text, at the same y."""
+    def artwork(self, s, image, tint_only=False):
+        """Keep the prepared background while the selection moves over it."""
+        key = (image, C["bg"], C["raised"], tint_only)
+        if getattr(self, "_plate_key", None) != key:
+            self._plate_key = key
+            self._plate = draw.browse_backdrop(image, tint_only)
+        s.blit(self._plate, (0, 0))
+
+    def topbar(self, s, label, reserve=0, root=False, title=False, page=False):
         sf = self.safe
-        cw = draw.width(lineup.clock_hm(), "small")
-        x = sf["left"]
-        music_w = self.music_mark(s, 640 - sf["right"] - cw - reserve - 16)
-        lw = 640 - sf["right"] - cw - reserve - music_w - 24 - x
-        if page:
-            w, h = tokens.EPISODE_LOGO
-            if not self.title_logo(s, logo, x, sf["top"], min(w, lw), h):
-                draw.text(s, label, "heading", C["text"], x, sf["top"], w=lw)
-        else:
-            draw.text(s, label, "small", C["text"] if title else C["text2"], x, sf["top"], w=lw)
-        return draw.text(s, lineup.clock_hm(), "small", C["text2"], 640 - sf["right"],
-                         sf["top"], align="right")
+        x, y = sf["left"], sf["top"]
+        right = tokens.CANVAS_W - sf["right"] - reserve
+        if self.name == "GUIDE":
+            right -= draw.text(s, lineup.clock_hm(), "small", C["text2"], right, y,
+                               align="right") + tokens.INSET
+        draw.text(s, label, "home_row" if title else "heading", C["text"], x, y, w=right - x)
 
     def music_mark(self, s, right, measure=False):
         """While music plays: the play or pause mark and the track title,

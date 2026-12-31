@@ -50,11 +50,6 @@ def watch_filter(items, filt):
     return [i for i in items if i.type == filt]
 
 
-def count_text(n, unavail=0):
-    base = "%d Title%s" % (n, "" if n == 1 else "s")
-    return "%s • %d unavailable" % (base, unavail) if unavail > 0 else base
-
-
 def watch_letters(items):
     """First-character counts for A-Z rail over in-memory Watchlist items."""
     counts = {}
@@ -116,15 +111,16 @@ class WatchGrid(GridView):
 
     def draw(self, s):
         super().draw(s)
-        if self.total and not self.error:            # "12 Titles": the titles shown
+        if self.total and not self.error:
             g = self.geo()
             clip = s.get_clip()
             s.set_clip((0, g["clip_top"], 641, g["y1"] - g["clip_top"]))
             wl = self.scr.wl
             available = wl.shown(all_ratios=True) if self.app.settings["four_three_only"] else wl.shown()
             unavail = max(0, len(wl.view_titles()) - len(available)) if hasattr(wl, "view_titles") else 0
-            draw.text(s, count_text(self.total, unavail), "list", C["text2"], g["x1"],
-                      self.top - self.scroll + 4, align="right")
+            if unavail:
+                draw.text(s, "%d unavailable" % unavail, "small", C["text2"], g["x1"],
+                          self.top - self.scroll + 4, align="right")
             s.set_clip(clip)
 
 

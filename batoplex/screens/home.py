@@ -504,19 +504,22 @@ class HomeScreen(Screen):
                     add(self._move_rect())
             row = self.row
             # Home leaves the gradient in place when there is no backdrop.
-            ref = (it.art if self.browse or it.type in SQUARE else it.art or it.poster) or None
+            cover = self.browse and it.type in SQUARE and not it.art and it.poster
+            ref = cover or it.art or (it.poster if not self.browse and it.type not in SQUARE else None)
             waited = anim.now() - self.settle_t
             if self.logo_due():
                 dirty = True
                 add(self._move_rect())
             if ref != self.back_ref and waited >= (tokens.BASE if self.browse else BACKDROP_WAIT):
-                args = (ref, tokens.MODE_W, BH, tokens.GAIN["backdrop"])
+                args = ((ref, shelves.FW, shelves.FW, tokens.GAIN["art"]) if cover else
+                        (ref, tokens.MODE_W, BH, tokens.GAIN["backdrop"]))
                 img = cache.get(*args) if ref else None
                 failed = ref and self.back_ref and img is None and cache.failed_image(*args)
                 if img is not None or not ref or failed:
                     self.back_old = (self.back_cur or self.empty_plate) if self.browse else self.back_cur
                     self.back_ref = ref if img is not None else None
-                    self.back_cur = draw.browse_backdrop(img) if self.browse and img else img
+                    self.back_cur = (draw.browse_backdrop(img, tint_only=bool(cover))
+                                     if self.browse and img else img)
                     if self.back_old is not None and (self.browse or img):
                         self.back_fade.start(0, 255)
                     else:
@@ -625,7 +628,11 @@ class HomeScreen(Screen):
             draw.text(s, meta, "label", C["text2"], g["x"], g["meta_y"], w=mw, shadow_safe=self.safe)
         if not single_line:
             self._draw_label(s, g)
+        clip = s.get_clip()
+        left, top, right, bottom = draw.safe_box(self.safe)
+        s.set_clip(clip.clip((left, top, right - left, bottom - top)))
         self._draw_row(s, g)
+        s.set_clip(clip)
         if self.fade_img is not None and self.row_fade.active:
             self.fade_img.set_alpha(int(self.row_fade.value))
             s.blit(self.fade_img, self._row_rect().topleft)
@@ -756,7 +763,7 @@ class HomeScreen(Screen):
         if cur is not None and cur.type in SQUARE:
             draw.focus_frame(s, (x0, g["ftop"], FW, FW))
         else:
-            draw.focus_frame(s, (x0, g["ftop"], FW, FH))
+            draw.home_frame(s, pygame.Rect(x0, g["ftop"], FW, FH))
 
     def _draw_cells(self, s, g, row, spec):
         """A detail page row: round people or 16:9 extras. The focused cell is
@@ -792,7 +799,9 @@ class HomeScreen(Screen):
             if spec["round"]:
                 self._round_art(s, it, r, img, gain)
             else:
-                draw.art(s, it, r, img, lines=2)
+                draw.home_poster(s, it, r, img)
+            if r.right > s.get_clip().right or r.x < x0:
+                continue
             line1 = it.title
             line2 = meta_line(it)
             draw.text(s, line1, "small", C["text"] if foc else C["text2"], r.x, art_end + 4,
@@ -802,9 +811,9 @@ class HomeScreen(Screen):
                           w=max(w, pitch - tokens.HOME["gap"]))
         fr = pygame.Rect(x0, art_end - spec["fh"], spec["fw"], spec["fh"])
         if spec["round"]:
-            draw.focus_ring(s, fr.center, spec["fw"] // 2)
+            pygame.draw.circle(s, C["focus"], fr.center, spec["fw"] // 2, tokens.FOCUS_OUTLINE)
         else:
-            draw.focus_frame(s, fr)
+            draw.home_frame(s, fr)
 
     def _round_art(self, s, it, r, img, gain):
         """A round person photo, cut on the UI thread and kept per (ref, size, gain); no photo:
@@ -823,16 +832,10 @@ class HomeScreen(Screen):
         draw.text(s, ini, "heading", C["text2"], r.x, r.centery - 14, w=d, align="center")
 
     def _poster(self, s, it, r, img):
-        draw.art(s, it, r, img)
         if it.type == "channel":
-            dur = it.duration_ms or 1                # the bar moves with the clock
+            dur = it.duration_ms or 1
             it.view_offset_ms = int(max(0, min(dur, dur - (it.extra["end"] - time.time()) * 1000)))
-            if it.extra.get("offline"):
-                draw.scrim(s, r)                     # a channel whose server is offline: dim
-            draw.art_marks(s, it, r)
-            draw.channel_tag(s, r, it.extra["number"])
-            return
-        draw.art_marks(s, it, r)
+        draw.home_poster(s, it, r, img)
 
     def _prepare_background(self):
         if self.browse:

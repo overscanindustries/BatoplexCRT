@@ -23,13 +23,29 @@ Each Plex Home profile keeps its own **Playback**, **Appearance**, **Automatical
 
 ### Browsing
 
-- **Title Logos** is on by default. Home, detail pages and episode lists use transparent title artwork from Plex. BatoplexCRT shows the title as text if the logo is missing, too small or too dark.
+- **Title Logos** is on by default. Home, Details, Episodes and the pause screen use transparent title artwork from Plex. BatoplexCRT shows the title as text if the logo is missing, too small or too dark.
 - **4:3 Only** is off by default. Turn it on to filter Home, video libraries, Search, Watchlist and episode lists. The first load can take longer while BatoplexCRT checks the aspect ratios. A show stays visible if at least one episode matches. The filter excludes videos with unknown ratios. It does not change channels, saved playlists, automatic playback order or video scaling.
 - **Continue Watching** shows episode names and the time left. Select a title on Home. Open its menu. Select **Remove from Continue Watching** to remove it from that Plex server's list. This action does not mark the title as played.
+
+## Episodes
+
+Press **Left** or **Right** to select an episode. Press **A** to play or resume it.
+Press **Up** to select a season. Press **Up** again to select the show title. Press **A** for show details.
+Press **Down** from an episode to open its menu. Press **X** for episode details. Press **Y** to change the played status.
+
+## Search
+
+Press **Right** at the right edge of the keyboard to select results or recent searches.
+Press **Left** on the first result to return to the keyboard.
+Press **Up** or **Down** to change groups.
+Press **X** to delete a character. Press **Y** to insert a space.
+Press **LB** or **RB** to switch between letters and symbols.
 
 ## Side panel and More
 
 Press **Left** or **B** on Home to open the side panel (**Home**, **Search**, **Now Playing** while audio plays, your pinned sources, **Video Queue** when non-empty, **More**, and **Settings**).
+
+If Plex Home has multiple users, select your profile above **Home** to switch users.
 
 Each profile starts with up to three pinned libraries from your primary server (preferring Movies, TV Shows, and Music). Open **More** to browse every server and source, set up Channels or Radio, or press **Start / Menu** (or **X**) on any row to pin, unpin, or reorder it.
 

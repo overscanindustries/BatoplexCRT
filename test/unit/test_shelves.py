@@ -251,7 +251,7 @@ class VideoLibraryTests(unittest.TestCase):
         view.filters = {"genre": "1"}
         view.filter_label = "Genre: Science Fiction"
         view.sort["title"] = "Originally Available At"
-        with patch.object(draw, "rect", wraps=draw.rect) as rect, \
+        with patch.object(draw, "rounded", wraps=draw.rounded) as rect, \
                 patch.object(draw, "text", wraps=draw.text) as text:
             view._video_toolbar(self.app.canvas, view.geo())
             filt, sort = [pygame.Rect(c.args[2]) for c in rect.call_args_list]

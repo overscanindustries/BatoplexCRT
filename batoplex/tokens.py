@@ -55,7 +55,7 @@ HOME = {
     "outline_ramp": (220, 320),  # Fade the text outline in as the backdrop gets brighter.
     "logo": (344, 68), "title_height": 80, "min_title_h": 56, "preview": 32, "min_preview": 20,
     "row_spacing": 16, "preview_gap": 8, "meta_gap": 12, "hint_space": 32,
-    "embedded_f": (124, 184), "poster_mid": (118, 176),
+    "embedded_f": (114, 172), "poster_mid": (112, 170),
     "gap": 20, "pitch": 132,
     "gap_title_meta": 4, "gap_hero_row": 20, "gap_label_row": 12, "row_bottom_inset": 8,
     "hero_top_min": 8,
@@ -63,8 +63,6 @@ HOME = {
 LOGO = (HOME["title_w"], 100)
 LOGO_MIN = (64, 32)
 LOGO_MAX_SCALE = 3
-DETAIL_LOGO = (320, 40)
-EPISODE_LOGO = (200, 28)
 LOGO_MIN_H = 18
 LOGO_WAIT = 250               # ms to wait for a logo before showing a stable text title
 SEEK_PREVIEW = (160, 96)
@@ -75,21 +73,24 @@ PROGRESS_H, PROGRESS_INSET = 4, 8
 
 VIDEO_TABS = {"height": 28, "gap": 8, "padding": 8, "toolbar": 44,
               "chip_text": 100, "heading_gap": 16}
-DETAIL = {"poster": (144, 216), "gap_col": 20, "btn": (48, 40), "btn_gap": 8}
+DETAIL = {"portrait": 88, "summary_w": 428, "action": 124, "btn": (48, 40), "btn_gap": 8}
 # Detail page rows: the cell of a row by its item type. Art ends on the focused
 # art's bottom (ftop + fh_end), so the two text lines under it align.
 DETAIL_ROWS = {
-    "person": {"pw": 112, "ph": 112, "fw": 128, "fh": 128, "pitch": 132, "round": True},
-    "clip": {"pw": 160, "ph": 88, "fw": 192, "fh": 108, "pitch": 180, "round": False},
+    "person": {"pw": 112, "ph": 112, "fw": 116, "fh": 116, "pitch": 132, "round": True},
+    "clip": {"pw": 160, "ph": 88, "fw": 164, "fh": 92, "pitch": 180, "round": False},
 }
 DETAIL_ART_END = 128             # px from the row top to the art bottom of person and clip cells
 
-EPISODES = {"list_w": 320, "still": (224, 126)}
+SEARCH = {"poster": (96, 144), "cols": 3}
+EPISODES = {"visible": 3, "still": (156, 88), "pitch": 172, "caption": 28}
 
 # ------------------------------------------------------------ geometry
 # Vertical values are multiples of 4.
 SPACE = (4, 8, 12, 16, 20, 24, 32, 48)
-RADIUS = 0
+RADIUS = 6
+PLAYER_ART = 240
+PANEL_ICON = 24
 INSET = 16                     # text inset in rows, buttons, chips, panels, toasts
 PANEL_PAD, DIALOG_PAD = 8, 24
 CTRL_H = 40                    # buttons, icon buttons, skip, toast, PIN keys

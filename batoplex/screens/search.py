@@ -1,21 +1,15 @@
-"""Search: an on-screen key grid, live results by type, recent searches.
-
-The chain is anchored to the safe bottom: poster row, label line, keys. The field sits under
-the top edge; the gap under it is the flexible one.
-"""
+"""Search with a six-column keyboard beside grouped results."""
 import pygame
 
 from .. import anim, draw, inputs, tokens
 from ..search import SearchSession
 from ..tokens import C
 from . import Screen, ep_code
-from .keys import KeyGrid, draw_field, draw_keys, keys_top
-from .keys import key_rect as _key_rect
+from .keys import ROWS, SIDE, SYM_ROWS, draw_field, keys_top
 
-PW, PH = 112, 168
-PITCH = 128
+PW, PH = tokens.SEARCH["poster"]
+PITCH = PW + tokens.SPACE[2]
 MAX_LEN = 40
-RECENT_W = 320
 SEARCHING_AFTER_S = 0.5
 
 
@@ -33,7 +27,8 @@ class SearchScreen(Screen):
         super().__init__(app)
         self.q = ""
         self.zone = "keys"           # keys | results | recent | error
-        self.keys = KeyGrid(self._type, self._delete, lambda: self._set_query(""))
+        self.kr = self.kc = 0
+        self.typing = self.sym = False
         self._auto_results = False
         self.g = 0                   # focused result group
         self.win = {}                # group key -> first poster in view
@@ -43,22 +38,6 @@ class SearchScreen(Screen):
         self._band = None
         self.dirty = True
         self._new_session()
-
-    @property
-    def kr(self):
-        return self.keys.kr
-
-    @property
-    def kc(self):
-        return self.keys.kc
-
-    @property
-    def typing(self):
-        return self.keys.typing
-
-    @typing.setter
-    def typing(self, v):
-        self.keys.typing = v
 
     # ------------------------------------------------------------ data
     def _new_session(self):
@@ -155,7 +134,9 @@ class SearchScreen(Screen):
             return
         self.q = q
         self.session.set_query(q)
-        if self.zone == "recent" and q:
+        if not self.rows:
+            self.g = 0
+            self.fade_img = None
             self.zone = "keys"
         self.dirty = True
 
@@ -180,10 +161,11 @@ class SearchScreen(Screen):
         row = rows[self.g]
         idx = next((i for i, it in enumerate(row.items) if (it.server_id, it.id) == old_id), None)
         row.focus = idx if idx is not None else 0
-        self._clamp_window(row)
+        for group in rows:
+            self._clamp_window(group)
         if self._auto_results and self.zone == "keys":
             self._auto_results = False
-            self._enter_below()
+            self._enter_results()
 
     def apply_files(self, files, exact=False, reload=True):
         for f in files:
@@ -225,8 +207,8 @@ class SearchScreen(Screen):
         return rows + item_rows(self, it)
 
     # ------------------------------------------------------------ input
-    def below(self):
-        """The zone under the keys: results, recent searches, error retry, or None."""
+    def destination(self):
+        """The selectable group beside the keyboard."""
         if self.rows:
             return "results"
         if not self.q and self.recent():
@@ -246,6 +228,7 @@ class SearchScreen(Screen):
             self.zone, self.typing = "keys", True
             return
         if a == inputs.BACKSPACE:
+            self.zone = "keys"
             self._delete()
             return
         if self.zone == "keys" and a == inputs.X:
@@ -262,7 +245,7 @@ class SearchScreen(Screen):
         elif self.zone == "results":
             self._results(a)
         elif self.zone == "error":
-            if a == inputs.UP:
+            if a in (inputs.UP, inputs.LEFT):
                 self.zone = "keys"
             elif a == inputs.OK:
                 self.session.retry()
@@ -271,18 +254,55 @@ class SearchScreen(Screen):
             self._recent(a)
 
     def _keys(self, a):
-        if self.keys.handle(a, self.below):
-            self._enter_below()
+        if a in (inputs.LB, inputs.RB):
+            self.sym = not self.sym
+            self.typing = False
+            return
+        if self.typing:
+            if a in (inputs.DOWN, inputs.OK) and self.destination():
+                self._enter_results()
+            elif a in (inputs.LEFT, inputs.RIGHT, inputs.UP, inputs.DOWN):
+                self.typing = False
+            return
+        cols = 3 if self.kr == 6 else 6
+        if a == inputs.LEFT:
+            self.kc = (self.kc - 1) % cols
+        elif a == inputs.RIGHT:
+            if self.kc == cols - 1 and self.destination():
+                self._enter_results()
+            else:
+                self.kc = (self.kc + 1) % cols
+        elif a == inputs.UP and self.kr:
+            if self.kr == 6:
+                self.kc *= 2
+            self.kr -= 1
+        elif a == inputs.DOWN:
+            if self.kr == 6:
+                if self.destination():
+                    self._enter_results()
+            else:
+                self.kr += 1
+                if self.kr == 6:
+                    self.kc //= 2
+        elif a == inputs.OK:
+            if self.kr != 6:
+                self._type(self._letters()[6 * self.kr + self.kc])
+            elif self.kc == 0:
+                self._type(" ")
+            elif self.kc == 1:
+                self._delete()
+            else:
+                self._set_query("")
 
-    def _retry_after_error(self):
-        if self.session.state == "error":
-            self.session.retry()
+    def _letters(self):
+        return "".join(SYM_ROWS if self.sym else ROWS)
 
-    def _enter_below(self):
+    def _enter_results(self):
         self.typing = False
-        z = self.below()
+        z = self.destination()
         if z == "results":
-            self.zone, self.g = "results", 0
+            self.zone = "results"
+            self.g = min(self.g, len(self.rows) - 1)
             row = self.group
             row.focus = min(row.focus, len(row.items) - 1)
             self._clamp_window(row)
@@ -296,8 +316,12 @@ class SearchScreen(Screen):
         if row is None:
             self.zone = "keys"
             return
-        if a in (inputs.LEFT, inputs.RIGHT, inputs.LT, inputs.RT):
-            step = {inputs.LEFT: -1, inputs.RIGHT: 1, inputs.LT: -4, inputs.RT: 4}[a]
+        if a == inputs.LEFT and row.focus == 0:
+            self.kc = 2 if self.kr == 6 else 5
+            self.zone = "keys"
+        elif a in (inputs.LEFT, inputs.RIGHT, inputs.LT, inputs.RT):
+            page = tokens.SEARCH["cols"]
+            step = {inputs.LEFT: -1, inputs.RIGHT: 1, inputs.LT: -page, inputs.RT: page}[a]
             row.focus = max(0, min(len(row.items) - 1, row.focus + step))
             self._clamp_window(row)
         elif a in (inputs.UP, inputs.DOWN):
@@ -320,7 +344,9 @@ class SearchScreen(Screen):
             self.zone = "keys"
             return
         self.rf = min(self.rf, len(lst) - 1)
-        if a == inputs.UP:
+        if a == inputs.LEFT:
+            self.zone = "keys"
+        elif a == inputs.UP:
             if self.rf == 0:
                 self.zone = "keys"
             else:
@@ -333,19 +359,19 @@ class SearchScreen(Screen):
             self._set_query(lst[self.rf])
             if self.rows:
                 self._auto_results = False
-                self._enter_below()
+                self._enter_results()
 
     def _clamp_window(self, row):
         w = self.win.get(row.key, 0)
         if row.focus < w:
             w = row.focus
-        elif row.focus >= w + 4:
-            w = row.focus - 3
+        elif row.focus >= w + tokens.SEARCH["cols"]:
+            w = row.focus - tokens.SEARCH["cols"] + 1
         self.win[row.key] = max(0, w)
 
     def _fade_row(self):
         g = self.geo()
-        r = pygame.Rect(0, g["label_y"], 641, 480 - g["label_y"])
+        r = pygame.Rect(g["x0"], g["label_y"], g["x1"] - g["x0"], g["y1"] - g["label_y"])
         try:
             self.fade_img = self.app.canvas.subsurface(r).copy()
             self.fade.start(255, 0)
@@ -397,7 +423,7 @@ class SearchScreen(Screen):
             return
         gain = tokens.GAIN
         for gi, row in enumerate(self.rows[self.g:self.g + 2]):
-            w = self.win.get(row.key, 0) if gi == 0 else 0
+            w = self.win.get(row.key, 0)
             for it in row.items[w:w + 5]:
                 h = PW if it.type in ("artist", "album", "track") else PH
                 cache.prefetch(it.poster, PW, h, gain["unfocused"])
@@ -410,22 +436,20 @@ class SearchScreen(Screen):
     def geo(self):
         sf = self.safe
         x0, x1, T = sf["left"], 640 - sf["right"], sf["top"]
-        show_hints = self.show_hints and (480 - sf["bottom"] - T) >= 384
-        y1 = 480 - sf["bottom"] - (28 if show_hints else 0)
-        # The keys 44 px under the safe top; with under 8 px left above the
-        # label line they are 28 high on a 32 pitch.
-        kh, kp = 32, 36
+        y1 = 480 - sf["bottom"] - (tokens.HOME["hint_space"] if self.show_hints else 0)
         top = keys_top(T)
-        label_y = y1 - 212
-        if label_y - (top + 2 * kp + kh) < 8:
-            kh, kp = 28, 32
-        pitch = 40 if x1 - x0 >= 548 else 36
-        return dict(x0=x0, x1=x1, T=T, y1=y1, kh=kh, kp=kp, keys_top=top, pitch=pitch,
-                    side_x=x0 + 12 * pitch, label_y=label_y, poster_y=y1 - 176,
-                    show_hints=show_hints)
+        kp = min(tokens.ROW_H, draw.even((y1 - top) // 7))
+        results = x1 - 3 * PITCH + tokens.SPACE[2]
+        pitch = (results - x0 - tokens.SPACE[2]) // 6
+        return dict(left=x0, x0=results, x1=x1, T=T, y1=y1, kp=kp, keys_top=top,
+                    pitch=pitch, label_y=top, poster_y=top + tokens.CHIP_H,
+                    show_hints=self.show_hints)
 
     def key_rect(self, r, c, g=None):
-        return _key_rect(g or self.geo(), r, c)
+        g = g or self.geo()
+        pitch = g["pitch"] * (2 if r == 6 else 1)
+        return pygame.Rect(g["left"] + c * pitch, g["keys_top"] + r * g["kp"],
+                           pitch - 4, g["kp"] - 4)
 
     # ------------------------------------------------------------ draw
     def draw(self, s):
@@ -434,11 +458,10 @@ class SearchScreen(Screen):
         self._draw_field(s, g)
         self._draw_keys(s, g)
         if self.rows:
-            self._draw_label(s, g)
             self._draw_posters(s, g)
             if self.fade_img is not None and self.fade.active:
                 self.fade_img.set_alpha(int(self.fade.value))
-                s.blit(self.fade_img, (0, g["label_y"]))
+                s.blit(self.fade_img, (g["x0"], g["label_y"]))
         elif not self.q:
             self._draw_recent(s, g)
         else:
@@ -457,10 +480,18 @@ class SearchScreen(Screen):
             self.hintbar(s, hints)
 
     def _draw_field(self, s, g):
-        draw_field(s, g["x0"], g["x1"], g["T"], self.q, "Search", scr=self)
+        draw_field(s, g["left"], g["x1"], g["T"], self.q, "Search", scr=self)
 
     def _draw_keys(self, s, g):
-        draw_keys(s, g, self.keys, self.zone == "keys" and not self.typing)
+        letters = self._letters()
+        for row in range(7):
+            labels = SIDE if row == 6 else letters[row * 6:row * 6 + 6]
+            for col, label in enumerate(labels):
+                r = self.key_rect(row, col, g)
+                focus = self.zone == "keys" and not self.typing and (row, col) == (self.kr, self.kc)
+                draw.rounded(s, C["focus"] if focus else C["raised"], r)
+                draw.text(s, label, "small" if row == 6 else "body",
+                          C["ink"] if focus else C["text"], r.x, r.centery - 12, w=r.w, align="center")
 
     def _focus_text(self, it):
         if it.type in ("album", "track"):
@@ -474,63 +505,44 @@ class SearchScreen(Screen):
             parts.append(src.server_name(it.server_id))      # another server's item
         return " • ".join(p for p in parts if p)
 
-    def _draw_label(self, s, g):
-        row = self.group
-        x0, x1, y = g["x0"], g["x1"], g["label_y"]
-        heading = "%s (%d)" % (row.title, len(row.items))
-        lw = draw.text(s, heading, "label", C["text"], x0, y, w=220)
-        right = x1
-        nxt = self.rows[self.g + 1] if self.g + 1 < len(self.rows) else None
-        prev = self.rows[self.g - 1] if self.g > 0 else None
-        other, up = (nxt, False) if nxt else (prev, True)
-        fx = x0 + lw + 16
-        if prev is not None and nxt is not None:
-            draw.triangle(s, C["dim"], right - 12, y + 12, up=False, size=8)
-            draw.triangle(s, C["dim"], right - 12, y + 2, up=True, size=8)
-            right -= 12 + 12
-        elif other is not None:
-            ow = draw.width(other.title, "label")
-            if right - 20 - ow - 16 - fx >= 160 or self.zone != "results":
-                tw = draw.text(s, other.title, "label", C["dim"], right, y, w=160, align="right")
-                draw.triangle(s, C["dim"], right - tw - 20, y + 6, up=up)
-                right = right - tw - 20 - 16
-            else:
-                draw.triangle(s, C["dim"], right - 12, y + 6, up=up)
-                right -= 12 + 16
-        if self.zone == "results" and self.item is not None and right - fx > 40:
-            draw.text(s, self._focus_text(self.item), "label", C["text2"], fx, y, w=right - fx)
-
     def _draw_posters(self, s, g):
-        row = self.group
+        from .views import MUSIC_TYPES, music_cell, poster
         cache = self.app.images
-        w0 = self.win.get(row.key, 0)
-        x0, x1, y = g["x0"], g["x1"], g["poster_y"]
-        foc_i = row.focus if self.zone == "results" else -1
+        x0, width = g["x0"], g["x1"] - g["x0"]
         clip = s.get_clip()
-        s.set_clip(pygame.Rect(0, 0, x1, 480))
-        try:
-            from .views import MUSIC_TYPES, music_cell, poster
-            for k in range(5):
-                i = w0 + k
-                if i >= len(row.items):
-                    break
-                x = x0 + k * PITCH
-                if x1 - x < (PW if k < 4 else 40):
-                    break
-                it = row.items[i]
-                foc = i == foc_i
+        y = g["label_y"]
+        s.set_clip(clip.clip((x0, y, width, g["y1"] - y)))
+        for i, row in enumerate(self.rows[self.g:self.g + 2]):
+            if y + tokens.TYPE["home_row"][2] > g["y1"]:
+                break
+            start = self.win.get(row.key, 0)
+            if not i:
+                if start:
+                    draw.triangle_left(s, C["text2"], g["x1"] - 3 * tokens.CUE, y + 6)
+                if start + tokens.SEARCH["cols"] < len(row.items):
+                    draw.triangle_right(s, C["text2"], g["x1"] - tokens.CUE, y + 6)
+            draw.text(s, row.title, "home_row", C["text"] if not i else C["text2"], x0, y,
+                      w=width - 4 * tokens.CUE if not i else width)
+            y += tokens.CHIP_H
+            if g["y1"] - y < tokens.HOME["min_preview"]:
+                break
+            for j, it in enumerate(row.items[start:start + tokens.SEARCH["cols"]]):
+                foc = not i and self.zone == "results" and start + j == row.focus
                 square = it.type in MUSIC_TYPES
                 img = cache.get(it.poster, PW, PW if square else PH,
                                 tokens.GAIN["art" if foc else "unfocused"]) if cache else None
+                rect = pygame.Rect(x0 + j * PITCH, y, PW, PH)
                 if square:
-                    music_cell(s, it, pygame.Rect(x, y, PW, PH), img, False)   # frame below
+                    music_cell(s, it, rect, img, foc)
                 else:
-                    poster(s, it, pygame.Rect(x, y, PW, PH), img)
-        finally:
-            s.set_clip(clip)
-        if foc_i >= 0:
-            sq = row.items[foc_i].type in ("artist", "album", "track")
-            draw.focus_frame(s, (x0 + (foc_i - w0) * PITCH, y, PW, PW if sq else PH))
+                    poster(s, it, rect, img)
+                    if foc:
+                        draw.home_frame(s, rect)
+            y += PH + tokens.SPACE[1]
+            if not i and self.item:
+                draw.text(s, self._focus_text(self.item), "small", C["text2"], x0, y, w=width)
+            y += tokens.ROW_H
+        s.set_clip(clip)
 
     def _draw_recent(self, s, g):
         lst = self.recent()
@@ -542,7 +554,7 @@ class SearchScreen(Screen):
         draw.text(s, "Recent Searches", "label", C["text"], x0, g["label_y"])
         for i, q in enumerate(lst):
             y = g["poster_y"] + i * tokens.ROW_COMPACT_PITCH
-            draw.row_compact(s, (x0, y, RECENT_W), None, q, nw=0,
+            draw.row_compact(s, (x0, y, g["x1"] - x0), None, q, nw=0,
                              focused=self.zone == "recent" and i == self.rf)
 
     def _draw_state(self, s, g):

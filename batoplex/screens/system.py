@@ -135,7 +135,7 @@ class SignInScreen(Screen):
             draw.text(s, "and enter this code:", "body", C["text2"], x, T + 176, w=w)
             box_y, box_h = T + 212, 112
         code = self.code or "————"
-        draw.rect(s, C["raised"], (x, box_y, 300, box_h))
+        draw.rounded(s, C["raised"], (x, box_y, 300, box_h))
         draw.text(s, " ".join(code), "code", C["text"], x, box_y + (box_h - 100) // 2, w=300,
                   align="center")
         st_y = min(box_y + box_h + 12, hint_y - 28)

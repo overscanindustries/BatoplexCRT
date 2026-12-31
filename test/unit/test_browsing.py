@@ -227,17 +227,17 @@ class BrowseTests(unittest.TestCase):
         App._snapshot(app)
         app.top = EpisodeScreen(app, "7", "Series", focus_episode=ep)
         app.top.draw(app.canvas)
-        self.assertEqual(app.top.logo_layer[1].height, 28)
+        self.assertEqual(app.top.logo_layer[1].height, 68)
         app.top.in_title = True
         app.top.draw(app.canvas)
-        self.assertEqual(app.top.logo_layer[1].height, 28)
+        self.assertEqual(app.top.logo_layer[1].height, 68)
         app.base = app.canvas.copy()
         app.trans["anim"].set(0.5)
         App._compose(app, app.trans)
         self.assertNotEqual(pygame.image.tobytes(app.comp, "RGB"), pygame.image.tobytes(app.base, "RGB"))
         detail = DetailScreen(app, ep)
         detail.draw(app.canvas)
-        self.assertEqual(detail.logo_layer[1].height, 40)
+        self.assertEqual(detail.logo_layer[1].height, 68)
         app.settings["title_logos"] = False
         for page in (home, app.top, detail):
             page.draw(app.canvas)

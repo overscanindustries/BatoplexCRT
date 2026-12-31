@@ -1134,7 +1134,9 @@ class App:
         if not self.images:
             return None
         from . import tokens
-        return self.images.get(ref, w, h, tokens.GAIN["art"])
+        from .model import Logo
+        gain = 1.0 if isinstance(ref, Logo) else tokens.GAIN["art"]
+        return self.images.get(ref, w, h, gain)
 
     # ------------------------------------------------------------ playback
     @property
@@ -1395,9 +1397,7 @@ class App:
         filter mode or theme changes."""
         from . import draw, theme
         t = self._toast
-        cw = draw.width(lineup.clock_hm(), "small")
-        mm = getattr(self.top, "music_mark", None)
-        cw += mm(None, 0, measure=True) if mm else 0        # clear of the mark
+        cw = draw.width(lineup.clock_hm(), "small") if self.top.name == "GUIDE" else 0
         r = draw.toast_rect(t["msg"], self.settings["safe"], cw)
         if getattr(self.top, "takes_text", False):   # keep clear of the text input field
             r = (r[0], r[1] + 40, r[2], r[3])
@@ -2081,14 +2081,21 @@ class App:
         plain, panel = (old, new) if tr["kind"] == "panel" else (new, old)
         o = p if tr["kind"] == "panel" else 1 - p
         comp.blit(plain, (0, 0))
-        panel.set_alpha(int(round(255 * o)))
-        comp.blit(panel, (w, 0), (w, 0, MODE_W - w, MODE_H))
-        panel.set_alpha(None)
-        sx = max(0, x + w)
-        if sx < w and o > 0:
-            draw.rect(comp, draw.C["bg"], (sx, 0, w - sx, MODE_H), alpha=int(tokens.SCRIM * o))
+        # Only the floating panel moves. Sliding a whole column moves the artwork
+        # in its transparent margins a second time.
+        if x == 0 and o == 1:
+            comp.blit(panel, (0, 0))
+            return
+        draw.rect(comp, draw.C["bg"], comp.get_rect(), alpha=int(tokens.SCRIM * o))
+        safe = self.settings["safe"]
+        pad = tokens.PANEL_PAD
+        left, top = safe["left"] - pad, safe["top"] - pad
+        box = self.pg.Rect(left, top, w - left, MODE_H - safe["bottom"] + pad - top)
         if x + w > 0:
-            comp.blit(panel, (x, 0), (0, 0, w, MODE_H))
+            tile = self.pg.Surface(box.size, self.pg.SRCALPHA)
+            draw.rounded(tile, "white", tile.get_rect(), 2 * tokens.RADIUS)
+            tile.blit(panel, (0, 0), box, special_flags=self.pg.BLEND_RGB_MULT)
+            comp.blit(tile, (left + x, top))
 
     def _check_band(self, rect, mode):
         """BATOPLEX_DIRTY_CHECK=1: the band result must equal a full pass."""

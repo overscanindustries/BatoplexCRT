@@ -1,5 +1,5 @@
 """Album: art, title, artist, meta and Play / Shuffle on the left; the
-track list on the right. The list steps one row in one field (the Episodes rule)."""
+track list on the right. The list steps one row in one field."""
 import pygame
 
 from .. import draw, inputs, tokens
@@ -84,7 +84,7 @@ class AlbumScreen(Screen):
         wide = x1 - x0 >= 548
         col = 176 if wide else 144
         gap = 20 if wide else 16
-        first = T + 24 + (20 if wide else 16)
+        first = T
         n = max(1, (y1 - 8 - first + (PITCH - ROW_H)) // PITCH)
         top = y1 - 8 - (n * PITCH - (PITCH - ROW_H))
         lx = x0 + col + gap
@@ -229,16 +229,14 @@ class AlbumScreen(Screen):
 
     # ------------------------------------------------------------ draw
     def draw(self, s):
-        draw.background(s)
         g = self.geo()
         a = self.album
-        label = " • ".join(p for p in (self.library, a.artist or "") if p)
-        self.topbar(s, label or "Album")
         x0 = g["x0"]
         art = g["art"]
         img = self.app.images.get(a.poster, g["art_size"], g["art_size"], tokens.GAIN["art"]) \
             if self.app.images is not None else None
-        draw.art(s, a, art, img, lines=2)
+        self.artwork(s, img, tint_only=True)
+        draw.home_poster(s, a, art, img)
         y = g["title_y"]
         for ln in g["title_lines"]:
             draw.text(s, ln, "heading", C["text"], x0, y, w=g["col"])
@@ -252,8 +250,7 @@ class AlbumScreen(Screen):
         for i in range(2):
             foc = self.zone == "buttons" and self.btn == i and ready
             if i == 0:
-                draw.button(s, self.btn_rect(0, g), "Play", kind="primary", focused=foc,
-                            enabled=ready)
+                draw.button(s, self.btn_rect(0, g), "Play", focused=foc, enabled=ready)
             else:
                 draw.button(s, self.btn_rect(1, g), icon=_shuffle_icon, focused=foc,
                             enabled=ready)

@@ -80,13 +80,13 @@ class TestNowPlaying(unittest.TestCase):
 
     def test_layout(self):
         self.app.settings["button_hints"] = True
-        for safe, art, art_xy, btn_y in ((SAFE[0], 140, (250, 72), 348),
-                                         (SAFE[1], 100, (270, 92), 328)):
+        for safe, art, art_xy, btn_y in ((SAFE[0], 240, (40, 36), 348),
+                                         (SAFE[1], 200, (72, 56), 328)):
             self.app.settings["safe"] = safe
             g = self.s.geo()
             self.assertEqual((g["art"], (g["art_x"], g["art_y"]), g["btn_y"]), (art, art_xy, btn_y))
             self.assertEqual((self.s.btn_rect(0, g).x, self.s.btn_rect(6, g).right), (128, 512))
-            self.assertGreaterEqual(g["art_y"], g["T"] + 36)
+            self.assertGreaterEqual(g["art_y"], g["T"])
             self.assertLessEqual(g["hint_y"] + 24, 480 - safe["bottom"])
             self.s.draw(pygame.Surface((641, 480)))
 
