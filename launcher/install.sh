@@ -27,4 +27,4 @@ command -v parec >/dev/null || echo "NOTE: parec was not found. The visualizer w
 
 echo "Refreshing the game list..."
 curl -s -m 5 http://localhost:1234/reloadgames >/dev/null 2>&1 || echo "Reload the game lists from the menu (or restart EmulationStation)."
-echo "Done. Open Ports > Batoplex."
+echo "Done. Open Ports > BatoplexCRT."

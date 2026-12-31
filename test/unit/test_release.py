@@ -47,6 +47,13 @@ class TestPortsArtwork(unittest.TestCase):
             ports_art.update(self.app, self.ports)
         self.assertEqual(self.xml.read_text(), "<gameList>")
 
+    def test_created_entry_uses_batoplexcrt_name(self):
+        ports_art.update(self.app, self.ports)
+        root = ET.parse(self.xml).getroot()
+        self.assertEqual(root[0].findtext("name"), "BatoplexCRT")
+        ports_art.update(self.app, self.ports, remove=True)
+        self.assertEqual(len(ET.parse(self.xml).getroot()), 0)
+
     def test_user_change_survives_removal(self):
         ports_art.update(self.app, self.ports)
         self.xml.write_text(self.xml.read_text().replace("./images/BatoplexCRT-logo.png", "./custom.png"))

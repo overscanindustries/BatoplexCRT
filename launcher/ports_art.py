@@ -42,7 +42,9 @@ def update(app, ports, remove=False, *, source=None, write=atomic_write):
         if game is None:
             game = ET.SubElement(root, "game")
             ET.SubElement(game, "path").text = "./Batoplex.sh"
-            ET.SubElement(game, "name").text = "Batoplex"
+            ET.SubElement(game, "name").text = "BatoplexCRT"
+        elif old["created"] and game.findtext("name") == "Batoplex":
+            game.find("name").text = "BatoplexCRT"
     if game is not None:
         for tag, kind in ART.items():
             value = "./images/" + files[kind].name
@@ -61,7 +63,7 @@ def update(app, ports, remove=False, *, source=None, write=atomic_write):
                 if node is None:
                     node = ET.SubElement(game, tag)
                 node.text = value
-        if remove and old["created"] and not game.attrib and game.findtext("name") == "Batoplex" \
+        if remove and old["created"] and not game.attrib and game.findtext("name") in ("Batoplex", "BatoplexCRT") \
                 and [n.tag for n in game] == ["path", "name"]:
             root.remove(game)
     if not remove:
