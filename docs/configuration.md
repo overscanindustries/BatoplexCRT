@@ -37,7 +37,7 @@ Playback controls temporarily raise low subtitles; burned-in subtitles cannot be
 
 ### Test Patterns
 
-In **Settings > TV Setup > Test Patterns**, press **Left / Right** to switch patterns (SMPTE bars, PLUGE, gray/RGB ramps, purity, grid, crosshatch, linearity, convergence, sharpness, interlace) and **Up / Down** to cycle variants. Press **A** to toggle pattern info, **Y** to preview **Flicker Filter** (`Off`, `Light`, `Normal`), or **Start / Menu** for options.
+Open **Settings > TV Setup > Test Patterns** to pick from nine CRT patterns grouped under **Geometry**, **Levels**, **Color**, and **Detail** (including **Fine Detail** with live `Off` / `Light` / `Normal` Flicker Filter preview). Press **A** inside any pattern for on-screen setup guidance, and **Left / Right** to switch options in **Color Purity** and **Fine Detail**.
 
 Press **B** to close the instructions. Press **B** again to return to the selected test.
 **Color Purity** cycles through white, red, green and blue. Only **Fine Detail** previews the filter.

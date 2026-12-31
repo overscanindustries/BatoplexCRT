@@ -27,12 +27,12 @@
 
 - Native 640×480 layout with large type, 2–4 px horizontal lines, even-scanline snapping, and an optional Flicker Filter (`Off`, `Light`, `Normal`).
 - On-TV **Screen Calibration** for overscan corners, subtitle height and size, and pixel aspect ratio.
-- Built-in **Test Patterns** (SMPTE color bars, PLUGE, gray/RGB ramps, color purity, grid, crosshatch, geometry & linearity, convergence, sharpness, and interlace) with live Flicker Filter preview.
+- Nine built-in **Test Patterns** (Classic Grid, Monoscope, Black Level / PLUGE, White Level, Gray Ramp, SMPTE Color Bars, Color Purity, Sharpness, and Fine Detail) with on-screen setup guides and live Flicker Filter preview.
 - Per-title **Display Mode** (`Full Picture`, `Partial Zoom`, `Zoom to Fill`) that keeps 4:3 video undistorted while remembering your framing choice per movie or show.
 
-| Live TV Channels guide | CRT test patterns |
+| Live TV Channels guide | Monoscope CRT test pattern |
 |:---:|:---:|
-| ![Channels EPG guide showing themed channels and schedule](docs/images/channels.png) | ![SMPTE Color Bars CRT test pattern with on-screen setup info](docs/images/test-patterns.png) |
+| ![Channels EPG guide showing themed channels and schedule](docs/images/channels.png) | ![Monoscope CRT geometry and beam-alignment test pattern](docs/images/test-patterns.png) |
 
 ### Plex browsing and playback
 
