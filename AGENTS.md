@@ -16,6 +16,7 @@ The full text is in [CONTRIBUTING.md](CONTRIBUTING.md#design-rules). In short:
 
 - Unit tests: `python3 -m unittest discover -s test/unit` (needs pygame).
 - Full suite: `sh test/run.sh` (needs Docker). Run it before you open a pull request.
+  Skip the suite when only Markdown files or screenshots in `docs/images/` change.
 
 ## Rules
 
