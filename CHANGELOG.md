@@ -1,5 +1,29 @@
 # Release notes
 
+## 1.1 beta (`v1.1.0`)
+
+[Install or update BatoplexCRT](docs/install.md) on Batocera 43 for x86_64.
+
+### Browsing
+
+- Home shows Plex title logos over a shaded backdrop. The next row stays in view when space permits.
+- Title text stays in place if a logo arrives late. Seasons use the show logo when available.
+- Video libraries and collections show four larger posters per row. Music and video libraries use the same compact tabs.
+- Title pages group playback controls, ratings and cast. Episode pages show season tabs and a horizontal row of episode images.
+- Search shows results beside the keyboard. The side panel opens Now Playing. Music, queues, playlists and Watchlist use the new layout.
+
+### Playback and profiles
+
+- Hold **Left** or **Right** to see preview frames when Plex supplies them. The pause screen and Up Next countdown also have new layouts.
+- Remove a title from Continue Watching on the Plex server without marking it as played.
+- Each profile can turn off **Title Logos** or turn on **4:3 Only** under **Settings > Appearance**.
+- **4:3 Only** filters video browsing and episode lists. It does not change playback, channels or saved playlists.
+
+### Batocera
+
+- Ports shows the BatoplexCRT name and new cover art. The test patterns have updated controls and guides.
+- The standard installer includes the spectrum visualizer. Optional [projectM builds](native/THIRD-PARTY.md#build-for-local-use) include 12 MilkDrop presets.
+
 ## 1.0 beta (`v1.0.0`)
 
 First public beta of **BatoplexCRT** for Batocera 43 (`x86_64`) on 4:3 CRT TVs at 480i and 576i. See [docs/install.md](docs/install.md) to install or update.

@@ -15,7 +15,7 @@ L = log.get("config")
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_DIR = os.path.join(APP_DIR, "fonts")
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def atomic_write(path, data, mode=None, fsync=True, prefix=None):

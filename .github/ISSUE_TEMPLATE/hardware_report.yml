@@ -17,7 +17,7 @@ body:
     attributes:
       label: Batoplex version
       description: Read `/userdata/system/batoplex/VERSION`.
-      placeholder: 1.0.0
+      placeholder: 1.1.0
     validations:
       required: true
   - type: input

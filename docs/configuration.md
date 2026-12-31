@@ -23,6 +23,10 @@ Each Plex Home profile keeps its own **Playback**, **Appearance**, **Automatical
 
 ### Browsing
 
+Home shows part of the next row when space permits. Press **Down** to select that row.
+The **Library** and **Collections** tabs show four video posters per row.
+Press **LB** or **RB** to change tabs.
+
 - **Title Logos** is on by default. Home, Details, Episodes and the pause screen use transparent title artwork from Plex. BatoplexCRT shows the title as text if the logo is missing, too small or too dark.
 - **4:3 Only** is off by default. Turn it on to filter Home, video libraries, Search, Watchlist and episode lists. The first load can take longer while BatoplexCRT checks the aspect ratios. A show stays visible if at least one episode matches. The filter excludes videos with unknown ratios. It does not change channels, saved playlists, automatic playback order or video scaling.
 - **Continue Watching** shows episode names and the time left. Select a title on Home. Open its menu. Select **Remove from Continue Watching** to remove it from that Plex server's list. This action does not mark the title as played.
