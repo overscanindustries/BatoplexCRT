@@ -12,15 +12,28 @@ cat > /usr/local/bin/batocera-resolution <<'S'
 [ "$1" = "--screen" ] && shift 2
 case "$1" in currentMode) cat /tmp/mode;; setMode) echo "$2" > /tmp/mode; echo "setMode $2" >> /tmp/res.log;; esac
 S
-chmod +x /usr/local/bin/batocera-resolution
+# The test container can be ARM. install.sh reads the CPU type from this stub.
+cat > /usr/local/bin/uname <<'S'
+#!/bin/sh
+[ "$*" = "-m" ] && exec cat /tmp/arch
+exec /usr/bin/uname "$@"
+S
+chmod +x /usr/local/bin/batocera-resolution /usr/local/bin/uname
 Xvfb :99 -screen 0 641x480x24 -nolisten tcp >/dev/null 2>&1 & sleep 1
 export DISPLAY=:99 SDL_AUDIODRIVER=dummy
 python3 /app/test/mock_plex.py 32400 >/dev/null 2>&1 & sleep 1
 V=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' /app/batoplex/config.py)
 B=batoplex-$V
 TGZ=/app/dist/$B.tar.gz
-cd /tmp && tar xzf "$TGZ" && bash "$B/install.sh" | tee $OUT/install.txt
 PORTS=/userdata/roms/ports
+cd /tmp && tar xzf "$TGZ"
+echo aarch64 > /tmp/arch
+if ! bash "$B/install.sh" > $OUT/arm.txt && grep -q "needs an x86_64 PC" $OUT/arm.txt &&
+    [ ! -e /userdata/system/batoplex ] && [ ! -e "$PORTS/Batoplex.sh" ]; then
+    echo "ARM install refused" >> "$OUT/result.txt"
+fi
+echo x86_64 > /tmp/arch
+bash "$B/install.sh" | tee $OUT/install.txt
 if grep -q 'BatoplexCRT-icon.png' "$PORTS/gamelist.xml" && grep -q 'BatoplexCRT-logo.png' "$PORTS/gamelist.xml" &&
     cmp "$PORTS/images/BatoplexCRT-icon.png" "$B/art/batoplex-cover.png" &&
     cmp "$PORTS/images/BatoplexCRT-logo.png" "$B/art/batoplex-logo.png"; then

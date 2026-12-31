@@ -1,7 +1,6 @@
 """Stage the release on each destination disk. Replace only files this installation owns."""
 import hashlib
 import json
-import platform
 import re
 import shutil
 import signal
@@ -151,8 +150,6 @@ def install(source, app, ports):
     check_path(ports)
     recover(app, ports)
     previous = owned(app, ports, files)
-    if platform.machine() != "x86_64":
-        files.pop("native/bpx-milkdrop", None)
     with ExitStack() as created:
         def directory(path, mode=0o755):
             if not path.exists():

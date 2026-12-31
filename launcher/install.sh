@@ -16,6 +16,12 @@ SRC="$(cd "$(dirname "$0")" && pwd)"
 APP=/userdata/system/batoplex
 
 [ -d /userdata/system ] || { echo "This is not a Batocera system (/userdata/system is missing)."; exit 1; }
+ARCH="$(uname -m)"
+[ "$ARCH" = x86_64 ] || {
+    echo "BatoplexCRT needs an x86_64 PC. This computer is $ARCH. Raspberry Pi and other ARM boards are not supported."
+    echo "See https://github.com/overscanindustries/BatoplexCRT#hardware"
+    exit 1
+}
 echo "Checking the system (read-only)..."
 python3 -c 'import sys; assert sys.version_info >= (3, 9)' || { echo "Python 3.9+ is required."; exit 1; }
 python3 -c 'import pygame' 2>/dev/null || { echo "pygame is missing. Batocera 43 ships it; stop."; exit 1; }
