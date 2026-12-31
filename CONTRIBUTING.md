@@ -48,7 +48,13 @@ This writes the installer archive and `.sha256` checksum to `dist/`.
 
 ## Tests
 
-Run the full test suite before opening a PR (requires Docker, plus `ffmpeg` on first run):
+You can skip the full suite for changes to Markdown files and screenshots in `docs/images/`.
+GitHub keeps the required `test` check and verifies that the installer can find its files.
+If you add documentation to an open pull request, GitHub can reuse a successful run for the same code and base.
+Release tags always run the full suite.
+
+For other changes, run the full suite before opening a pull request.
+Install Docker and `ffmpeg` before the first run.
 
 ```sh
 sh test/run.sh
