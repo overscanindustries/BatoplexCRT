@@ -43,6 +43,3 @@ radio.m3u
 channels.json
 .batoplex/
 batoplex/data/
-
-# Local MilkDrop presets
-/native/presets/

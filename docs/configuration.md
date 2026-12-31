@@ -123,7 +123,19 @@ Configure **Location** (**Automatic** or manual **ZIP or City**) and **Units** (
 
 ## Visualizer
 
-Press **Y** on **Now Playing** to open the `mpv` audio spectrum (**LT / RT** skip tracks, **A** pauses, **B** or **Y** returns while audio keeps playing). When the idle timer expires during music or radio playback, BatoplexCRT automatically launches the visualizer (falling back to your selected screen saver if `parec` is unavailable or audio is paused).
+Press **Y** on **Now Playing** to open the visualizer. The standard installer uses `mpv` to show the audio spectrum. The [projectM build](../native/THIRD-PARTY.md#build-for-local-use) includes [12 MilkDrop presets](../native/presets).
+
+| Button | Action |
+|---|---|
+| **Left / Right** | Previous or next MilkDrop preset |
+| **X** | Lock current preset or resume automatic cycling |
+| **LT / RT** | Previous or next track |
+| **A** | Pause or resume playback |
+| **B** or **Y** | Return to **Now Playing** without stopping audio |
+
+To add MilkDrop presets, copy your `.milk` files and textures to `/userdata/system/batoplex/data/visualizer/`. BatoplexCRT uses these presets along with the 12 included presets.
+
+When the idle timer expires during music or radio playback, BatoplexCRT opens the visualizer. If playback is paused or the visualizer cannot start, BatoplexCRT uses your selected screen saver.
 
 ## Server connections
 
