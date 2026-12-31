@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   test:
@@ -16,7 +17,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check for documentation changes
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PREVIOUS: ${{ github.event.before }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: sh test/ci-scope.sh
       - name: Install ffmpeg
+        if: steps.scope.outputs.docs_only != 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Check that the tag matches the app version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -24,8 +35,10 @@ jobs:
           V=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' batoplex/config.py)
           [ "v$V" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME does not match VERSION $V"; exit 1; }
       - name: Build and test the beta installer
+        if: steps.scope.outputs.docs_only != 'true'
         run: sh test/run.sh
       - name: Check the spectrum installer
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           cd dist
           sha256sum -c batoplex-*.tar.gz.sha256
@@ -41,7 +54,7 @@ jobs:
             dist/batoplex-*.tar.gz.sha256
           if-no-files-found: error
       - name: Save test summaries
-        if: always()
+        if: always() && steps.scope.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: test-output
