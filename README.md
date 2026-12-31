@@ -3,10 +3,18 @@
 <p align="center"><strong>A Plex client built for Batocera and 4:3 CRT TVs.</strong></p>
 
 <p align="center">
-  Batocera 43 (x86_64) · 480i &amp; 576i · Controller, Remote &amp; Keyboard · MIT
+  <a href="https://github.com/overscanindustries/BatoplexCRT/releases"><img src="https://img.shields.io/github/v/release/overscanindustries/BatoplexCRT?style=for-the-badge&amp;labelColor=30384A&amp;color=7446D8" alt="Latest release"></a>
+  <a href="https://github.com/overscanindustries/BatoplexCRT/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/overscanindustries/BatoplexCRT/ci.yml?branch=main&amp;label=CI&amp;style=for-the-badge&amp;labelColor=30384A" alt="CI status"></a>
+  <a href="#hardware"><img src="https://img.shields.io/badge/Batocera-43-0E8074?style=for-the-badge&amp;labelColor=30384A" alt="Batocera 43"></a>
+  <a href="#hardware"><img src="https://img.shields.io/badge/PC-x86__64-0E8074?style=for-the-badge&amp;labelColor=30384A" alt="PC, x86_64"></a>
+  <a href="#hardware"><img src="https://img.shields.io/badge/CRT-480i_%7C_576i-0E8074?style=for-the-badge&amp;labelColor=30384A" alt="CRT, 480i or 576i"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-7446D8?style=for-the-badge&amp;labelColor=30384A" alt="MIT License"></a>
 </p>
 
+<p align="center">Needs a PC with analog video output. <strong>HDMI and Raspberry Pi are not supported.</strong></p>
+
 <p align="center">
+  <a href="#hardware">Hardware</a> ·
   <a href="#features">Features</a> ·
   <a href="#screen-savers">Screen savers</a> ·
   <a href="#install">Install</a> ·
@@ -21,6 +29,23 @@
 </p>
 
 **BatoplexCRT** displays your Plex library at 640×480 on an interlaced 4:3 television. It plays video with `mpv` and can turn your library into live TV channels. It also includes calibration patterns and retro screen savers.
+
+## Hardware
+
+BatoplexCRT runs on a PC connected to a standard-definition CRT TV through an analog video output.
+
+| | You need | Not supported |
+|---|---|---|
+| **Computer** | 64-bit Intel or AMD PC (`x86_64`) | Raspberry Pi and other ARM boards |
+| **Graphics** | A card that can output 15 kHz video, such as these [AMD](https://github.com/ZFEbHVUE/Batocera-CRT-Script/wiki/Supported-AMD-dGPUs-&-APUs) and [NVIDIA](https://github.com/ZFEbHVUE/Batocera-CRT-Script/wiki/Supported-NVIDIA-Maxwell-Cards-%28Proprietary-Driver%29) models | Intel integrated graphics (not supported by Batocera-CRT-Script) |
+| **Video output** | VGA, DVI-I, or DisplayPort with a compatible DAC | [HDMI](https://github.com/ZFEbHVUE/Batocera-CRT-Script/wiki/Why-HDMI-Is-Not-Used-for-CRT-Output), including HDMI-to-AV converters |
+| **Display** | CRT TV at 480i or 576i | Flat panels; 240p output |
+| **System** | Batocera 43, already set up for your CRT | Other versions are untested |
+
+[Batocera-CRT-Script](https://github.com/ZFEbHVUE/Batocera-CRT-Script) is the recommended way to set up the CRT picture. Most TVs also need an [adapter or transcoder](https://github.com/ZFEbHVUE/Batocera-CRT-Script/wiki/Recommended-Adapters,-Sync-Solutions-&-Transcoders) from VGA to component, S-Video, composite, or SCART.
+
+- **Suggested minimum:** Intel Core i5-4590 or similar, with 4 GB of RAM. This is an estimate from benchmarks, not a tested setup.
+- **Tested on:** Ryzen 5 2600, 16 GB of RAM, and a Radeon R9 380 over DVI-I.
 
 ## Features
 
@@ -83,7 +108,9 @@ Preview and customize all six screen savers in **Settings > Screen Saver** (defa
 
 ## Install
 
-Requires **Batocera 43 (`x86_64`)** already set up for CRT output (typically with [Batocera-CRT-Script](https://github.com/ZFEbHVUE/Batocera-CRT-Script)), a Plex Media Server, and SSH access to your Batocera box. BatoplexCRT does not configure 15 kHz video output itself; it installs under `/userdata` and leaves your system overlay and video modes untouched.
+> **Before you install:** Batocera's own menu must already display correctly on your CRT. BatoplexCRT does not create the CRT signal.
+
+You need [supported hardware](#hardware), a Plex Media Server, and SSH access to your Batocera box. BatoplexCRT installs under `/userdata` and leaves your system overlay and video modes untouched.
 
 1. Download `batoplex-1.1.0.tar.gz` and `batoplex-1.1.0.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases).
 2. Follow the [installation guide](docs/install.md) to verify the archive and run `install.sh` over SSH.
@@ -108,9 +135,8 @@ To launch automatically with Batocera, enable **Settings > Account & System > St
 - **Now Playing:** **B** keeps music playing while you browse, **LT / RT** skip tracks, **Y** opens the visualizer, and **Down** opens the queue.
 - **Media remotes & keyboards:** Arrow keys move, **Enter** selects, **Esc / Backspace** goes back, **Space** or **M** opens Menu, **Q / E** (or **PageUp / PageDown**) map to **LB / RB**, and **[ / ]** map to **LT / RT**. Standard USB remote media keys (Play/Pause, Stop, Next, Previous, Rewind, Fast Forward) work directly, and basic remotes can reach every action through **Menu**.
 
-## Compatibility & notes
+## Notes
 
-- Targets **Batocera 43 (`x86_64`)** at **480i** and scales cleanly to **576i** (240p is not supported).
 - The standard installer uses `mpv` and `parec` for the audio spectrum. To use MilkDrop, [build BatoplexCRT with projectM](native/THIRD-PARTY.md#build-for-local-use).
 - The experimental [AirPlay bridge](tools/airplay/README.md) is available from source.
 - Have a working setup or hit an issue? Submit a [hardware report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=hardware_report.yml) or [bug report](https://github.com/overscanindustries/BatoplexCRT/issues/new?template=bug_report.yml), and please scrub private addresses/tokens from logs. Report vulnerabilities privately via [SECURITY.md](SECURITY.md).

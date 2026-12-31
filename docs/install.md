@@ -1,6 +1,8 @@
 # Install BatoplexCRT
 
-Targets **Batocera 43 (`x86_64`)** already set up for CRT output (typically with [Batocera-CRT-Script](https://github.com/ZFEbHVUE/Batocera-CRT-Script)). BatoplexCRT does not configure 15 kHz video output itself; everything installs under `/userdata` and leaves your system overlay and video modes unchanged.
+> **Before you install:** Batocera's own menu must already display correctly on your CRT. BatoplexCRT does not create the CRT signal.
+
+BatoplexCRT needs Batocera 43 on an `x86_64` PC with analog video output. HDMI and Raspberry Pi are not supported. See [Hardware](https://github.com/overscanindustries/BatoplexCRT#hardware) for details. Everything installs under `/userdata` and leaves your system overlay and video modes unchanged.
 
 You need a Plex Media Server and SSH access to Batocera as `root` (find the password in Batocera under **Main Menu > System Settings > Security**). Restrict Batocera's `system` network share to trusted devices before signing in.
 
