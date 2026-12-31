@@ -56,6 +56,17 @@ def _tab_memory(app):
 class _LibraryBase(Screen):
     """What the library screen and the pushed grid share."""
 
+    def browse_filter_changed(self):
+        if hasattr(self, "grid"):
+            if not getattr(self, "music", False):
+                self.grid.query()
+        elif not self.music:
+            for view in self.views.values():
+                if isinstance(view, HomeScreen):
+                    view.browse_filter_changed()
+                elif isinstance(view, GridView):
+                    view.query()
+
     def unplayed_filter(self):
         return self.app.sources.unplayed_filter(self.lib)
 
@@ -531,7 +542,7 @@ class GridScreen(_LibraryBase):
         super().__init__(app)
         self.lib, self.title = lib, title
         top = self.safe["top"] + 32
-        music = app.sources.section_type(lib) == "artist"   # square cells for music items
+        self.music = music = app.sources.section_type(lib) == "artist"   # square cells for music items
         if artist is not None:
             # The artist's albums, newest first, with Play and Shuffle chips.
             self.artist = artist
@@ -648,6 +659,7 @@ class PersonScreen(_LibraryBase):
         src = app.sources
         self.prov = src.strict(person.server_id) if src is not None else None
         self._all = None
+        self._aspect_filter = None
         self._lock = threading.Lock()
         self._round = None
         top = self.safe["top"] + 32 + PERSON_HEAD
@@ -659,11 +671,13 @@ class PersonScreen(_LibraryBase):
     def _fetch(self, sort, filters, start, size):
         """On a worker: the merged list (once), sorted, one page of it."""
         with self._lock:
-            if self._all is None:
+            filtered = self.app.settings["four_three_only"]
+            if self._all is None or self._aspect_filter != filtered:
                 if self.prov is None or not hasattr(self.prov, "person_titles"):
                     from ..plex import PlexError
                     raise PlexError("the server of this person is not connected")
                 self._all = self.prov.person_titles(self.person)
+                self._aspect_filter = filtered
             items = sort_titles(self._all, sort)
         return items[start:start + size], len(items)
 

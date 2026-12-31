@@ -121,7 +121,8 @@ class WatchGrid(GridView):
             clip = s.get_clip()
             s.set_clip((0, g["clip_top"], 641, g["y1"] - g["clip_top"]))
             wl = self.scr.wl
-            unavail = max(0, len(wl.view_titles()) - len(wl.shown())) if hasattr(wl, "view_titles") else 0
+            available = wl.shown(all_ratios=True) if self.app.settings["four_three_only"] else wl.shown()
+            unavail = max(0, len(wl.view_titles()) - len(available)) if hasattr(wl, "view_titles") else 0
             draw.text(s, count_text(self.total, unavail), "list", C["text2"], g["x1"],
                       self.top - self.scroll + 4, align="right")
             s.set_clip(clip)
@@ -249,6 +250,8 @@ class WatchlistScreen(Screen):
         filt = self.grid.filters.get("type") or "all"
         if filt != "all" and self.wl.shown():
             return "Try changing the Filter"
+        if self.app.settings["four_three_only"] and self.wl.shown(all_ratios=True):
+            return "Turn off 4:3 Only in Appearance to see other titles"
         if self.wl.view_titles():
             return "None of your Watchlist titles are on your servers"
         return "Use Add to Watchlist on a movie or show"

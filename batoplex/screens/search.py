@@ -94,6 +94,9 @@ class SearchScreen(Screen):
         except Exception:
             return []
 
+    def browse_filter_changed(self):
+        self.session.retry()
+
     def sources_changed(self):
         """A server joined or the pins changed: search again only when the servers to ask
         changed. The results on screen stay until the new ones land."""

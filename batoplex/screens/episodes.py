@@ -27,6 +27,7 @@ class EpisodeScreen(Screen):
         self.target = focus_episode
         self.loading = True
         self.error = None
+        self.load_gen = 0
         self._load_seasons()
         self._load_show()
 
@@ -56,7 +57,15 @@ class EpisodeScreen(Screen):
             self._fail("Server offline")
             return
         self.loading, self.error = True, None
-        self.run_bg(lambda: self.prov.seasons(self.show_id), self._seasons, self._fail)
+        self.load_gen += 1
+        gen = self.load_gen
+        seasons = getattr(self.prov, "browse_seasons", self.prov.seasons)
+        self.run_bg(lambda: seasons(self.show_id),
+                    lambda rows: self._seasons(rows) if gen == self.load_gen else None,
+                    lambda e: self._fail(e) if gen == self.load_gen else None)
+
+    def browse_filter_changed(self):
+        self._reload_all()
 
     def retry(self):
         """A after a failed load: the season list, else the current season."""
@@ -78,6 +87,7 @@ class EpisodeScreen(Screen):
             self.loading, self.error = False, None
             self.anim = True
             return
+        self.s = 0
         if self.target and self.target.season_id:
             for i, se in enumerate(self.seasons):
                 if se.id == self.target.season_id:
@@ -96,12 +106,15 @@ class EpisodeScreen(Screen):
             return
         self.loading, self.error = True, None
         sid = se.id
+        gen = self.load_gen
 
         def current():
             se = self.season
             return se is not None and se.id == sid
 
         def done(eps):
+            if gen != self.load_gen:
+                return
             self.eps[sid] = eps
             if current():                 # an older season's reply leaves the flags alone
                 self.loading, self.error = False, None
@@ -115,9 +128,10 @@ class EpisodeScreen(Screen):
             self.top[sid] = max(0, min(idx - 3, len(eps) - self._geo()["rows"]))
             self.anim = True
         def fail(e):
-            if current():
+            if gen == self.load_gen and current():
                 self._fail(e)
-        self.run_bg(lambda: self.prov.episodes(sid), done, fail)
+        episodes = getattr(self.prov, "browse_episodes", self.prov.episodes)
+        self.run_bg(lambda: episodes(sid), done, fail)
 
     def apply_files(self, files, exact=False, reload=True):
         """Playback results and mark played/unplayed from any screen above this one."""
@@ -131,13 +145,23 @@ class EpisodeScreen(Screen):
             season = done.get((sid, season_id)) or done.get((None, season_id))
             if exact and reload and season:
                 w = bool(season["watched"])
+                for se in self.seasons:
+                    if se.id == season_id:
+                        se.watched = w
+                        se.viewed_leaf_count = se.leaf_count if w else 0
                 for e in eps:
                     e.watched, e.view_offset_ms = w, 0
             for e in eps:
                 f = done.get((e.server_id, e.id)) or done.get((None, e.id))
                 if f:
                     e.view_offset_ms = f["position_ms"]
-                    e.watched = f["watched"] if exact else (f["watched"] or e.watched)
+                    watched = f["watched"] if exact else (f["watched"] or e.watched)
+                    if watched != e.watched:
+                        for se in self.seasons:
+                            if se.id == season_id:
+                                se.viewed_leaf_count = max(0, se.viewed_leaf_count + (1 if watched else -1))
+                                se.watched = bool(se.leaf_count) and se.viewed_leaf_count >= se.leaf_count
+                    e.watched = watched
         if files and not exact:
             self.follow(files[-1]["item_id"], files[-1].get("server_id"))
         self.anim = True
@@ -187,7 +211,9 @@ class EpisodeScreen(Screen):
             from .detail import DetailScreen
             rows.append(("Episode Details", lambda: self.app.push(DetailScreen(self.app, ep))))
         if se is not None and se.id in self.eps and self.eps[se.id]:
-            all_played = all(e.watched for e in self.eps[se.id])
+            # The action affects every episode, including those hidden by the filter.
+            all_played = se.watched if self.app.settings["four_three_only"] else all(
+                e.watched for e in self.eps[se.id])
             rows.append(("Mark Season as Unplayed" if all_played else "Mark Season as Played",
                          lambda: self._mark_season(se, not all_played)))
         rows.append(("Show Details", self.open_show))

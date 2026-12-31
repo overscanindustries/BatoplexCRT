@@ -10,6 +10,7 @@ import json
 import os
 import platform
 import socket
+import threading
 import time
 import uuid
 import urllib.error
@@ -17,7 +18,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import replace
 
-from . import log, loudness, tracks
+from . import aspect, log, loudness, tracks
 from .config import VERSION
 from .model import Item, Logo, PlayInfo, Row
 
@@ -646,6 +647,17 @@ def extra_label(subtype):
 
 # ---------------------------------------------------------------- provider
 
+def _native_frame(md):
+    media = (md.get("Media") or [{}])[0]  # The version that play_info selects.
+    ratio = source_aspect(media)
+    if not ratio:
+        try:
+            ratio = int(media.get("width")) / int(media.get("height"))
+        except (ValueError, TypeError, ZeroDivisionError):
+            return False
+    return aspect.four_three(ratio)
+
+
 def _logo_path(md):
     return next((im["url"] for im in md.get("Image") or []
                  if im.get("type") == "clearLogo" and im.get("url")), md.get("clearLogo") or "")
@@ -665,6 +677,10 @@ class PlexProvider:
         log.add_secret(token)
         self.sections = []
         self._sections_loaded = False
+        self._aspect_lock = threading.Lock()
+        self._grid_lock = threading.Lock()
+        self._tv_aspects = {}
+        self._aspect_grids = collections.OrderedDict()
         self._tmeta = {}                # (server, ratingKey) -> (part key, loud, duration_ms)
 
     # -- http
@@ -788,13 +804,15 @@ class PlexProvider:
         if media:
             res = media.get("videoResolution", "")
             res = (res + "p") if res.isdigit() else res.upper()
-            ar = media.get("aspectRatio")
-            ar = "4:3" if ar and float(ar) < 1.5 else ("16:9" if ar and float(ar) < 1.9 else
-                                                      ("%.2f:1" % float(ar) if ar else ""))
+            ar = source_aspect(media)
+            ar = "4:3" if aspect.four_three(ar) else ("16:9" if 1.7 <= ar < 1.9 else
+                                                      ("%.2f:1" % ar if ar else ""))
             ch = media.get("audioChannels")
             chs = {1: "Mono", 2: "Stereo", 6: "5.1", 8: "7.1"}.get(ch, "%s ch" % ch if ch else "")
             it.media_note = " • ".join(x for x in (res, ar, chs) if x)
         it.extra["raw_key"] = m.get("key")
+        if t == "movie" and media:
+            it.extra["four_three"] = _native_frame(m)
         if t in WATCH_TYPES and m.get("guid"):
             it.extra["guid"] = m["guid"]          # the Watchlist key
         it.ratings = ratings(m)
@@ -823,6 +841,120 @@ class PlexProvider:
             if v and "|" not in v:
                 setattr(it, a, "%s|%s" % (sid, v))
         return it
+
+    def filtered(self):
+        try:
+            return getattr(self, "settings", {})["four_three_only"] is True
+        except (KeyError, TypeError):
+            return False
+
+    def _pages(self, path, q):
+        """Use raw Plex offsets even when an entire page has no matching videos."""
+        start, seen, total = 0, set(), None
+        while True:
+            mc = self.get(path, q, start=start, size=200)
+            page = mc.get("Metadata") or []
+            if mc.get("totalSize") is not None:
+                total = int(mc["totalSize"])
+            if not page:
+                if total is not None and start < total:
+                    raise PlexError("incomplete library page")
+                break
+            if int(mc.get("offset", start)) != start:
+                raise PlexError("unexpected library offset")
+            first = page[0].get("ratingKey")
+            if first in seen:
+                raise PlexError("repeated library page")
+            seen.add(first)
+            yield page
+            start += len(page)
+            if (total is None and len(page) < 200) or (total is not None and start >= total):
+                break
+
+    def _tv_keys(self, section, show):
+        # A show has no display ratio. Index the matching seasons and series together.
+        if section:
+            section = int(section)
+            path = "/library/sections/%d/all" % section
+            stamp = next((s.get("stamp") for s in self.sections if s["id"] == section), None)
+        else:
+            path = "/library/metadata/%s/allLeaves" % show
+            stamp = None
+        with self._aspect_lock:
+            hit = self._tv_aspects.get(path)
+            if hit and hit[0] == stamp and time.monotonic() < hit[1]:
+                return hit[2]
+            keys = set()
+            for page in self._pages(path, {"type": 4, "excludeElements": "Genre,Role,Image,Rating"}):
+                for ep in page:
+                    if _native_frame(ep):
+                        for field in ("grandparentRatingKey", "parentRatingKey"):
+                            if ep.get(field) is not None:
+                                keys.add(str(ep[field]))
+            self._tv_aspects[path] = (stamp, time.monotonic() + 300, keys)
+            return keys
+
+    def _matches(self, m, section=None):
+        t = m.get("type")
+        if t in ("movie", "episode"):
+            return _native_frame(m)
+        if t in ("show", "season"):
+            key = str(m.get("ratingKey"))
+            show = key if t == "show" else m.get("parentRatingKey")
+            return key in self._tv_keys(m.get("librarySectionID") or section, show)
+        return True
+
+    def _browse(self, mc, section=None):
+        if not self.filtered():
+            return self._items(mc)
+        return self._items({"Metadata": [m for m in mc.get("Metadata") or []
+                                         if self._matches(m, section)]})
+
+    def _grid_index(self, path, q, section=None):
+        """Retain matching server offsets and letter counts, without caching whole libraries."""
+        key = path, tuple(sorted(q.items()))
+        stamp = next((s.get("stamp") for s in self.sections if str(s["id"]) == str(section)), None)
+        with self._grid_lock:
+            hit = self._aspect_grids.get(key)
+            if hit and hit[0] == stamp and time.monotonic() < hit[1]:
+                return hit[2:]
+            offsets, counts = [], collections.Counter()
+            pos = 0
+            for page in self._pages(path, q):
+                for m in page:
+                    if self._matches(m, section):
+                        offsets.append(pos)
+                        title = m.get("titleSort") or m.get("title") or ""
+                        counts[title[:1].upper() or "#"] += 1
+                    pos += 1
+            self._aspect_grids[key] = stamp, time.monotonic() + 60, offsets, list(counts.items())
+            self._aspect_grids.move_to_end(key)
+            if len(self._aspect_grids) > 4:
+                self._aspect_grids.popitem(last=False)
+            return offsets, list(counts.items())
+
+    def _filtered_page(self, path, q, start, size, section=None):
+        # A change to the library can invalidate offsets. Rebuild once instead of
+        # returning a short page with unreachable titles.
+        for _ in range(2):
+            offsets, _letters = self._grid_index(path, q, section)
+            want = collections.deque(offsets[start:start + size])
+            items = []
+            while want:
+                first = want[0]
+                mc = self.get(path, q, start=first, size=min(200, want[-1] - first + 1))
+                raw = mc.get("Metadata") or []
+                if not raw or int(mc.get("offset", first)) != first:
+                    break
+                while want and want[0] - first < len(raw):
+                    md = raw[want.popleft() - first]
+                    if self._matches(md, section):
+                        items.append(self._item(md))
+            if len(items) == len(offsets[start:start + size]):
+                return items, len(offsets)
+            with self._grid_lock:
+                self._aspect_grids.pop((path, tuple(sorted(q.items()))), None)
+        raise PlexError("library changed during browsing")
 
     def _items(self, mc):
         return [self._item(m) for m in (mc.get("Metadata") or [])
@@ -853,6 +985,8 @@ class PlexProvider:
                 it = self._item(m)
                 sid = it.section_id
                 if sid in hidden or (video is not None and isinstance(sid, int) and sid not in video):
+                    continue
+                if self.filtered() and not self._matches(m):
                     continue
                 it.extra["guid"] = m.get("guid") or ""
                 items.append(it)
@@ -912,10 +1046,16 @@ class PlexProvider:
         for group in groups:
             for m in group:
                 g, sec = m.get("guid"), _count(m.get("librarySectionID"))
-                if g not in want or m.get("type") not in WATCH_TYPES or not m.get("ratingKey") \
-                        or (g in out and (sec in hidden or out[g][1] not in hidden)):
-                    continue                 # a visible copy wins over a hidden one
+                if g not in want or m.get("type") not in WATCH_TYPES or not m.get("ratingKey"):
+                    continue
+                match = self._matches(m) if self.filtered() else None
+                if g in out:
+                    _, old_sec, tile = out[g]
+                    # Prefer a visible section, then a copy that passes the filter.
+                    if sec in hidden or (old_sec not in hidden and (not match or tile["four_three"])):
+                        continue
                 out[g] = (str(m["ratingKey"]), sec, {
+                    "four_three": match,
                     "type": m.get("type"), "title": m.get("title") or "", "year": m.get("year"),
                     "date": m.get("originallyAvailableAt"), "poster": m.get("thumb"),
                     "art": m.get("art"), "dur": int(m.get("duration") or 0),
@@ -966,7 +1106,7 @@ class PlexProvider:
         for path in ("/hubs/continueWatching/items", "/library/onDeck"):
             try:
                 mc = self._home_get(_home_state, path, start=0, size=size)
-                return self._items(mc)
+                return self._browse(mc)
             except AuthError:
                 if _home_state is None:
                     raise
@@ -1006,7 +1146,7 @@ class PlexProvider:
                 mc = self._home_get(state, path, start=0, size=24)
             except PlexError:
                 continue
-            items = self._items(mc)
+            items = self._browse(mc, sid)
             if items:
                 rows.append(Row("recent-%d" % sid, "Recently Added in %s" % s["title"], items))
         try:
@@ -1014,17 +1154,10 @@ class PlexProvider:
                 ident = hub.get("hubIdentifier", "")
                 if any(k in ident for k in ("continue", "ondeck", "recent", "inprogress")):
                     continue
-                items = [i for i in self._items(hub) if i.section_id not in hidden]
-                if items and hub.get("type") in ("movie", "show", "episode", "mixed", "collection"):
-                    key = hub.get("key")
-                    initial_count = len(hub.get("Metadata") or [])
-                    total = int(hub.get("size") or initial_count)
-                    loader = None
-                    if hub.get("more") and key:
-                        total = max(total, initial_count + 1)
-                        loader = self._home_hub_pager(key, hidden, initial_count, total)
-                    rows.append(Row("hub-" + ident, hub.get("title", ""), items,
-                                    total=total, loader=loader))
+                if hub.get("type") in ("movie", "show", "episode", "mixed", "collection"):
+                    row = self._hub_row(hub, ident, hidden)
+                    if row.items:
+                        rows.append(row)
         except PlexError as e:
             L.info("hubs failed: %s", e)
         if not state["successes"] and state["failures"]:
@@ -1032,18 +1165,42 @@ class PlexProvider:
             raise auth or state["failures"][0]
         return rows
 
-    def _home_hub_pager(self, key, hidden, cursor, total):
+    def _hub_row(self, hub, ident, hidden, section=None):
+        items = [i for i in self._browse(hub, section) if i.section_id not in hidden]
+        count = len(hub.get("Metadata") or [])
+        total = int(hub.get("size") or count)
+        loader = None
+        if hub.get("more") and hub.get("key"):
+            total = max(total, count + 1)
+            loader = self._home_hub_pager(hub["key"], hidden, count, total, section)
+            while not items and self.filtered() and loader.has_more:
+                items = loader(0, 48)
+        return Row("hub-%s" % ident, hub.get("title") or "", items, total=total, loader=loader)
+
+    def _home_hub_pager(self, key, hidden, cursor, total, section=None):
         """Load visible Home hub items with an unfiltered server cursor."""
+        seen = set()
+
         def load(_start, size):
-            nonlocal cursor
+            nonlocal cursor, total
             visible = []
             pages = 0
             while cursor < total and pages < 8:
                 mc = self.get(key, start=cursor, size=size)
                 raw = mc.get("Metadata") or []
+                if self.filtered() and raw:
+                    first = raw[0].get("ratingKey")
+                    if first in seen or int(mc.get("offset", cursor)) != cursor:
+                        cursor = total
+                        break
+                    seen.add(first)
                 cursor += len(raw)
+                if mc.get("totalSize") is not None:
+                    total = int(mc["totalSize"])
+                elif mc.get("more"):
+                    total = max(total, cursor + 1)
                 pages += 1
-                visible.extend(i for i in self._items(mc) if i.section_id not in hidden)
+                visible.extend(i for i in self._browse(mc, section) if i.section_id not in hidden)
                 if visible:
                     break
                 if not raw:
@@ -1163,18 +1320,18 @@ class PlexProvider:
         mc = self.get("/hubs/sections/%d" % int(lib.section_id), {"count": 12})
         rows = []
         for h in mc.get("Hub") or []:
-            if str(h.get("hubIdentifier") or "").startswith("music.stations"):
-                items = self._stations(h, lib)
+            ident = h.get("hubIdentifier") or h.get("title")
+            if self.filtered() and self.section_type(lib) in VIDEO_SECTION_TYPES:
+                row = self._hub_row(h, ident, set(), lib.section_id)
             else:
-                items = self._items({"Metadata": h.get("Metadata") or []})
-            if not items:
-                continue
-            row = Row("hub-%s" % (h.get("hubIdentifier") or h.get("title")), h.get("title") or "",
-                      items, total=int(h.get("size") or len(items)))
-            if h.get("more") and h.get("key"):
-                row.total = max(row.total, len(items) + 1)
-                row.loader = self._pager(h["key"])
-            rows.append(row)
+                stations = str(ident).startswith("music.stations")
+                items = self._stations(h, lib) if stations else self._items(h)
+                row = Row("hub-%s" % ident, h.get("title") or "", items, total=int(h.get("size") or 0))
+                if h.get("more") and h.get("key"):
+                    row.total = max(row.total, len(items) + 1)
+                    row.loader = self._pager(h["key"])
+            if row.items:
+                rows.append(row)
         return rows
 
     def _stations(self, hub, lib):
@@ -1228,11 +1385,18 @@ class PlexProvider:
         q = self._lib_params(lib, filters, kind)
         if sort:
             q["sort"] = sort
-        mc = self.get("/library/sections/%d/all" % int(lib.section_id), q, start=start, size=size)
+        path = "/library/sections/%d/all" % int(lib.section_id)
+        if self.filtered() and self.section_type(lib) in VIDEO_SECTION_TYPES:
+            return self._filtered_page(path, q, start, size, lib.section_id)
+        mc = self.get(path, q, start=start, size=size)
         return self._items(mc), int(mc.get("totalSize") or mc.get("size") or 0)
 
     def first_characters(self, lib, filters=None, kind=None):
         """[(letter, count)] in title order, for the A-Z bar."""
+        if self.filtered() and self.section_type(lib) in VIDEO_SECTION_TYPES:
+            path = "/library/sections/%d/all" % int(lib.section_id)
+            q = dict(self._lib_params(lib, filters, kind), sort="titleSort")
+            return self._grid_index(path, q, lib.section_id)[1]
         mc = self.get("/library/sections/%d/firstCharacter" % int(lib.section_id),
                       self._lib_params(lib, filters, kind))
         return [(d.get("title") or d.get("key") or "#", int(d.get("size") or 0))
@@ -1244,10 +1408,16 @@ class PlexProvider:
 
     def collection_items(self, coll, start, size=48):
         try:
-            mc = self.get("/library/collections/%s/children" % coll.id, start=start, size=size)
+            path = "/library/collections/%s/children" % coll.id
+            if self.filtered():
+                return self._filtered_page(path, {}, start, size, coll.section_id)
+            mc = self.get(path, start=start, size=size)
         except PlexError as e:
             L.info("collection children failed, trying metadata: %s", e)
-            mc = self.get("/library/metadata/%s/children" % coll.id, start=start, size=size)
+            path = "/library/metadata/%s/children" % coll.id
+            if self.filtered():
+                return self._filtered_page(path, {}, start, size, coll.section_id)
+            mc = self.get(path, start=start, size=size)
         return self._items(mc), int(mc.get("totalSize") or mc.get("size") or 0)
 
     def filter_values(self, key):
@@ -1270,7 +1440,8 @@ class PlexProvider:
         if full.type == "show":
             od = (md.get("OnDeck") or {}).get("Metadata")
             od = od[0] if isinstance(od, list) and od else od
-            if isinstance(od, dict) and od.get("type") == "episode":
+            if isinstance(od, dict) and od.get("type") == "episode" and (
+                    not self.filtered() or self._matches(od)):
                 full.extra["on_deck"] = self._item(od)
         return full
 
@@ -1307,7 +1478,7 @@ class PlexProvider:
         h = similar_hub(mc)
         if h is None:
             return []
-        return [i for i in self._items({"Metadata": h.get("Metadata") or []})
+        return [i for i in self._browse(h)
                 if i.type in VIDEO_SECTION_TYPES]
 
     def _clip_info(self, item):
@@ -1345,14 +1516,14 @@ class PlexProvider:
                     mc = self.get("/library/sections/%d/all" % sec["id"],
                                   {"type": LIB_TYPE[sec["type"]], field: person.id},
                                   start=start, size=PERSON_PAGE)
-                    page = self._items(mc)
+                    raw = mc.get("Metadata") or []
                     total = int(mc.get("totalSize") or mc.get("size") or 0)
-                    new = [i for i in page if i.id not in ids]
-                    if not new:
+                    keys = {str(m.get("ratingKey")) for m in raw}
+                    if not keys - ids:
                         break                    # an empty or repeated page ends the section
-                    ids.update(i.id for i in new)
-                    start += len(page)
-                    for i in new:
+                    ids.update(keys)
+                    start += len(raw)
+                    for i in self._browse(mc, sec["id"]):
                         if i.type in VIDEO_SECTION_TYPES and (i.server_id, i.id) not in seen:
                             seen.add((i.server_id, i.id))
                             out.append(i)
@@ -1390,6 +1561,14 @@ class PlexProvider:
 
     def episodes(self, season_id):
         return self._items(self.get("/library/metadata/%s/children" % season_id))
+
+    # Keep the playback queue in episode order even for a mixed-format show.
+    def browse_seasons(self, show_id):
+        return self._browse(self.get("/library/metadata/%s/children" % show_id,
+                                     {"excludeAllLeaves": 1}))
+
+    def browse_episodes(self, season_id):
+        return self._browse(self.get("/library/metadata/%s/children" % season_id))
 
     # -- music. All on workers.
     def albums(self, artist):

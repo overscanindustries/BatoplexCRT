@@ -536,6 +536,8 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({"MediaContainer": {"Directory": [
                 {"key": "51", "title": "Comedy"}, {"key": "52", "title": "Animation"}]}})
         if p == "/library/sections/5/all":
+            if q.get("type") == "4":
+                return self.send_json(container(EPISODES, start, size))
             items = [m for m in [SHOW] if has_person(m, q)]
             if q.get("genre"):                    # K1,K2 is OR, as on the box
                 items = [m for m in items if "51" in q["genre"].split(",")]

@@ -108,6 +108,10 @@ class HomeScreen(Screen):
                 self.error = str(e)              # the log has it (Screen.run_bg); not shown
         self.run_bg(self.loader, done, fail)
 
+    def browse_filter_changed(self):
+        if self.loader:
+            self.reload(keep_focus=True)
+
     def mark_stale(self):
         """Music played on the home server. Home loads again, keeping the
         focus, now if it shows (under a menu too), else when it shows again (on_resume)."""
@@ -289,7 +293,8 @@ class HomeScreen(Screen):
         return row.items[min(row.focus, len(row.items) - 1)]
 
     def _maybe_page(self, row):
-        if row.loader and not row.loading and len(row.items) < row.total and \
+        more = getattr(row.loader, "has_more", len(row.items) < row.total)
+        if row.loader and not row.loading and more and \
                 row.focus >= len(row.items) - 6:
             row.loading = True
             start = len(row.items)
@@ -345,6 +350,8 @@ class HomeScreen(Screen):
                 self.slide.start(self.slide.value + self.cell(row)["pitch"] * step, 0)
                 self._settle()
                 self._press = self._move_rect()
+                self._maybe_page(row)
+            elif step > 0:
                 self._maybe_page(row)
         elif a in (inputs.UP, inputs.DOWN):
             n = self.r + (-1 if a == inputs.UP else 1)

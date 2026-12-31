@@ -296,6 +296,14 @@ class App:
         self.source_slot = keys.index(key) if key in keys else 0
         self.replace(root)
 
+    def browse_filter_changed(self):
+        """Refresh open lists when the current profile changes the aspect filter."""
+        for scr in self.stack:
+            refresh = getattr(scr, "browse_filter_changed", None)
+            if refresh:
+                refresh()
+        self.watchlist.sources_changed()
+
     def pins_changed(self):
         """Pins decide the merged Continue Watching, the order of library rows on Home, and
         which servers Search asks."""

@@ -223,6 +223,8 @@ class Watchlist:
         self.pending[key] = {"want": want, "seq": self._seq, "entry": entry}
         if want and it.server_id:
             self._note_item(it)
+            if self.app.settings["four_three_only"] and not it.extra.get("four_three"):
+                self.resolve()
         self._changed()
         self._send((self.ident, self.token, self.cid, key, want, self._seq, entry))
         return True
@@ -282,7 +284,7 @@ class Watchlist:
                 "poster": _path(it.poster), "art": _path(it.art), "dur": it.duration_ms,
                 "offset": it.view_offset_ms, "views": 1 if it.watched else 0,
                 "leaf": it.leaf_count, "viewed": it.viewed_leaf_count, "child": it.child_count,
-                "rating": it.content_rating}}
+                "rating": it.content_rating, "four_three": it.extra.get("four_three") or None}}
 
     # ---------------------------------------------------------------- servers
     def servers(self):
@@ -308,6 +310,7 @@ class Watchlist:
         if not provs or not guids:
             return
         t, found = self._ticket(), dict(self.found)
+        filtered = self.app.settings["four_three_only"]
         self.resolving += 1
 
         def work():
@@ -323,7 +326,12 @@ class Watchlist:
                 secs = list(getattr(p, "sections", None) or [])
                 stamps = {s["id"]: s.get("stamp") for s in secs}
                 sig = server_sig(secs)
-                todo = [g for g in guids if not fresh(found.get((sid, g)), stamps, sig)]
+                todo = []
+                for g in guids:
+                    m = found.get((sid, g))
+                    if not fresh(m, stamps, sig) or (filtered and not m.get("absent")
+                            and (m.get("tile") or {}).get("four_three") is None):
+                        todo.append(g)
                 self.app.post(lambda sid=sid, p=p: self._server_up(t, sid, p))
                 for i in range(0, len(todo), BATCH):
                     if not self._alive(t):
@@ -334,7 +342,7 @@ class Watchlist:
                     except Exception as e:
                         L.info("watchlist: a lookup failed: %s", e)
                         continue                     # unavailable: no mapping changes
-                    self.app.post(lambda a=(t, sid, p, part, got, stamps, sig): self._resolved(*a))
+                    self.app.post(lambda a=(t, sid, p, part, got, stamps, sig, filtered): self._resolved(*a))
             self.app.post(lambda: self._resolve_done(t))
         threading.Thread(target=work, daemon=True).start()
 
@@ -362,7 +370,9 @@ class Watchlist:
                 self.failed.discard(sid)
                 self._changed()
 
-    def _resolved(self, t, sid, p, part, got, stamps, sig):
+    def _resolved(self, t, sid, p, part, got, stamps, sig, filtered=None):
+        if filtered is not None and filtered != self.app.settings["four_three_only"]:
+            return
         if not self._same(t, sid, p):
             return                                   # a late reply: another profile or provider
         for g in part:
@@ -430,7 +440,7 @@ class Watchlist:
         state."""
         return not self.complete and not self.titles and (self.loading or self.need_load)
 
-    def shown(self):
+    def shown(self, *, all_ratios=False):
         """The titles to show, in list order: on the list (pending applied) and found on a
         connected server (the home server first, then Sources order). A server whose sections
         failed comes last: Sources has no offline state, and another server's copy plays. A
@@ -445,6 +455,8 @@ class Watchlist:
             for sid, _p in servers:
                 m = self.found.get((sid, x.get("guid")))
                 if not m or m.get("absent") or m.get("section") in hidden[sid]:
+                    continue
+                if not all_ratios and st["four_three_only"] and not (m.get("tile") or {}).get("four_three"):
                     continue
                 out.append(tile_item(x, sid, m))
                 break

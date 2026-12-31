@@ -38,19 +38,21 @@ class DetailScreen(Screen):
         # back after a profile or server change is dropped before it starts other calls.
         self.prov = app.provider_for(item)
         self.gen = app.src_gen
+        self.filter_gen = 0
         self._rows_started = False
         prov = self.prov
         self._bg(lambda: prov.details(item), self._loaded, lambda e: self._start_rows())
 
     def _bg(self, fn, done, fail=None):
         gen = self.gen
+        filter_gen = self.filter_gen
 
         def ok(r):
-            if self.app.src_gen == gen:
+            if self.app.src_gen == gen and filter_gen == self.filter_gen:
                 done(r)
 
         def bad(e):
-            if fail is not None and self.app.src_gen == gen:
+            if fail is not None and self.app.src_gen == gen and filter_gen == self.filter_gen:
                 fail(e)
         self.run_bg(fn, ok, bad)         # a failure is logged (run_bg); its row does not show
 
@@ -60,6 +62,14 @@ class DetailScreen(Screen):
         self._set_part("cast", self.full.extra.get("people") or [])
         self._start_rows()
         self.anim = True
+
+    def browse_filter_changed(self):
+        if self.item.type in ("movie", "show"):
+            self.filter_gen += 1
+            self._rows_started = False
+            self._set_part("related", [])
+            self._start_rows()
+            self._reload()
 
     def _reload(self):
         """A show after a played episode or a mark: On Deck and the counts again; the

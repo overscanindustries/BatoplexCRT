@@ -80,6 +80,11 @@ def margin_ratios(rect):
             "right": ratio(width - x - w, width), "bottom": ratio(height - y - h, height)}
 
 
+def four_three(ratio):
+    """Allow the rounding of standard-definition transfers. Unknown ratios do not match."""
+    return SCREEN * 0.95 <= ratio <= SCREEN * 1.05
+
+
 def panscan(mode, source, screen=SCREEN):
     """mpv interpolates scale, while Partial Zoom removes half the width lost at Fill."""
     # Protect native 4:3, including the rounded ratios of standard-definition transfers.
