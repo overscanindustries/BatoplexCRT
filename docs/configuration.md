@@ -10,7 +10,7 @@ Open **Settings** from the side panel or any item menu (**Start / Menu** or hold
 |---|---|
 | **Playback** | Skip Intro, Skip Credits, Auto Play, Show Up Next, Auto Play Countdown, Passout Protection, Rewind on Resume |
 | **Video & Audio** | Home Streaming, Remote Streaming, Display Mode, Subtitle Size, Night Audio |
-| **Appearance** | Theme, Button Hints, Theme Music, Theme Music Volume |
+| **Appearance** | Theme, Button Hints, Title Logos, 4:3 Only, Theme Music, Theme Music Volume |
 | **Screen Saver** | Type, Customize, Start After, Preview Full Screen |
 | **TV Setup** | Screen Calibration, Flicker Filter, Test Patterns |
 | **Account & System** | Server, Switch User, Automatically Sign In, Start on Boot, Sign Out |
@@ -20,6 +20,12 @@ Each Plex Home profile keeps its own **Playback**, **Appearance**, **Automatical
 - **Server** shows connected/offline servers, lets you change your Home server, and includes **Reconnect Servers**.
 - **Automatically Sign In** skips profile selection and PIN entry at startup for the last used profile (use only on a trusted TV).
 - **Sign Out** clears recent searches and disables automatic sign-in for all profiles on the device. To revoke access remotely, remove Batoplex at [plex.tv/devices](https://plex.tv/devices).
+
+### Browsing
+
+- **Title Logos** is on by default. Home, detail pages and episode lists use transparent title artwork from Plex. BatoplexCRT shows the title as text if the logo is missing, too small or too dark.
+- **4:3 Only** is off by default. Turn it on to filter Home, video libraries, Search, Watchlist and episode lists. The first load can take longer while BatoplexCRT checks the aspect ratios. A show stays visible if at least one episode matches. The filter excludes videos with unknown ratios. It does not change channels, saved playlists, automatic playback order or video scaling.
+- **Continue Watching** shows episode names and the time left. Select a title on Home. Open its menu. Select **Remove from Continue Watching** to remove it from that Plex server's list. This action does not mark the title as played.
 
 ## Side panel and More
 

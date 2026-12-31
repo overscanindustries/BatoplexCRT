@@ -616,7 +616,7 @@ class H(BaseHTTPRequestHandler):
         preview = re.fullmatch(r"/library/parts/101/indexes/sd/(\d+)", p)
         if p == "/photo/:/transcode" or preview:
             if preview:
-                data = photo("/preview/ms/" + preview.group(1), 160, 90)
+                data = photo("/preview/ms/%s/frame" % preview.group(1), 160, 90)
             else:
                 data = photo(q.get("url", ""), int(q["width"]), int(q["height"]))
             self.send_response(200)
