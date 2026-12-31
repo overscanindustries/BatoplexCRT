@@ -114,18 +114,18 @@ class Base(unittest.TestCase):
 
 
 class TestKeys(Base):
-    def test_grid_moves_horizontal_wrap_and_side_column(self):
-        self.press(inputs.UP)
-        self.assertEqual((self.s.kr, self.s.kc), (0, 0))
-        self.press(inputs.LEFT)                    # wraps from col 0 to col 12 (Space)
-        self.assertEqual((self.s.kr, self.s.kc), (0, 12))
-        self.press(inputs.OK)                      # Space: not typed at the start
-        self.assertEqual(self.s.q, "")
-        self.press(inputs.LEFT, inputs.OK, inputs.DOWN, inputs.OK)    # "l", then "x"
-        self.assertEqual(self.s.q, "lx")
-        self.press(inputs.RIGHT, inputs.OK)        # Delete
-        self.assertEqual(self.s.q, "l")
-        self.press(inputs.DOWN, inputs.OK)         # Clear
+    def test_grid_wrap_and_edit_keys(self):
+        self.press(inputs.UP, inputs.LEFT)
+        self.assertEqual((self.s.kr, self.s.kc), (0, 5))
+        self.press(inputs.OK, inputs.DOWN, inputs.OK)
+        self.assertEqual(self.s.q, "fl")
+        self.press(*([inputs.DOWN] * 5))
+        self.assertEqual((self.s.kr, self.s.kc), (6, 2))
+        self.press(inputs.LEFT, inputs.OK)
+        self.assertEqual(self.s.q, "f")
+        self.press(inputs.LEFT, inputs.OK)
+        self.assertEqual(self.s.q, "f ")
+        self.press(inputs.LEFT, inputs.OK)
         self.assertEqual(self.s.q, "")
 
     def test_buttons_and_keyboard(self):
@@ -139,6 +139,15 @@ class TestKeys(Base):
         self.assertFalse(self.s.typing)
         self.assertEqual(self.s.kc, 0)
 
+    def test_side_results_and_symbols(self):
+        self.press(inputs.RB, inputs.OK, inputs.RIGHT, inputs.OK)
+        self.assertEqual(self.s.q, "AB")
+        self.frames()
+        self.press(*([inputs.RIGHT] * 5))
+        self.assertEqual(self.s.zone, "results")
+        self.press(inputs.LEFT)
+        self.assertEqual((self.s.zone, self.s.kr, self.s.kc), ("keys", 0, 5))
+
     def test_cut_at_40(self):
         self.type("x" * 50)
         self.assertEqual(len(self.s.q), 40)
@@ -149,6 +158,20 @@ class TestKeys(Base):
 
 
 class TestResults(Base):
+    def test_new_search_resets_scrolled_preview(self):
+        self.s.win["show"] = 6
+        self.type("mo")
+        self.assertEqual(self.s.win["show"], 0)
+
+    def test_return_to_visible_group_and_clear_results(self):
+        self.type("mo")
+        self.press(inputs.OK, inputs.DOWN, inputs.LEFT, inputs.RIGHT)
+        self.assertEqual((self.s.zone, self.s.group.key), ("results", "show"))
+        self.press(inputs.BACKSPACE)
+        self.assertEqual((self.s.zone, self.s.q, self.s.g), ("keys", "m", 0))
+        self.press(inputs.OK)
+        self.assertEqual(self.s.q, "mf")
+
     def test_select_in_same_frame_as_late_reply(self):
         self.app.sources.provs.append(Prov("O", [Row("movie", "Movies", [mov(90, "O")])]))
         self.press("char:m", "char:o")
@@ -169,7 +192,7 @@ class TestResults(Base):
         self.press(inputs.OK)                      # typed: Enter goes to the first result
         self.assertEqual(self.s.zone, "results")
         self.press(inputs.RIGHT, inputs.RIGHT, inputs.RIGHT, inputs.RIGHT, inputs.RIGHT)
-        self.assertEqual(self.s.win["movie"], 2)
+        self.assertEqual(self.s.win["movie"], 3)
         self.press(inputs.OK)
         self.assertEqual(self.app.opened[-1].id, "6")
         self.assertEqual(self.app.settings.recent_searches(), ["mo"])
@@ -234,7 +257,7 @@ class TestRecent(Base):
     def test_recent_rows_and_clear(self):
         self.app.settings.add_recent_search("alien")
         self.app.settings.add_recent_search("brazil")
-        self.press(inputs.DOWN, inputs.DOWN, inputs.DOWN)
+        self.press(*([inputs.RIGHT] * 6))
         self.assertEqual(self.s.zone, "recent")
         self.press(inputs.DOWN)
         self.assertEqual([t for t, _ in self.s.menu_items()], ["Clear Recent Searches"])
@@ -247,15 +270,16 @@ class TestRecent(Base):
 class TestLayout(Base):
     def test_safe_area_and_delete_fits(self):
         for safe in ({"left": 40, "right": 40, "top": 36, "bottom": 36},
-                     {"left": 72, "right": 72, "top": 56, "bottom": 56}):
+                     {"left": 72, "right": 72, "top": 72, "bottom": 72}):
             self.app.settings["safe"] = safe
             g = self.s.geo()
             self.assertGreaterEqual(g["keys_top"] - (g["T"] + 32), 12)
-            last = self.s.key_rect(2, 12, g)
+            last = self.s.key_rect(6, 2, g)
             self.assertLessEqual(last.right, 640 - safe["right"])
             self.assertLessEqual(g["poster_y"] + 168, 480 - safe["bottom"])
             self.assertLessEqual(draw.width("Delete", "list"), last.w)
-            self.assertGreaterEqual(g["label_y"], last.bottom + 8)
+            self.assertGreaterEqual(g["x0"], last.right + 8)
+            self.assertLessEqual(last.bottom, g["y1"])
             self.assertEqual(g["keys_top"], g["T"] + 44)
 
 

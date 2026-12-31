@@ -10,7 +10,8 @@ import time
 
 import pygame
 
-from . import config, log
+from . import config, log, tokens
+from .model import Logo
 
 L = log.get("images")
 
@@ -100,6 +101,46 @@ def fit(surf, w, h):
     return s.subsurface(((tw - w) // 2, (th - h) // 2, w, h)).copy()
 
 
+def fit_logo(surf, w, h):
+    """Remove transparent borders. Reject tiny or dark marks on the dark title area."""
+    if not surf.get_flags() & pygame.SRCALPHA:
+        return None
+    box = surf.get_bounding_rect(min_alpha=32)
+    if not box.w or not box.h:
+        return None
+    surf = surf.subsurface(box)
+    # Reserve the shadow before fitting. Preserve the aspect ratio of the ink.
+    scale = min(tokens.LOGO_MAX_SCALE, (w - 4) / box.w, (h - 4) / box.h)
+    size = (round(box.w * scale), int(box.h * scale) & ~1)
+    if size[0] + 4 < tokens.LOGO_MIN[0] or size[1] + 4 < tokens.LOGO_MIN[1]:
+        return None
+    if surf.get_bitsize() < 24:
+        rgba = pygame.Surface(box.size, pygame.SRCALPHA, 32)
+        rgba.blit(surf, (0, 0))
+        surf = rgba
+    img = pygame.transform.smoothscale(surf, size)
+    # A small sample bounds the cost even for a large source image.
+    sample = pygame.transform.smoothscale(img, (32, 16))
+    visible = 0
+    for x in range(32):
+        for y in range(16):
+            r, g, b, a = sample.get_at((x, y))
+            if a >= 48 and (3 * r + 6 * g + b) >= 850:
+                visible += 1
+    if visible < 16:
+        return None
+    # A fixed inset keeps wide marks on the same left edge as compact ones.
+    # Trim unused space so a later width constraint measures the actual logo.
+    out = pygame.Surface((img.get_width() + 4, img.get_height() + 4), pygame.SRCALPHA)
+    x, y = 2, 2
+    shade = img.copy()
+    shade.fill((0, 0, 0, 200), special_flags=pygame.BLEND_RGBA_MULT)
+    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+        out.blit(shade, (x + dx, y + dy), special_flags=pygame.BLEND_RGBA_MAX)
+    out.blit(img, (x, y))
+    return out
+
+
 class ImageCache:
     """Worker threads only fetch bytes (disk cache or network). pygame is not safe across
     threads: three workers that decoded and scaled at once corrupted memory on the box
@@ -172,7 +213,8 @@ class ImageCache:
             if s is not None:
                 self.mem.move_to_end(k)
                 return s
-            if k in self.failed and time.time() - self.failed[k] < 15:
+            retry_s = 300 if isinstance(ref, Logo) else 15
+            if k in self.failed and time.time() - self.failed[k] < retry_s:
                 return None
             if request and k not in self.pending:
                 self.pending.add(k)
@@ -181,6 +223,16 @@ class ImageCache:
                 else:
                     self._request(k)
         return None
+
+    def failed_image(self, ref, w, h, gain):
+        with self.lock:
+            key = self.key(ref, w, h, gain)
+            return key in self.failed and key not in self.pending
+
+    def logo_pending(self, ref):
+        """Include replies that still need decoding on the display thread."""
+        with self.lock:
+            return self.key(ref, *tokens.LOGO, 1.0) in self.pending
 
     def forget(self, ref):
         """Drop an image whose ref stays the same while its picture changed (a playlist
@@ -227,8 +279,10 @@ class ImageCache:
             ref, w, h, _gain, revision = k
             data, path, cached = None, None, False
             try:
-                path = self._disk(ref, w, h)
-                if os.path.exists(path):
+                # Without a versioned path, keep the logo only for this session.
+                persistent = not isinstance(ref, Logo) or bool(ref.path)
+                path = self._disk(ref, w, h) if persistent else None
+                if path and os.path.exists(path):
                     try:
                         with open(path, "rb") as f:
                             data = f.read()
@@ -248,7 +302,7 @@ class ImageCache:
                             pass
                 if data is None:
                     data = self.provider.image(ref, w, h)
-                    if data:
+                    if data and path:
                         os.makedirs(os.path.dirname(path), exist_ok=True)
                         with self.disk_lock:
                             if revision == self.revisions.get(ref, 0):
@@ -270,6 +324,7 @@ class ImageCache:
                 if not retry:
                     self.failed[k] = time.time()
             else:
+                self.failed.pop(k, None)
                 old = self.mem.pop(k, None)
                 if old is not None:
                     self.mem_bytes -= surf_bytes(old)
@@ -314,7 +369,13 @@ class ImageCache:
                     surf = self.provider.image(ref, w, h)      # local drawn artwork
                 else:
                     surf = pygame.image.load(io.BytesIO(data), "x.jpg")
-                if surf is not None:
+                if surf is not None and isinstance(ref, Logo):
+                    surf = fit_logo(surf, w, h)
+                    if surf is None:
+                        self._land(k, None)
+                        continue
+                    surf = self._convert(surf)
+                elif surf is not None:
                     surf = self._convert(apply_gain(fit(surf, w, h), gain))
             except Exception as e:  # decode
                 L.info("image failed %s: %s", ref and str(ref)[:60], e)

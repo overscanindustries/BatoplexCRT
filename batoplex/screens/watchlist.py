@@ -7,7 +7,7 @@ screen and B goes back. Sort chip: Date Added, Title, Release Date; filter chip:
 TV Shows; both kept for each profile. Every tile comes from the watchlist cache (no wait).
 """
 from .. import draw, inputs, log
-from ..tokens import C
+from ..tokens import C, SMALL_POSTER_GRID
 from . import Screen
 from .library import release_key, title_key
 from .views import PAGE, GridView
@@ -48,11 +48,6 @@ def watch_filter(items, filt):
     if filt == "unplayed":
         return [i for i in items if not i.watched]
     return [i for i in items if i.type == filt]
-
-
-def count_text(n, unavail=0):
-    base = "%d Title%s" % (n, "" if n == 1 else "s")
-    return "%s • %d unavailable" % (base, unavail) if unavail > 0 else base
 
 
 def watch_letters(items):
@@ -116,14 +111,16 @@ class WatchGrid(GridView):
 
     def draw(self, s):
         super().draw(s)
-        if self.total and not self.error:            # "12 Titles": the titles shown
+        if self.total and not self.error:
             g = self.geo()
             clip = s.get_clip()
             s.set_clip((0, g["clip_top"], 641, g["y1"] - g["clip_top"]))
             wl = self.scr.wl
-            unavail = max(0, len(wl.view_titles()) - len(wl.shown())) if hasattr(wl, "view_titles") else 0
-            draw.text(s, count_text(self.total, unavail), "list", C["text2"], g["x1"],
-                      self.top - self.scroll + 4, align="right")
+            available = wl.shown(all_ratios=True) if self.app.settings["four_three_only"] else wl.shown()
+            unavail = max(0, len(wl.view_titles()) - len(available)) if hasattr(wl, "view_titles") else 0
+            if unavail:
+                draw.text(s, "%d unavailable" % unavail, "small", C["text2"], g["x1"],
+                          self.top - self.scroll + 4, align="right")
             s.set_clip(clip)
 
 
@@ -144,7 +141,7 @@ class WatchlistScreen(Screen):
         self._compute(sort, view["filter"])
         self.grid = WatchGrid(self, None, self.safe["top"] + 32, chips=("sort", "filter"),
                               sort=sort, empty="No titles", error="Can't load your Watchlist",
-                              empty_line=self._empty_line,
+                              empty_line=self._empty_line, video_layout=SMALL_POSTER_GRID,
                               letters=lambda _f: watch_letters(self.items))
         self.grid.meta = {"sorts": [dict(x) for x in SORTS], "filters": []}
         self.grid.filters = {"type": view["filter"]}
@@ -249,6 +246,8 @@ class WatchlistScreen(Screen):
         filt = self.grid.filters.get("type") or "all"
         if filt != "all" and self.wl.shown():
             return "Try changing the Filter"
+        if self.app.settings["four_three_only"] and self.wl.shown(all_ratios=True):
+            return "Turn off 4:3 Only in Appearance to see other titles"
         if self.wl.view_titles():
             return "None of your Watchlist titles are on your servers"
         return "Use Add to Watchlist on a movie or show"

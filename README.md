@@ -16,10 +16,11 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-| ![Home screen with Continue Watching](docs/images/home.png) | ![Movie detail page for The Last Orbit](docs/images/detail.png) |
-|---|---|
+<p align="center">
+  <img src="docs/images/trinitron.jpg" width="500" alt="Jurassic Park on the BatoplexCRT Home screen, photographed on a Sony Trinitron at 480i">
+</p>
 
-**BatoplexCRT** renders a native 640×480 interface tuned for interlaced 4:3 televisions, plays video through `mpv`, turns your Plex libraries into live TV channels, and ships with built-in CRT calibration patterns and retro screen savers.
+**BatoplexCRT** displays your Plex library at 640×480 on an interlaced 4:3 television. It plays video with `mpv` and can turn your library into live TV channels. It also includes calibration patterns and retro screen savers.
 
 ## Features
 
@@ -36,14 +37,22 @@
 
 ### Plex browsing and playback
 
-- Home shows title logos and episode names. Use the item menu to remove a title from Continue Watching.
-- **Settings > Appearance** includes **Title Logos** and **4:3 Only**. Each profile has its own settings.
-- Hold **Left** or **Right** to see a preview while seeking when Plex has preview images.
+| Home | Title details |
+|:---:|:---:|
+| ![Jurassic Park on Home with the next row in view](docs/images/home.png) | ![Akira with playback controls and cast](docs/images/detail.png) |
+| **Video library** | **Cowboy Bebop** |
+| ![Four posters per row with Akira selected](docs/images/library.png) | ![Season 1 with Asteroid Blues selected](docs/images/episodes.png) |
 
-- Multi-server Home, Search, and Watchlist across owned and shared servers, plus Plex Home profiles with PIN support and optional auto sign-in.
-- Sortable, filterable libraries with A–Z jump, Recommendations, Collections, and Categories. Title pages include ratings, cast & crew, trailers, extras, similar titles, and optional show theme music.
-- `mpv` playback with Skip Intro and Skip Credits, chapter jumps, audio and subtitle switching, Up Next countdown, Passout Protection, Rewind on Resume, Night Audio (dialogue lift and dynamic range compression), and a Sleep Timer.
-- Supports direct play (including [multi-part files](docs/configuration.md#multi-part-videos)) or server transcoding at `Original`, `Automatic`, or fixed SD bitrates (480p/576p).
+*The [browsing screenshots](docs/screenshots.md) use selected titles and artwork from Plex. The artwork belongs to its respective owners.*
+
+- **Home** shows the title logo, backdrop and a preview of the next row. Press **Down** to move to that row.
+- **Library** and **Collections** show four video posters per row. Use the tabs to browse recommendations, titles, collections or categories.
+- **Search** and **Watchlist** work across owned and shared servers. Plex Home supports profiles, PIN codes and automatic sign-in.
+- **Settings > Appearance** includes **Title Logos** and **4:3 Only**. Each profile has its own settings.
+- **Continue Watching** shows the time left. Use the item menu to remove a title from that Plex server’s list without marking it as played.
+- Hold **Left** or **Right** during playback to see preview images when Plex supplies them.
+- Playback includes Skip Intro, Skip Credits, chapter jumps, audio and subtitle selection, Up Next, Passout Protection, Rewind on Resume, Night Audio and Sleep Timer.
+- Play files directly, including [multi-part videos](docs/configuration.md#multi-part-videos), or let the server transcode them. Select `Original`, `Automatic` or a fixed bitrate.
 
 ### Live TV channels, music, and radio
 
@@ -52,10 +61,6 @@
 - **[Internet Radio](docs/configuration.md#radio):** Search, preview, and save stations on the TV, or add your own with `radio.m3u`.
 - **[Music Visualizer](docs/configuration.md#visualizer):** Automatic `mpv` audio spectrum during music and radio playback, plus an optional [projectM / MilkDrop build](native/THIRD-PARTY.md#build-for-local-use) with [12 bundled presets](native/presets) and support for your own `.milk` files.
 - **Themes:** Three high-contrast CRT palettes (`Stock`, `Midnight`, `Hearth`).
-
-| Episode list | Midnight theme |
-|:---:|:---:|
-| ![Season and episode list for Below the Tide](docs/images/episodes.png) | ![Midnight theme preview](docs/images/themes.png) |
 
 ## Screen savers
 
@@ -80,7 +85,7 @@ Preview and customize all six screen savers in **Settings > Screen Saver** (defa
 
 Requires **Batocera 43 (`x86_64`)** already set up for CRT output (typically with [Batocera-CRT-Script](https://github.com/ZFEbHVUE/Batocera-CRT-Script)), a Plex Media Server, and SSH access to your Batocera box. BatoplexCRT does not configure 15 kHz video output itself; it installs under `/userdata` and leaves your system overlay and video modes untouched.
 
-1. Download `batoplex-1.0.0.tar.gz` and `batoplex-1.0.0.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases).
+1. Download `batoplex-1.1.0.tar.gz` and `batoplex-1.1.0.tar.gz.sha256` from [Releases](https://github.com/overscanindustries/BatoplexCRT/releases).
 2. Follow the [installation guide](docs/install.md) to verify the archive and run `install.sh` over SSH.
 3. Open **Ports > BatoplexCRT** in EmulationStation and link your account at [plex.tv/link](https://plex.tv/link).
 

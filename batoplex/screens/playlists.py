@@ -3,7 +3,7 @@ grid of square composites with the music cell (title, then "12 items • 48m", o
 name when the list has more than one server). The playlists come from the home server and
 each server with a pin, merged by title. A on a playlist opens it; Start: Play, Shuffle.
 """
-from .. import inputs
+from .. import inputs, tokens
 from ..plex import AuthError, PlexError
 from ..tokens import C
 from . import Screen, playlist_count
@@ -37,7 +37,7 @@ class PlaylistsScreen(Screen):
 
     # ---------------------------------------------------------------- views
     def _content_top(self):
-        return self.safe["top"] + 76
+        return self.safe["top"] + tokens.ROW_H
 
     def _view(self):
         kind = TABS[self.tab][0]
@@ -56,7 +56,7 @@ class PlaylistsScreen(Screen):
         empty_line = ("Use Add to Playlist in an album or track's menu" if kind == "audio"
                       else "Use Add to Playlist in a movie or show's menu")
         v = GridView(self, fetch, self._content_top(), chips=(),
-                     head=lambda n: "%d Playlist%s" % (n, "" if n == 1 else "s"),
+                     compact=True,
                      empty="No playlists", music=True, error="Can't load playlists",
                      empty_line=empty_line)
         v.cell_sub = self._cell_sub
@@ -156,12 +156,10 @@ class PlaylistsScreen(Screen):
         v = self.view
         s.fill(C["bg"])
         v.draw(s)
-        line = v.focus_line() if not self.in_tabs else None
-        self.topbar(s, line or "Playlists", title=bool(line))
-        if v.scroll < 40:                            # the tabs slide up with the grid
-            sf = self.safe
+        if v.scroll < tokens.ROW_H:
+            left, top = self.safe["left"], self.safe["top"]
             clip = s.get_clip()
-            s.set_clip((0, sf["top"] + 32, 641, 448))
-            tab_line(s, [t for _k, t in TABS], self.tab, self.in_tabs, sf["left"],
-                     640 - sf["right"], sf["top"] + 32 - v.scroll)
+            s.set_clip(clip.clip((left, top, 640 - left - self.safe["right"], tokens.ROW_H)))
+            tab_line(s, [t for _k, t in TABS], self.tab, self.in_tabs, left,
+                     640 - self.safe["right"], top - v.scroll)
             s.set_clip(clip)

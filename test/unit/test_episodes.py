@@ -62,6 +62,54 @@ class TestEpisodes(unittest.TestCase):
     def tearDown(self):
         Screen.run_bg = self.real
 
+    def test_horizontal_moves_keep_episode_and_season_identity(self):
+        from unittest.mock import Mock
+        eps = [Item(str(i), "episode", str(i), index=i, season_id="s1", watched=i < 3,
+                    art="art%d" % i) for i in range(1, 9)]
+        provider = Prov()
+        provider.fail_seasons = False
+        provider.episodes = lambda _sid: eps
+        app = App(provider)
+        app.play = Mock()
+        app.open_menu = Mock()
+        scr = EpisodeScreen(app, "show", "Show", focus_episode=eps[5])
+        self.assertIs(scr.episode, eps[5])
+        scr.handle(inputs.RIGHT)
+        self.assertIs(scr.episode, eps[6])
+        self.assertEqual(scr.art, eps[5].art)
+        scr.handle(inputs.UP)
+        self.assertTrue(scr.in_tabs)
+        scr.handle(inputs.DOWN)
+        scr.handle(inputs.LEFT)
+        scr.handle(inputs.OK)
+        app.play.assert_called_once_with(eps[5], resume=True)
+        scr.handle(inputs.DOWN)
+        app.open_menu.assert_called_once_with()
+        scr = EpisodeScreen(app, "show", "Show")
+        self.assertIs(scr.episode, eps[2])
+        scr.handle(inputs.UP)
+        scr.handle(inputs.UP)
+        self.assertTrue(scr.in_title)
+        scr.follow(eps[-1].id)
+        self.assertFalse(scr.in_title or scr.in_tabs)
+        self.assertEqual(scr._start(scr.focus["s1"], len(eps)), len(eps) - 3)
+
+    def test_return_to_empty_season_while_another_is_loading(self):
+        provider = Prov()
+        provider.fail_seasons = False
+        provider.episodes = lambda _sid: []
+        scr = EpisodeScreen(App(provider), "show", "Show")
+        scr.seasons.append(Item("s2", "season", "Season 2", index=2))
+        pending = []
+        scr.run_bg = lambda fn, done, fail: pending.append(done)
+        scr.handle(inputs.RB)
+        self.assertTrue(scr.loading)
+        scr.handle(inputs.LB)
+        self.assertFalse(scr.loading)
+        pending.pop()([Item("e2", "episode", "Next")])
+        self.assertIsNone(scr.episode)
+        self.assertFalse(scr.loading)
+
     def test_failed_load_input_and_retry(self):
         p = Prov()
         scr = EpisodeScreen(App(p), "show", "Show")

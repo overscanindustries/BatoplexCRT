@@ -493,9 +493,6 @@ class PlaylistScreen(AlbumScreen):
             g["n"] = max(1, g["n"] - 1)
         return g
 
-    def topbar(self, s, label, **kw):
-        return super().topbar(s, "Video Queue" if self.local else "Playlist", **kw)
-
     def draw(self, s):
         super().draw(s)
         if self.moving is not None:              # move has a hint bar

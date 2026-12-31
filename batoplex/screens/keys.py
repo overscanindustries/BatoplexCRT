@@ -4,7 +4,7 @@ x0, x1, keys_top, kh, kp, pitch and side_x."""
 
 import pygame
 
-from .. import draw, inputs, lineup, tokens
+from .. import draw, inputs, tokens
 from ..tokens import C
 
 ROWS = ("abcdefghijkl", "mnopqrstuvwx", "yz0123456789")
@@ -88,7 +88,7 @@ def draw_keys(s, g, grid, show):
             if foc:
                 draw.focus_fill(s, rect)
             else:
-                draw.rect(s, C["raised"], rect)
+                draw.rounded(s, C["raised"], rect)
             label = SIDE[r] if c == 12 else rows[r][c]
             draw.text(s, label, "list", C["ink"] if foc else C["text"], rect.x,
                       rect.y + (rect.h - 24) // 2, w=rect.w, align="center")
@@ -100,14 +100,9 @@ def keys_top(T):
 
 
 def draw_field(s, x0, x1, T, q, placeholder, scr=None):
-    """The 32 px field and the clock (at the safe top). scr: also draw that screen's music
-    mark left of the clock and keep its room free."""
-    clock = lineup.clock_hm()
-    cw = draw.width(clock, "small")
-    draw.text(s, clock, "small", C["text2"], x1, T, align="right")
-    mark = scr.music_mark(s, x1 - cw - 16) if scr is not None else 0
-    fw = x1 - x0 - cw - 24 - mark
-    draw.rect(s, C["raised"], (x0, T, fw, tokens.CHIP_H))
+    """Keep the cursor and the end of long queries in view."""
+    fw = x1 - x0
+    draw.rounded(s, C["raised"], (x0, T, fw, tokens.CHIP_H))
     room = fw - 24 - 4
     if not q:
         draw.rect(s, C["text"], (x0 + 12, T + 6, 2, 20))

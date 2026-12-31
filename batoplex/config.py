@@ -15,7 +15,7 @@ L = log.get("config")
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_DIR = os.path.join(APP_DIR, "fonts")
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def atomic_write(path, data, mode=None, fsync=True, prefix=None):
@@ -135,6 +135,8 @@ DEFAULTS = {
     "autoplay_countdown_s": 15,       # 0 = Immediate; 5, 10, 15, 30, 60
     "passout_protection_h": 2,        # 0 = Never Prompt
     "rewind_on_resume_s": 0,          # 0 = None; seconds back when playback resumes from pause
+    "title_logos": True,
+    "four_three_only": False,
     "theme_music": True,
     "theme_volume": 50,               # 25 low | 50 medium | 75 high
     "auto_sign_in": False,            # Plex Home: skip "Who's watching?" at launch
@@ -176,7 +178,7 @@ OLD_PIN_KEYS = ("library_order", "hidden_libraries")
 # Playback and Appearance belong to the Plex Home user. Screen settings stay per device.
 PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
                 "passout_protection_h", "rewind_on_resume_s", "theme_music", "theme_volume", "theme",
-                "button_hints", "auto_sign_in")
+                "button_hints", "title_logos", "four_three_only", "auto_sign_in")
 
 
 RETIRED_SAVERS = ("polygons", "tunnel", "flying", "fire", "city", "maze", "art")
@@ -473,11 +475,11 @@ class Settings:
         return self._seed_special(profile, RADIO_ENTRY, "radio_seeded")
 
     WATCH_SORTS = ("added", "title", "release")
-    WATCH_FILTERS = ("all", "movie", "show")
+    WATCH_FILTERS = ("all", "movie", "show", "unplayed")
 
     def watch_view(self, profile=None):
         """The Watchlist sort ("added", "title", "release"), its direction and the filter
-        ("all", "movie", "show") of the profile."""
+        ("all", "movie", "show", "unplayed") of the profile."""
         p = (self.v.get("profiles") or {}).get(profile or self.profile) or {}
         v = p.get("watch_view") or {}
         sort = v.get("sort") if v.get("sort") in self.WATCH_SORTS else "added"

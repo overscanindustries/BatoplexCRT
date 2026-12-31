@@ -119,6 +119,7 @@ MOVIES = [movie("101", "Widescreen Test Movie", 2001, 60000, 1.78, WIDE_STREAMS,
     [movie(str(110 + i), "Filler Movie %d" % i, 1980 + i, 60000, 1.33, WIDE_STREAMS, str(110 + i))
      for i in range(1, 60)]
 # Ratings: the old fields on movie 101, a Rating array on 111, none on others.
+MOVIES[0]["Media"][0]["Part"][0]["indexes"] = "sd"
 MOVIES[0].update(rating=8.7, ratingImage="rottentomatoes://image.rating.ripe",
                  audienceRating=9.1, audienceRatingImage="rottentomatoes://image.rating.upright",
                  Director=[dict(d) for d in DIRECTOR],
@@ -140,6 +141,7 @@ EXTRAS = {"101": [{"ratingKey": "5101", "key": "/library/metadata/5101", "type":
                    "Media": [{"Part": [{"id": 1503, "duration": 60000,
                                         "key": "/library/parts/1503/1/file.mkv"}]}]}]}
 SHOW = {"ratingKey": "2000", "key": "/library/metadata/2000/children", "type": "show",
+        "Image": [{"type": "clearLogo", "url": "/library/metadata/2000/clearLogo/1"}],
         "title": "Four Three Show", "year": 1994, "childCount": 1, "leafCount": 3, "viewedLeafCount": 0,
         "contentRating": "TV-PG", "duration": 60000, "Genre": [{"tag": "Comedy"}],
         "thumb": "/library/metadata/2000/thumb/1", "art": "/library/metadata/2000/art/1",
@@ -364,6 +366,14 @@ def container(items, start=0, size=None, total=None):
 
 
 def photo(path, w, h):
+    if "/clearLogo/" in path:
+        logo = pygame.Surface((180, 68), pygame.SRCALPHA)
+        font = pygame.font.Font(None, 42)
+        for i, word in enumerate(("Four Three", "Show")):
+            logo.blit(font.render(word, True, (255, 218, 112)), (0, i * 32))
+        buf = io.BytesIO()
+        pygame.image.save(logo, buf, "logo.png")
+        return buf.getvalue()
     s = pygame.Surface((w, h))
     hue = sum(map(ord, path)) % 360
     c = pygame.Color(0)
@@ -466,7 +476,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/hubs/continueWatching/items":
             lv = int(os.environ.get("MOCK_LAST_VIEWED", "1700000000"))
             items = [dict(ALL[rk], lastViewedAt=lv + int(rk)) for rk, v in STATE["viewOffset"].items()
-                     if v and not STATE["viewCount"].get(rk)]
+                     if v and not STATE["viewCount"].get(rk) and rk not in STATE.get("removed", [])]
             return self.send_json(container(items))
         if p == "/library/sections/6/recentlyAdded":
             return self.send_json(container(MOVIES[:20], start, size))
@@ -526,6 +536,8 @@ class H(BaseHTTPRequestHandler):
             return self.send_json({"MediaContainer": {"Directory": [
                 {"key": "51", "title": "Comedy"}, {"key": "52", "title": "Animation"}]}})
         if p == "/library/sections/5/all":
+            if q.get("type") == "4":
+                return self.send_json(container(EPISODES, start, size))
             items = [m for m in [SHOW] if has_person(m, q)]
             if q.get("genre"):                    # K1,K2 is OR, as on the box
                 items = [m for m in items if "51" in q["genre"].split(",")]
@@ -601,10 +613,14 @@ class H(BaseHTTPRequestHandler):
                  "Metadata": [live(MOVIES[9])]},
                 {"hubIdentifier": "movie.similar", "title": "More Like This",
                  "Metadata": [live(x) for x in MOVIES[1:4]]}]}})
-        if p == "/photo/:/transcode":
-            data = photo(q.get("url", ""), int(q["width"]), int(q["height"]))
+        preview = re.fullmatch(r"/library/parts/101/indexes/sd/(\d+)", p)
+        if p == "/photo/:/transcode" or preview:
+            if preview:
+                data = photo("/preview/ms/%s/frame" % preview.group(1), 160, 90)
+            else:
+                data = photo(q.get("url", ""), int(q["width"]), int(q["height"]))
             self.send_response(200)
-            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Type", "image/png" if data.startswith(b"\x89PNG") else "image/jpeg")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             return self.wfile.write(data)
@@ -859,6 +875,11 @@ class H(BaseHTTPRequestHandler):
             return self.discover("PUT", u.path, q)
         if not server_token_ok(self.headers.get("X-Plex-Token")):
             return self.send_json({}, 401)
+        if u.path == "/actions/removeFromContinueWatching":
+            if q.get("ratingKey") not in ALL:
+                return self.send_json({}, 404)
+            STATE.setdefault("removed", []).append(q["ratingKey"])
+            return self.send_json({})
         m = re.match(r"/library/parts/(\d+)$", u.path)
         if not m or int(m.group(1)) not in PARTS:
             return self.send_json({}, 404)

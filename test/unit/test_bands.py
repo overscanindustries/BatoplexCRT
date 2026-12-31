@@ -238,7 +238,7 @@ class TestHomeBands(unittest.TestCase):
 
     def test_back_plate_equals_the_two_blits(self):
         app = fake_app()
-        h = HomeScreen(app, rows=home_rows())
+        h = HomeScreen(app, rows=home_rows(), embedded=True)
         for back in (None, stripes("b", 641, tokens.BACKDROP[1])):
             h.back_cur = back
             for depth in (32, 16):

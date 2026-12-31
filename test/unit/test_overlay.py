@@ -48,6 +48,19 @@ class TestRenderer(unittest.TestCase):
         self.assertEqual(len(self.adds()), 2)
         self.assertEqual(self.r.comps[overlay.BAR].sig[1], 3)   # (theme.version, sig)
 
+    def test_bar_fades_without_making_controls_transparent(self):
+        from batoplex.tokens import C
+        surface = pygame.Surface((641, 168), pygame.SRCALPHA)
+        surface.fill(C["text"], (40, 10, 24, 24))
+        surface.fill(C["ink"], (48, 10, 4, 24))
+        data = overlay._bar_pixels(surface, "off", 0)
+        result = pygame.image.frombytes(data, surface.get_size(), "BGRA")
+        self.assertEqual(result.get_at((0, 0)).a, 0)
+        self.assertGreater(result.get_at((40, 20)).a, 245)
+        self.assertEqual(result.get_at((48, 20)).a, 255)
+        self.assertLess(result.get_at((0, 20)).a, result.get_at((0, 120)).a)
+        self.assertLess(result.get_at((0, 120)).a, 230)
+
     def test_same_sig_not_sent(self):
         f = lambda s: None  # noqa: E731
         self.r.show(overlay.TOAST, 40, 36, 200, 40, f, sig="x")
@@ -157,6 +170,24 @@ class TestGeometry(unittest.TestCase):
                         self.assertTrue(comp.contains(r), "%s outside %s" % (r, comp))
                         self.assertTrue(sr.contains(r), "%s outside safe %s" % (r, sr))
                     self.assertNotIn(tuple(C["dim"]), rec.colors)
+
+    def test_pause_and_up_next_at_all_margins(self):
+        for safe in SAFES:
+            logo = pygame.Surface((360, 100))
+            top = overlay.bar_top(safe) - overlay.PAUSE_EXTRA
+            surf = pygame.Surface((641, 480 - top))
+            model = dict(BAR, paused=True, episode="S2 E8 • " + "Long title " * 8, logo=logo)
+            rec = overlay.draw_bar(surf, model, safe, oy=top)
+            for r in rec.rects:
+                self.assertGreaterEqual(r.left, safe["left"])
+                self.assertLessEqual(r.right, 640 - safe["right"])
+                self.assertLessEqual(r.bottom, 480 - safe["bottom"])
+            for focus, verb in (("video", "Credits"), ("next", "Play")):
+                card = pygame.Surface(overlay.upnext_card_rect(safe)[2:])
+                rec = overlay.draw_upnext(card, {"focus": focus, "count": 10})
+                self.assertIn("A %s • B Stop" % verb, rec.texts)
+                data = overlay.to_bgra(card, component=overlay.PANEL)
+                self.assertEqual(data[3], 0)
 
     def test_optional_playback_prompts(self):
         safe = SAFES[0]

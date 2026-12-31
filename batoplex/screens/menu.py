@@ -90,7 +90,12 @@ class MenuScreen(Overlay):
         return draw.menu_fit(st["safe"] if st is not None else tokens.SAFE, ROWS)
 
     def rect(self):
-        return draw.menu_rect(self.safe, min(self.visible_rows(), len(self.rows)))
+        fit = self.visible_rows()
+        x, y, w, h = draw.menu_rect(self.safe, min(fit, len(self.rows)))
+        pad = 2 * (tokens.PANEL_PAD + tokens.INSET) + (12 if len(self.rows) > fit else 0)
+        need = max((draw.width(label, "label") for label, _ in self.rows), default=0) + pad
+        extra = max(0, min(tokens.MENU_EXTRA, x - self.safe["left"], need - w))
+        return x - extra, y, w + extra, h
 
     def row_labels(self):
         return [label for label, _ in self.rows]

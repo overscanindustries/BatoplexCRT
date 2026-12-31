@@ -3,11 +3,19 @@
 import threading
 import time
 
-from .. import draw, lineup, log
+from .. import anim, draw, lineup, log, tokens
 from ..tokens import C
 
 L = log.get("screen")
 LOADING_AFTER_S = 0.5
+
+
+def poster_gain(item, focused=False):
+    if focused:
+        return tokens.GAIN["art"]
+    if item.type in ("movie", "show", "season", "episode", "collection"):
+        return tokens.GAIN["unfocused_poster"]
+    return tokens.GAIN["unfocused"]
 
 
 class Screen:
@@ -18,6 +26,7 @@ class Screen:
     def __init__(self, app):
         self.app = app
         self.anim = False
+        self.reset_logo()
 
     @property
     def safe(self):
@@ -121,24 +130,72 @@ class Screen:
         pass
 
     # helpers
+    def reset_logo(self):
+        self._logo_key = self._logo_img = self._logo_wait = None
+
+    def logo_due(self):
+        """Redraw on a miss or timeout even when no image entered the cache."""
+        if self._logo_wait is None:
+            return False
+        ref, deadline = self._logo_wait
+        return anim.now() >= deadline or not self.app.images.logo_pending(ref)
+
+    def title_logo(self, s, ref, x, y, w, h, bottom=False):
+        """Reserve the title slot briefly, then keep one title for this selection."""
+        self.logo_layer = None
+        if not ref or not self.app.settings["title_logos"] or h < tokens.LOGO_MIN_H:
+            self.reset_logo()
+            return False
+        key = ref.server_id, ref.key
+        if self._logo_key != key:
+            self.reset_logo()
+            self._logo_key = key
+        img = self._logo_img
+        if img is None:
+            cache = self.app.images
+            img = cache.get(ref, *tokens.LOGO)
+            if img is None and ref.path:
+                # A hub can omit the versioned path that the detail page receives.
+                from ..model import Logo
+                img = cache.get(Logo(*key), *tokens.LOGO, request=False)
+            if img is None and cache.logo_pending(ref):
+                deadline = self._logo_wait[1] if self._logo_wait else anim.now() + tokens.LOGO_WAIT
+                if anim.now() < deadline:
+                    self._logo_wait = ref, deadline
+                    return True
+            self._logo_wait = None
+            # A late reply stays cached for the next visit. Never replace visible text.
+            self._logo_img = img or False
+        if not img:
+            return False
+        import pygame
+        scale = min(1, w / img.get_width(), h / img.get_height())
+        size = (round(img.get_width() * scale), draw.even(img.get_height() * scale))
+        if min(size) < tokens.LOGO_MIN_H:
+            return False
+        top = draw.even(y + (h - size[1]) // (1 if bottom else 2))
+        rect = pygame.Rect((x, top), size)
+        patch = s.subsurface(rect.inflate(0, 4)).copy()
+        self.logo_layer = ((ref.server_id, ref.key), rect, img, patch)
+        s.blit(img if scale == 1 else pygame.transform.smoothscale(img, size), rect)
+        return True
+
+    def artwork(self, s, image, tint_only=False):
+        """Keep the prepared background while the selection moves over it."""
+        key = (image, C["bg"], C["raised"], tint_only)
+        if getattr(self, "_plate_key", None) != key:
+            self._plate_key = key
+            self._plate = draw.browse_backdrop(image, tint_only)
+        s.blit(self._plate, (0, 0))
+
     def topbar(self, s, label, reserve=0, root=False, title=False, page=False):
-        """The screen label left in small text2, Title Case; the clock right in
-        small text2, at the safe top. reserve: px left of the clock kept free (a glyph).
-        root: a side panel source (no mark).
-        title: the label is the focused title of a grid (less chrome): the
-        same slot and style, in text. page: page-title mode (Episodes): the label in heading,
-        text, at the same y."""
         sf = self.safe
-        cw = draw.width(lineup.clock_hm(), "small")
-        x = sf["left"]
-        music_w = self.music_mark(s, 640 - sf["right"] - cw - reserve - 16)
-        lw = 640 - sf["right"] - cw - reserve - music_w - 24 - x
-        if page:
-            draw.text(s, label, "heading", C["text"], x, sf["top"], w=lw)
-        else:
-            draw.text(s, label, "small", C["text"] if title else C["text2"], x, sf["top"], w=lw)
-        return draw.text(s, lineup.clock_hm(), "small", C["text2"], 640 - sf["right"],
-                         sf["top"], align="right")
+        x, y = sf["left"], sf["top"]
+        right = tokens.CANVAS_W - sf["right"] - reserve
+        if self.name == "GUIDE":
+            right -= draw.text(s, lineup.clock_hm(), "small", C["text2"], right, y,
+                               align="right") + tokens.INSET
+        draw.text(s, label, "home_row" if title else "heading", C["text"], x, y, w=right - x)
 
     def music_mark(self, s, right, measure=False):
         """While music plays: the play or pause mark and the track title,

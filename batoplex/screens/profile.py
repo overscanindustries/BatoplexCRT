@@ -159,8 +159,7 @@ class ProfileScreen(Screen):
         sf = self.safe
         x0, x1, T = sf["left"], 640 - sf["right"], sf["top"]
         draw.background(s)
-        self.topbar(s, "Plex Home")
-        draw.text(s, "Who's Watching?", "title", C["text"], x0, T + 44)
+        draw.text(s, "Who's Watching?", "home_title", C["text"], x0, T + 44)
         back_lbl = "Exit" if self.at_launch else "Back"
         if self.users is None:
             if self.late(True):
@@ -174,7 +173,7 @@ class ProfileScreen(Screen):
                 ("B", back_lbl)]
             self.hintbar(s, hints, essential=self.at_launch)
             return
-        n_view = max(1, (x1 - x0 + PITCH - TILE) // PITCH)
+        n_view = max(1, (x1 - x0 - 2 * tokens.INSET + PITCH - TILE) // PITCH)
         if self.focus < self.first:
             self.first = self.focus
         elif self.focus >= self.first + n_view:
@@ -183,7 +182,7 @@ class ProfileScreen(Screen):
         cur_uid = (self.app.secrets.get("profile") or {}).get("uuid")
         for k in range(self.first, min(len(self.users), self.first + n_view)):
             u = self.users[k]
-            x = x0 + (k - self.first) * PITCH
+            x = x0 + tokens.INSET + (k - self.first) * PITCH
             foc = k == self.focus
             # Round, as stock Plex's user picker: the avatar, else the initial on a disc.
             c = (x + TILE // 2, y + TILE // 2)
@@ -207,7 +206,7 @@ class ProfileScreen(Screen):
             if tag:
                 draw.text(s, tag, "tag", C["text2"], x, y + TILE + 44, w=TILE, align="center")
         if self.first > 0:
-            draw.triangle_left(s, C["text2"], x0 - tokens.CUE - 4, y + TILE // 2 - 6,
+            draw.triangle_left(s, C["text2"], x0, y + TILE // 2 - 6,
                                size=tokens.CUE)
         if self.first + n_view < len(self.users):   # more users to the right
             draw.triangle_right(s, C["text2"], x1 - tokens.CUE // 2 - 2, y + TILE // 2 - 6,
@@ -299,9 +298,9 @@ class PinScreen(Screen):
         draw.text(s, "Enter PIN", "body", C["text2"], x0, T + 92)
         for i in range(4):
             r = (x0 + i * 60, T + 140, 48, 56)
-            draw.rect(s, C["raised"], r)
+            draw.rounded(s, C["raised"], r)
             if i < len(self.digits):
-                draw.rect(s, C["text"], (r[0] + 16, r[1] + 20, 16, 16))
+                pygame.draw.circle(s, C["text"], (r[0] + 24, r[1] + 28), 8)
         if self.picker.busy:
             draw.text(s, "Checking…", "small", C["text2"], x0, T + 208)
         elif self.msg:

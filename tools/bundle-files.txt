@@ -125,6 +125,7 @@ batoplex/screens/profile.py
 batoplex/screens/radio.py
 batoplex/screens/saverset.py
 batoplex/screens/search.py
+batoplex/screens/shelves.py
 batoplex/screens/stations.py
 batoplex/screens/system.py
 batoplex/screens/themes.py

@@ -56,6 +56,17 @@ def _tab_memory(app):
 class _LibraryBase(Screen):
     """What the library screen and the pushed grid share."""
 
+    def browse_filter_changed(self):
+        if hasattr(self, "grid"):
+            if not getattr(self, "music", False):
+                self.grid.query()
+        elif not self.music:
+            for view in self.views.values():
+                if isinstance(view, HomeScreen):
+                    view.browse_filter_changed()
+                elif isinstance(view, GridView):
+                    view.query()
+
     def unplayed_filter(self):
         return self.app.sources.unplayed_filter(self.lib)
 
@@ -119,7 +130,7 @@ class LibraryScreen(_LibraryBase):
 
     # ---------------------------------------------------------------- views
     def _content_top(self):
-        return self.safe["top"] + 76
+        return self.safe["top"] + tokens.VIDEO_TABS["height"] + tokens.VIDEO_TABS["gap"]
 
     def _view(self):
         """The view of the current tab, made on first use."""
@@ -129,7 +140,8 @@ class LibraryScreen(_LibraryBase):
         app, lib = self.app, self.lib          # app.sources is read at call time (reconnect)
         if t == "Recommended":
             v = HomeScreen(self.app, title=lib.title, loader=lambda: app.sources.recommended(lib),
-                           library=lib, root=False, top_extra=40, embedded=True)
+                           library=lib, root=False, embedded=True, video_tabs=True,
+                           top_extra=self._content_top() - self.safe["top"])
         elif t == "Library" and self.music:
             v = GridView(self, lambda so, f, st, n: app.sources.library_page(
                              lib, so, f, st, n, kind=self.kind),
@@ -138,15 +150,14 @@ class LibraryScreen(_LibraryBase):
                          meta=lambda: app.sources.library_meta(lib, kind=self.kind),
                          actions={"kind": (lambda: dict(KINDS)[self.kind], self._kind_menu),
                                   "shuffle": (lambda: "Shuffle", self._shuffle_library)},
-                         music=True)
+                         music=True, compact=True)
         elif t == "Library":
             v = GridView(self, lambda so, f, st, n: app.sources.library_page(lib, so, f, st, n),
-                         self._content_top(), letters=lambda f: app.sources.first_characters(lib, f),
+                         self._content_top(), compact=True, letters=lambda f: app.sources.first_characters(lib, f),
                          meta=lambda: app.sources.library_meta(lib))
         elif t == "Collections":
             v = GridView(self, lambda so, f, st, n: app.sources.collections(lib, st, n),
-                         self._content_top(), chips=(),
-                         head=lambda n: "%d Collection%s" % (n, "" if n == 1 else "s"),
+                         self._content_top(), chips=(), compact=True,
                          empty="No collections", music=self.music)
         elif t == "Playlists":
             from .playlists import guarded
@@ -156,7 +167,7 @@ class LibraryScreen(_LibraryBase):
                 items = guarded(app, gen, lambda: app.sources.lib_playlists(lib, "audio"))
                 return items[st:st + n], len(items)
             v = GridView(self, pls, self._content_top(), chips=(),
-                         head=lambda n: "%d Playlist%s" % (n, "" if n == 1 else "s"),
+                         compact=True,
                          empty="No playlists", music=True, error="Can't load playlists",
                          empty_line="Use Add to Playlist in an album or track's menu")
         else:
@@ -438,33 +449,63 @@ class LibraryScreen(_LibraryBase):
 
     def draw(self, s):
         v = self.view
+        self.logo_layer = None
         if isinstance(v, HomeScreen):
             v.hide_hints = getattr(self, "hide_hints", False)   # a menu or panel is over us
-            v.draw(s)                                 # backdrop and rows, under the tabs
+            v.draw(s, focused=not self.in_tabs)       # backdrop and rows, under the tabs
+            self.logo_layer = v.logo_layer
         else:
             s.fill(C["bg"])
             if isinstance(v, GridView):
                 v.draw(s)
             else:
                 self._cat_draw(s)
-        line = v.focus_line() if isinstance(v, GridView) and not self.in_tabs else None
-        self.topbar(s, line or self.label(self.lib.title), root=self.root, title=bool(line))
         lift = v.scroll if isinstance(v, GridView) else 0
-        if lift < 40:                                 # the tabs slide up with the grid
-            clip = s.get_clip()
-            s.set_clip((0, self.safe["top"] + 32, 641, 448))
-            self._tabs(s, -lift)
-            s.set_clip(clip)
+        if isinstance(v, HomeScreen):
+            draw.tab_shade(s, self._content_top())
+        self._video_tabs(s, lift)
         if self.show_hints:
-            hints = [("A", "Select"), ("X", "Sort"), ("Y", "Filter"), ("LB", "Tabs")] \
-                if self.is_pad and isinstance(v, GridView) else (
-                [("A", "Select"), ("menu", "Options"), ("B", "Back")])
+            hints = [("A", "Select")]
+            if self.is_pad:
+                if isinstance(v, GridView):
+                    if "sort" in v.chips:
+                        hints.append(("X", "Sort"))
+                    if "filter" in v.chips:
+                        hints.append(("Y", "Filter"))
+                hints.append(("LB", "Tabs"))
+            else:
+                hints.extend([("menu", "Options"), ("B", "Back")])
             self.hintbar(s, hints)
 
-    def _tabs(self, s, dy=0):
+    def _video_tabs(self, s, lift):
+        spec = tokens.VIDEO_TABS
+        if lift >= spec["height"]:
+            return
         sf = self.safe
-        self.tab_off = tab_line(s, self.tabs, self.tab, self.in_tabs, sf["left"],
-                                640 - sf["right"], sf["top"] + 32 + dy, getattr(self, "tab_off", 0))
+        clip = s.get_clip()
+        x, y = sf["left"], sf["top"] - lift
+        end = tokens.CANVAS_W - sf["right"]
+        s.set_clip(clip.clip((x, sf["top"], end - x, spec["height"])))
+        # Keep the same spacing when a video library omits Playlists.
+        widths = {label: draw.width(label, "small") for label in MUSIC_TABS}
+        free = end - x - sum(widths.values())
+        pad = spec["padding"]
+        if free < 2 * pad * len(widths):
+            pad = tokens.SPACE[0]
+        gap = (free - 2 * pad * len(widths)) // (len(widths) - 1)
+        for i, label in enumerate(self.tabs):
+            w = widths[label] + 2 * pad
+            col = C["text2"]
+            if i == self.tab:
+                if self.in_tabs:
+                    draw.focus_fill(s, (x, y, w, spec["height"]))
+                    col = C["ink"]
+                else:
+                    col = C["text"]
+                    draw.rect(s, C["accent"], (x + pad, y + spec["height"] - 4, w - 2 * pad, 4))
+            draw.text(s, label, "small", col, x + pad, y)
+            x += w + gap
+        s.set_clip(clip)
 
     def _cat_draw(self, s):
         """The fields as rows (200 wide) left; the values of the focused field
@@ -472,6 +513,8 @@ class LibraryScreen(_LibraryBase):
         sf = self.safe
         x0, x1, y1 = sf["left"], 640 - sf["right"], 480 - sf["bottom"]
         top = self._content_top()
+        if self.show_hints:
+            y1 -= 24
         w = x1 - x0
         if self.fields is None and self.fields_failed:
             draw.state(s, x0, top, w, "Can't load categories", self.retry_line)
@@ -529,7 +572,7 @@ class GridScreen(_LibraryBase):
         super().__init__(app)
         self.lib, self.title = lib, title
         top = self.safe["top"] + 32
-        music = app.sources.section_type(lib) == "artist"   # square cells for music items
+        self.music = music = app.sources.section_type(lib) == "artist"   # square cells for music items
         if artist is not None:
             # The artist's albums, newest first, with Play and Shuffle chips.
             self.artist = artist
@@ -549,7 +592,7 @@ class GridScreen(_LibraryBase):
             self.grid.cell_sub = lambda it: str(it.year) if it.year else ""   # not the artist again
         elif collection is not None:
             self.grid = GridView(self, lambda so, f, st, n: app.sources.collection_items(collection, st, n),
-                                 top, chips=(), head=lambda n: "%d Item%s" % (n, "" if n == 1 else "s"),
+                                 top, chips=(),
                                  music=music)
         else:
             base = dict(filters or {})
@@ -596,7 +639,11 @@ class GridScreen(_LibraryBase):
         s.fill(C["bg"])
         self.grid.draw(s)
         line = self.grid.focus_line()
-        self.topbar(s, line or self.label(self.title), title=bool(line))
+        if hasattr(self, "artist"):
+            # Album captions already identify the selected record.
+            self.topbar(s, self.artist.title)
+        else:
+            self.topbar(s, line or self.label(self.title), title=bool(line))
 
 
 PERSON_HEAD = 72                 # The header over the chip line
@@ -646,10 +693,12 @@ class PersonScreen(_LibraryBase):
         src = app.sources
         self.prov = src.strict(person.server_id) if src is not None else None
         self._all = None
+        self._aspect_filter = None
         self._lock = threading.Lock()
         self._round = None
         top = self.safe["top"] + 32 + PERSON_HEAD
         self.grid = GridView(self, self._fetch, top, chips=("sort",),
+                             video_layout=tokens.SMALL_POSTER_GRID,
                              meta=lambda: {"sorts": [dict(x) for x in PERSON_SORTS],
                                            "filters": []},
                              sort=dict(PERSON_SORTS[0]), error="Can't load titles")
@@ -657,11 +706,13 @@ class PersonScreen(_LibraryBase):
     def _fetch(self, sort, filters, start, size):
         """On a worker: the merged list (once), sorted, one page of it."""
         with self._lock:
-            if self._all is None:
+            filtered = self.app.settings["four_three_only"]
+            if self._all is None or self._aspect_filter != filtered:
                 if self.prov is None or not hasattr(self.prov, "person_titles"):
                     from ..plex import PlexError
                     raise PlexError("the server of this person is not connected")
                 self._all = self.prov.person_titles(self.person)
+                self._aspect_filter = filtered
             items = sort_titles(self._all, sort)
         return items[start:start + size], len(items)
 
@@ -714,10 +765,10 @@ class PersonScreen(_LibraryBase):
         self._header(s, g["x0"], self.safe["top"] + 32 - self.grid.scroll, g["x1"] - g["x0"])
         s.set_clip(clip)
         line = self.grid.focus_line()
-        self.topbar(s, line or self.person.title, title=bool(line))
+        self.topbar(s, line or ("Filmography" if not self.grid.scroll else self.person.title), title=bool(line))
 
     def _header(self, s, x, y, w):
-        """The round photo, the name, "Actor • 12 titles"; it scrolls away with the chips."""
+        """The portrait, name and role scroll with the controls."""
         d = PERSON_PHOTO
         if self._round is not None:
             s.blit(self._round, (x, y))
@@ -729,10 +780,6 @@ class PersonScreen(_LibraryBase):
         tx = x + d + 12
         draw.text(s, self.person.title, "heading", C["text"], tx, y + 2, w=w - d - 12)
         sub = KIND_LABELS.get(self.person.extra.get("kind"), "")
-        n = self.grid.total
-        if n:
-            count = "%d title%s" % (n, "" if n == 1 else "s")
-            sub = "%s • %s" % (sub, count) if sub else count
         if sub:
             draw.text(s, sub, "small", C["text2"], tx, y + 32, w=w - d - 12)
 

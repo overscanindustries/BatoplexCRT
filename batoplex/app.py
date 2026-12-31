@@ -296,6 +296,14 @@ class App:
         self.source_slot = keys.index(key) if key in keys else 0
         self.replace(root)
 
+    def browse_filter_changed(self):
+        """Refresh open lists when the current profile changes the aspect filter."""
+        for scr in self.stack:
+            refresh = getattr(scr, "browse_filter_changed", None)
+            if refresh:
+                refresh()
+        self.watchlist.sources_changed()
+
     def pins_changed(self):
         """Pins decide the merged Continue Watching, the order of library rows on Home, and
         which servers Search asks."""
@@ -866,7 +874,11 @@ class App:
             a.start(0, 1)
         dim = anim.Anim(a.ms, anim.LINEAR)       # the panel dim; a fade ends with its anim
         dim.start(0, 1)
-        self.trans = {"kind": kind, "old": self.pre.copy(), "anim": a, "dim": dim, "w": width}
+        logo = None
+        if kind == "fade" and self.trans is None and self.saver is None and self.stack:
+            logo = getattr(self.top, "logo_layer", None)
+        self.trans = {"kind": kind, "old": self.pre.copy(), "anim": a, "dim": dim,
+                      "w": width, "logo": logo}
 
     def overlay(self, scr, kind="menu"):
         """Open a menu, a dialog ("menu") or the side panel ("panel") over the
@@ -942,7 +954,8 @@ class App:
         elif it.type == "show":
             self.push(EpisodeScreen(self, it.id, it.title, show=it))
         elif it.type == "season":
-            tgt = Item(id="", type="season", title="", season_id=it.id, server_id=it.server_id)
+            tgt = Item(id="", type="season", title="", season_id=it.id, server_id=it.server_id,
+                       logo=it.logo)
             self.push(EpisodeScreen(self, it.show_id, it.show_title, focus_episode=tgt))
         elif it.type == "episode" and it.show_id:
             self.push(EpisodeScreen(self, it.show_id, it.show_title, focus_episode=it))
@@ -1121,7 +1134,9 @@ class App:
         if not self.images:
             return None
         from . import tokens
-        return self.images.get(ref, w, h, tokens.GAIN["art"])
+        from .model import Logo
+        gain = 1.0 if isinstance(ref, Logo) else tokens.GAIN["art"]
+        return self.images.get(ref, w, h, gain)
 
     # ------------------------------------------------------------ playback
     @property
@@ -1382,9 +1397,7 @@ class App:
         filter mode or theme changes."""
         from . import draw, theme
         t = self._toast
-        cw = draw.width(lineup.clock_hm(), "small")
-        mm = getattr(self.top, "music_mark", None)
-        cw += mm(None, 0, measure=True) if mm else 0        # clear of the mark
+        cw = draw.width(lineup.clock_hm(), "small") if self.top.name == "GUIDE" else 0
         r = draw.toast_rect(t["msg"], self.settings["safe"], cw)
         if getattr(self.top, "takes_text", False):   # keep clear of the text input field
             r = (r[0], r[1] + 40, r[2], r[3])
@@ -2043,23 +2056,46 @@ class App:
         a = tr["anim"]
         if tr["kind"] in ("fade", "menu"):
             comp.blit(new, (0, 0))
+            src = tr.get("logo")
+            dst = getattr(self.top, "logo_layer", None) if src and self.saver is None else None
+            moving = dst and src[0] == dst[0] and src[1] != dst[1] and a.value < 1
+            if moving:
+                # Crossfade the two backgrounds, then draw the shared logo just once.
+                old = old.copy()
+                for target, layer in ((old, src), (comp, dst)):
+                    rect, patch = layer[1], layer[3]
+                    clean = draw.FlickerFilter(patch.get_size()).apply(patch, self._mode)
+                    target.blit(clean, (rect.x, rect.y - 1), (0, 1, rect.w, rect.h + 2))
             old.set_alpha(int(round(255 * (1 - a.value))))
             comp.blit(old, (0, 0))
             old.set_alpha(None)
+            if moving:
+                t = anim.EASE_OUT(a.value)
+                x, y, w, h = (round(v + (u - v) * t) for v, u in zip(src[1], dst[1]))
+                y, h = draw.even(y), draw.even(h)
+                logo = self.pg.transform.smoothscale(dst[2], (w, h))
+                draw.moving_logo(comp, logo, x, y, self._mode)
             return
         w, x = tr["w"], int(a.value)
         p = tr["dim"].value
         plain, panel = (old, new) if tr["kind"] == "panel" else (new, old)
         o = p if tr["kind"] == "panel" else 1 - p
         comp.blit(plain, (0, 0))
-        panel.set_alpha(int(round(255 * o)))
-        comp.blit(panel, (w, 0), (w, 0, MODE_W - w, MODE_H))
-        panel.set_alpha(None)
-        sx = max(0, x + w)
-        if sx < w and o > 0:
-            draw.rect(comp, draw.C["bg"], (sx, 0, w - sx, MODE_H), alpha=int(tokens.SCRIM * o))
+        # Only the floating panel moves. Sliding a whole column moves the artwork
+        # in its transparent margins a second time.
+        if x == 0 and o == 1:
+            comp.blit(panel, (0, 0))
+            return
+        draw.rect(comp, draw.C["bg"], comp.get_rect(), alpha=int(tokens.SCRIM * o))
+        safe = self.settings["safe"]
+        pad = tokens.PANEL_PAD
+        left, top = safe["left"] - pad, safe["top"] - pad
+        box = self.pg.Rect(left, top, w - left, MODE_H - safe["bottom"] + pad - top)
         if x + w > 0:
-            comp.blit(panel, (x, 0), (0, 0, w, MODE_H))
+            tile = self.pg.Surface(box.size, self.pg.SRCALPHA)
+            draw.rounded(tile, "white", tile.get_rect(), 2 * tokens.RADIUS)
+            tile.blit(panel, (0, 0), box, special_flags=self.pg.BLEND_RGB_MULT)
+            comp.blit(tile, (left + x, top))
 
     def _check_band(self, rect, mode):
         """BATOPLEX_DIRTY_CHECK=1: the band result must equal a full pass."""

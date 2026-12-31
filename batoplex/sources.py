@@ -8,6 +8,7 @@ yet) goes to the home server.
 import time
 
 from . import log
+from .model import Logo
 
 L = log.get("sources")
 
@@ -368,6 +369,9 @@ class Sources:
         return self.home, ref
 
     def image(self, ref, w, h):
+        if isinstance(ref, Logo):
+            p = self.strict(ref.server_id)
+            return p.logo(ref, w, h) if p is not None else None
         p, path = self._split(ref)
         return p.image(path, w, h) if p is not None else None
 

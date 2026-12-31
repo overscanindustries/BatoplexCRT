@@ -44,17 +44,17 @@ class TestControls(Base):
         draw.button(self.s, r, long, kind="primary", rec=rec)
         self.assertEqual(len(rec.rects), 1)
         self.assertTrue(inside(rec.rects[0], r))
-        self.assertEqual(self.s.get_at((101, 201))[:3], C["accent"])
+        self.assertEqual(self.s.get_at((108, 201))[:3], C["accent"])
 
     def test_button_fills_by_kind_and_focus(self):
         draw.button(self.s, (0, 0, 96, 40), "A", surface="raised")
-        self.assertEqual(self.s.get_at((1, 1))[:3], C["track"])
+        self.assertEqual(self.s.get_at((8, 1))[:3], C["track"])
         draw.button(self.s, (0, 40, 96, 40), "A")
-        self.assertEqual(self.s.get_at((1, 41))[:3], C["raised"])
+        self.assertEqual(self.s.get_at((8, 41))[:3], C["raised"])
         draw.button(self.s, (0, 80, 96, 40), "A", kind="primary", focused=True)
-        self.assertEqual(self.s.get_at((1, 81))[:3], C["focus"])
+        self.assertEqual(self.s.get_at((8, 81))[:3], C["focus"])
         draw.button(self.s, (0, 120, 96, 40), "A", focused=True, enabled=False)
-        self.assertEqual(self.s.get_at((1, 121))[:3], C["raised"])   # disabled takes no focus
+        self.assertEqual(self.s.get_at((8, 121))[:3], C["raised"])   # disabled takes no focus
 
     def test_toggle_bar_keeps_its_place_when_focused(self):
         draw.button(self.s, (0, 0, 48, 40), on=True)
@@ -72,7 +72,7 @@ class TestControls(Base):
         for t in rec.rects:
             self.assertTrue(inside(t, fill), t)
         self.assertLessEqual(rec.rects[0].right, rec.rects[1].left)   # no overlap
-        self.assertEqual(self.s.get_at((41, 101))[:3], C["focus"])
+        self.assertEqual(self.s.get_at((48, 101))[:3], C["focus"])
         self.assertEqual(self.s.get_at((41, 100 + tokens.ROW_H))[:3], (1, 2, 3))
 
     def test_current_row_has_a_bar_and_no_fill(self):
@@ -228,7 +228,7 @@ class TestLanding2(Base):
 
     def test_move_row_is_a_focus_fill_with_ink_arrows(self):
         draw.row_compact(self.s, (40, 100, 400), 3, "Song", moving=True)
-        self.assertEqual(self.s.get_at((41, 101))[:3], C["focus"])
+        self.assertEqual(self.s.get_at((48, 101))[:3], C["focus"])
         self.assertEqual(self.s.get_at((40 + 16 + 20 - 5, 100 + 12))[:3], C["ink"])
 
     def test_peek_music_cell_shows_art_only(self):
@@ -246,17 +246,33 @@ class TestLanding2(Base):
         finally:
             draw.text = real
 
-    def test_detail_tint(self):
-        import colorsys
-        from batoplex.screens import detail
-        img = pygame.Surface((64, 36))
+    def test_backdrop_exposure(self):
+        img = pygame.Surface((641, 360))
+        img.fill("white")
+        plate = draw.browse_backdrop(img)
+        self.assertGreater(plate.get_at((544, 88)).r, 200)
+        self.assertLess(plate.get_at((80, 88)).r, 64)
+        self.assertLess(plate.get_at((544, 358)).r, 100)
+
+    def test_text_shadow_respects_safe_area_and_clip(self):
+        self.s.fill("red")
+        clip = pygame.Rect(0, 120, 640, 96)
+        self.s.set_clip(clip)
+        draw.text(self.s, "Watch Next", "label", C["text"], 40, 136, shadow_safe=tokens.SAFE)
+        draw.text(self.s, "12 / 12", "small", C["text2"], 600, 172,
+                  align="right", shadow_safe=tokens.SAFE)
+        self.assertEqual(self.s.get_clip(), clip)
+        for x in (38, 39, 600, 601):
+            self.assertTrue(all(self.s.get_at((x, y)) == pygame.Color("red") for y in range(120, 216)))
+
+    def test_cover_tint(self):
+        img = pygame.Surface((64, 64))
         img.fill((200, 40, 40))
-        t = detail.tint_of(img)
-        h, s_, v = colorsys.rgb_to_hsv(*(c / 255.0 for c in t))
-        self.assertAlmostEqual(v, 0.14, delta=0.01)
-        self.assertLessEqual(s_, 0.46)
-        self.assertLess(abs(h - 0.0), 0.02)
-        self.assertEqual(detail.lift((250, 0, 10), 16), (255, 16, 26))
+        plate = draw.browse_backdrop(img, tint_only=True)
+        top, bottom = plate.get_at((20, 10)), plate.get_at((20, 470))
+        self.assertGreater(top.r, top.g)
+        self.assertLess(top.r, 100)
+        self.assertLess(bottom.r, top.r)
 
     def test_loading_shows_after_500_ms(self):
         from batoplex.screens import Screen

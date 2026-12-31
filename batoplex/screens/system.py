@@ -135,7 +135,7 @@ class SignInScreen(Screen):
             draw.text(s, "and enter this code:", "body", C["text2"], x, T + 176, w=w)
             box_y, box_h = T + 212, 112
         code = self.code or "————"
-        draw.rect(s, C["raised"], (x, box_y, 300, box_h))
+        draw.rounded(s, C["raised"], (x, box_y, 300, box_h))
         draw.text(s, " ".join(code), "code", C["text"], x, box_y + (box_h - 100) // 2, w=300,
                   align="center")
         st_y = min(box_y + box_h + 12, hint_y - 28)
@@ -229,6 +229,8 @@ CHOICES = {
                              (3, "After 3 Hours")],
     "rewind_on_resume_s": [(0, "None"), (5, "5 Seconds"), (10, "10 Seconds"), (15, "15 Seconds"),
                            (30, "30 Seconds")],
+    "four_three_only": [(False, "Off"), (True, "On")],
+    "title_logos": [(False, "Off"), (True, "On")],
     "theme_music": [(False, "Off"), (True, "On")],
     "button_hints": [(False, "Off"), (True, "On")],
     "night_audio": [(False, "Off"), (True, "On")],
@@ -260,6 +262,8 @@ HELP = {
     "cat:tvsetup": "Fit and tune the picture on this TV",
     "cat:account": "Server, users, startup and sign out",
     "exit": "Close Batoplex",
+    "four_three_only": "Show only 4:3 movies and episodes when browsing",
+    "title_logos": "Show movie and series logos when available",
     "theme_music": "Play a show's theme music while you browse it",
     "theme_volume": "How loud the theme music plays",
     "auto_sign_in": "Skip user selection and PIN entry at startup",
@@ -313,7 +317,8 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
     elif cat == "appearance":
         from .. import theme
         out += [("action", "theme", "Theme", draw.with_chevron(theme.cur.name)),
-                ch("button_hints", "Button Hints")]
+                ch("button_hints", "Button Hints"), ch("title_logos", "Title Logos"),
+                ch("four_three_only", "4:3 Only")]
         out.append(ch("theme_music", "Theme Music"))
         if st["theme_music"]:
             out.append(ch("theme_volume", "Theme Music Volume"))
@@ -497,8 +502,11 @@ class SettingsPage(_SettingsList):
                 self.app.overlay(ConfirmDialog(
                     self.app, self, "Skip PIN for %s at startup?" % name, "Turn On", apply_auto))
                 return
+            changed = st[key] != new_val
             st[key] = new_val
             self.app.saved(st.save())
+            if changed and key == "four_three_only":
+                self.app.browse_filter_changed()
         elif kind == "boot":
             on = {inputs.LEFT: False, inputs.RIGHT: True}.get(a, not self.boot_on)
             def apply_boot():

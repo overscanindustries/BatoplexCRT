@@ -1,6 +1,5 @@
-"""Now Playing: centred art, title, "artist • album", a progress line and
-one row of buttons. The chain is anchored to the safe bottom; the art takes the room left
-under the top bar (208 px at most). B closes the screen and the music goes on.
+"""Now Playing shows the cover beside the track and artist.
+The progress bar and transport controls stay below the cover.
 
 The queue view: the same screen, opened with Down on the buttons or
 the Up Next button. A compact header (art, title, caption, progress) over the queue in
@@ -17,7 +16,6 @@ from . import Screen
 BTN_W, BTN_H, BTN_GAP = 48, 40, 8
 BUTTONS = ("shuffle", "prev", "playpause", "next", "repeat", "queue", "visualizer")
 LIVE_BUTTONS = ("prev", "playpause", "next", "stations", "visualizer")   # radio
-ART_MAX = 208
 SEEK_S = 10
 Q_ART = 64                        # queue view: the header art
 PITCH, ROW_H = tokens.ROW_COMPACT_PITCH, tokens.ROW_COMPACT_H
@@ -68,16 +66,14 @@ class NowPlayingScreen(Screen):
         cap_y = hint_y - 24                       # focused-button caption above compact hintbar
         btn_y = cap_y - 8 - BTN_H
         prog_y = btn_y - 12 - 36                  # draw.seekbar: the bar, the times 12 below
-        artist_y = prog_y - 20 - 24               # 12 px over the focused knob (8 px up)
-        title_y = artist_y - 4 - 28
-        art_bottom = title_y - 12
-        size = max(0, min(ART_MAX, art_bottom - (T + 36))) // 4 * 4
+        space = prog_y - T - tokens.SPACE[5]
+        size = min(tokens.PLAYER_ART, space) // 4 * 4
+        art_y = T + draw.even((space - size) // 2)
         nb = len(self.buttons)
         total = nb * BTN_W + (nb - 1) * BTN_GAP
         return dict(x0=x0, x1=x1, T=T, y1=y1, hint_y=hint_y, cap_y=cap_y, btn_y=btn_y,
-                    btn_x=320 - total // 2, prog_y=prog_y, artist_y=artist_y, title_y=title_y,
-                    art=size, art_x=320 - size // 2, art_y=art_bottom - size,
-                    bar_x0=320 - total // 2, bar_x1=320 - total // 2 + total)
+                    btn_x=(x0 + x1 - total) // 2, prog_y=prog_y,
+                    art=size, art_x=x0, art_y=art_y, bar_x0=x0, bar_x1=x1)
 
     def qgeo(self):
         """Queue view: the header under the top bar (art 64; title, caption and the progress
@@ -342,42 +338,46 @@ class NowPlayingScreen(Screen):
         draw.background(s)
         m = self.music
         t = m.track
-        n = "%d of %d" % (m.index + 1, len(m.items)) if t is not None else ""
-        if m.live:
-            n = "Radio"
-        head = "Play Queue" if self.view == "queue" else "Now Playing"
-        parts = [head]
-        if n:
-            parts.append(n)
         sleep = getattr(self.app, "sleep", None)
-        if sleep is not None and sleep.on:
-            parts.append(sleep.badge())
-        self.topbar(s, " • ".join(parts))
+        timer = sleep.badge() if sleep is not None and sleep.on else ""
         if t is None:
             return
         if self.view == "queue":
             self._draw_queue(s, m, t)
+            self.topbar(s, " • ".join(p for p in ("Play Queue", timer) if p))
             return
         g = self.geo()
         x0, x1 = g["x0"], g["x1"]
-        if g["art"]:
-            r = pygame.Rect(g["art_x"], g["art_y"], g["art"], g["art"])
-            img = self.app.images.get(t.poster, g["art"], g["art"], tokens.GAIN["art"]) \
-                if self.app.images is not None and t.poster else None
-            if img is None and m.live:               # no art for a station: its initial
-                draw.rect(s, C["track"], r)
-                draw.text(s, (t.title or "?")[:1].upper(), "display", C["text"], r.x,
-                          r.y + (r.h - 52) // 2, w=r.w, align="center")
-            else:
-                draw.art(s, t, r, img, lines=3)
-        title, line = t.title, " • ".join(p for p in (t.artist, t.album) if p)
+        size = g["art"]
+        r = pygame.Rect(g["art_x"], g["art_y"], size, size)
+        img = self.app.images.get(t.poster, size, size, tokens.GAIN["art"]) \
+            if self.app.images is not None and t.poster else None
+        self.artwork(s, img, tint_only=True)
+        if img is None and m.live:
+            draw.rounded(s, C["track"], r)
+            draw.text(s, (t.title or "?")[:1].upper(), "display", C["text"], r.x,
+                      r.y + (r.h - 52) // 2, w=r.w, align="center")
+        else:
+            draw.home_poster(s, t, r, img)
+        title, artist, album = t.title, t.artist, t.album
         if m.live:
             from ..radio import split_title
             song, artist = split_title(m.icy)
-            title, line = (song, " • ".join(p for p in (artist, t.title) if p)) if song \
-                else (t.title, "")
-        draw.text(s, title, "heading", C["text"], x0, g["title_y"], w=x1 - x0, align="center")
-        draw.text(s, line, "label", C["text2"], x0, g["artist_y"], w=x1 - x0, align="center")
+            title, album = (song, t.title) if song else (t.title, "")
+        tx = r.right + tokens.SPACE[5]
+        width = x1 - tx
+        lines = draw.wrap(title, "title", width, 2)
+        line_h = tokens.TYPE["title"][2]
+        subs = [(artist, "label"), (album, "body"), (timer, "small")]
+        height = line_h * len(lines) + sum(tokens.TYPE[k][2] + 4 for text, k in subs if text)
+        y = draw.even(r.centery - height // 2)
+        for text in lines:
+            draw.text(s, text, "title", C["text"], tx, y, w=width)
+            y += line_h
+        for text, style in subs:
+            if text:
+                draw.text(s, text, style, C["text2"], tx, y + 4, w=width)
+                y += tokens.TYPE[style][2] + 4
         py = g["prog_y"]
         wait = m.state == "loading" or m.cache_wait
         if m.live:                                   # a live stream has no length
@@ -421,8 +421,8 @@ class NowPlayingScreen(Screen):
                 name = "repeat_one"
             elif b == "stations":
                 name = "queue"
-            draw.button(s, self.btn_rect(i, g), icon=lambda sf, x, y, col, name=name: icon(
-                sf, name, x, y, col), focused=self.row == 1 and i == self.btn, on=on)
+            draw.transport(s, self.btn_rect(i, g), lambda sf, x, y, col: icon(sf, name, x, y, col),
+                           self.row == 1 and i == self.btn, on=on, primary=b == "playpause")
         if self.row == 1 and 0 <= self.btn < len(self.buttons):
             cap = self._btn_label(self.buttons[self.btn], m)
             if cap:
@@ -441,7 +441,8 @@ class NowPlayingScreen(Screen):
         r = pygame.Rect(x0, hy, Q_ART, Q_ART)
         img = self.app.images.get(t.poster, Q_ART, Q_ART, tokens.GAIN["art"]) \
             if self.app.images is not None and t.poster else None
-        draw.art(s, t, r, img, lines=2)
+        self.artwork(s, img, tint_only=True)
+        draw.home_poster(s, t, r, img)
         draw.text(s, t.title, "heading", C["text"], tx, hy, w=x1 - tx)
         line = " • ".join(p for p in (t.artist, t.album) if p)
         draw.text(s, line, "small", C["text2"], tx, hy + 30, w=x1 - tx)

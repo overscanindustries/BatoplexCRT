@@ -20,11 +20,14 @@ SUB_FONT_SIZE, SUB_SAMPLE_SIZE = 50, 24
 # it with Stock so a module that never calls apply() still draws.
 C = {}
 
-GAIN_BASE = {"art": 0.92, "unfocused": 0.72, "backdrop": 0.80, "backdrop_detail": 0.50}
+GAIN_BASE = {"art": 0.92, "unfocused_poster": 0.84, "unfocused": 0.72,
+             "backdrop": 1.0, "backdrop_detail": 1.0}
 GAIN = dict(GAIN_BASE)
 
 # (font file key, size, line box, uppercase).
 TYPE = {
+    "home_title": ("bold", 36, 40, False),
+    "home_row": ("bold", 22, 24, False),
     "display": ("bold", 44, 52, False),
     "title":   ("bold", 32, 40, False),
     "heading": ("bold", 24, 28, False),
@@ -45,35 +48,54 @@ FONT_FILES = {
     "rain": "NotoSansJP-Rain.ttf",       # Digital Rain only: 60 glyphs
 }
 
-# Home rhythm. The content chain is anchored to
-# the safe bottom; the gap under the top bar is the only flexible one (minimum hero_top_min).
-# Spacing scale: 4 / 8 / 12 / 20 / 48, all y and heights on the 4 px grid.
+# Home keeps the title, details and active row fixed as the preview scrolls.
+# Embedded rows leave space for the parent screen's controls.
 HOME = {
     "title_w": 360,
-    "poster": (112, 168), "poster_f": (128, 192), "poster_mid": (120, 180),
+    "poster": (112, 168), "poster_f": (114, 172), "poster_radius": 6,
+    "outline_ramp": (220, 320),  # Fade the text outline in as the backdrop gets brighter.
+    "logo": (344, 68), "title_height": 80, "min_title_h": 56, "preview": 32, "min_preview": 20,
+    "row_spacing": 16, "preview_gap": 8, "meta_gap": 12, "hint_space": 32,
+    "embedded_f": (114, 172), "poster_mid": (112, 170),
     "gap": 20, "pitch": 132,
     "gap_title_meta": 4, "gap_hero_row": 20, "gap_label_row": 12, "row_bottom_inset": 8,
-    "hero_top_min": 16,
+    "hero_top_min": 8,
 }
+LOGO = (HOME["title_w"], 100)
+LOGO_MIN = (64, 32)
+LOGO_MAX_SCALE = 3
+LOGO_MIN_H = 18
+LOGO_WAIT = 250               # ms to wait for a logo before showing a stable text title
+SEEK_PREVIEW = (160, 96)
+PREVIEW_GAP = 8
 BACKDROP = (640, 360)
 FOCUS_OUTLINE, FOCUS_KEYLINE = 4, 2
 PROGRESS_H, PROGRESS_INSET = 4, 8
 
-DETAIL = {"poster": (144, 216), "gap_col": 20, "btn": (48, 40), "btn_gap": 8}
+# Two complete poster rows fit below the toolbar once the tabs slide away.
+VIDEO_GRID = dict(cols=4, pw=117, ph=176, gap=HOME["gap"], pitch=188)
+WIDE_VIDEO_GRID = dict(VIDEO_GRID, pw=125, ph=180, toolbar=40)
+SMALL_POSTER_GRID = dict(cols=5, pw=96, ph=144, gap=12, pitch=156)
+VIDEO_TABS = {"height": 28, "gap": 8, "padding": 8, "toolbar": 44,
+              "chip_text": 100, "heading_gap": 16}
+DETAIL = {"portrait": 88, "summary_w": 428, "action": 124, "btn": (48, 40), "btn_gap": 8}
 # Detail page rows: the cell of a row by its item type. Art ends on the focused
 # art's bottom (ftop + fh_end), so the two text lines under it align.
 DETAIL_ROWS = {
-    "person": {"pw": 112, "ph": 112, "fw": 128, "fh": 128, "pitch": 132, "round": True},
-    "clip": {"pw": 160, "ph": 88, "fw": 192, "fh": 108, "pitch": 180, "round": False},
+    "person": {"pw": 112, "ph": 112, "fw": 116, "fh": 116, "pitch": 132, "round": True},
+    "clip": {"pw": 160, "ph": 88, "fw": 164, "fh": 92, "pitch": 180, "round": False},
 }
 DETAIL_ART_END = 128             # px from the row top to the art bottom of person and clip cells
 
-EPISODES = {"list_w": 320, "still": (224, 126)}
+SEARCH = {"poster": (96, 144), "cols": 3}
+EPISODES = {"visible": 3, "still": (156, 88), "pitch": 172, "caption": 28}
 
 # ------------------------------------------------------------ geometry
 # Vertical values are multiples of 4.
 SPACE = (4, 8, 12, 16, 20, 24, 32, 48)
-RADIUS = 0
+RADIUS = 6
+PLAYER_ART = 240
+PANEL_ICON = 24
 INSET = 16                     # text inset in rows, buttons, chips, panels, toasts
 PANEL_PAD, DIALOG_PAD = 8, 24
 CTRL_H = 40                    # buttons, icon buttons, skip, toast, PIN keys
@@ -89,6 +111,7 @@ SCROLLBAR_W, CUE = 4, 12
 SCRIM = 176
 OVERLAY_ALPHA = 230
 DIALOG_W, MENU_W = 360, 320
+MENU_EXTRA = 56
 PANEL_EDGE, PANEL_ROW_W = 256, 240
 TOAST_GAP = 24                 # toast to clock
 

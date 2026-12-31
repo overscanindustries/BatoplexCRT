@@ -1,18 +1,12 @@
-"""Detail page of a movie, a show or a single episode.
-
-Top zone: the poster, title, meta, rating badges, summary and the buttons. Down on the buttons
-goes to the rows zone: an embedded rows view (one row on screen, as Home) with Cast & Crew,
-Extras and More Like This.
-Up on the first row comes back to the button that had the focus."""
+"""Title, playback actions and the first row of related content."""
 import pygame
 
 from .. import anim, draw, inputs, tokens
 from ..model import Row
 from ..tokens import C, DETAIL
 from ..overlay import icon
-from . import Overlay, Screen, ep_code, fmt_clock, meta_line
+from . import Overlay, Screen, ep_code, fmt_clock, meta_line, poster_gain, shelves
 
-PW, PH = DETAIL["poster"]
 ROW_ORDER = ("cast", "extras", "related")          # stock Plex order; an empty row is left out
 ROW_TITLES = {"cast": "Cast & Crew", "extras": "Extras", "related": "More Like This"}
 # A button that went away gives the focus to the one that took its place.
@@ -38,28 +32,40 @@ class DetailScreen(Screen):
         # back after a profile or server change is dropped before it starts other calls.
         self.prov = app.provider_for(item)
         self.gen = app.src_gen
+        self.filter_gen = 0
         self._rows_started = False
         prov = self.prov
         self._bg(lambda: prov.details(item), self._loaded, lambda e: self._start_rows())
 
     def _bg(self, fn, done, fail=None):
         gen = self.gen
+        filter_gen = self.filter_gen
 
         def ok(r):
-            if self.app.src_gen == gen:
+            if self.app.src_gen == gen and filter_gen == self.filter_gen:
                 done(r)
 
         def bad(e):
-            if fail is not None and self.app.src_gen == gen:
+            if fail is not None and self.app.src_gen == gen and filter_gen == self.filter_gen:
                 fail(e)
         self.run_bg(fn, ok, bad)         # a failure is logged (run_bg); its row does not show
 
     def _loaded(self, full):
         if full is not None:
             self.full = full
+            if self.item.logo and not full.logo:
+                self.full.logo = self.item.logo
         self._set_part("cast", self.full.extra.get("people") or [])
         self._start_rows()
         self.anim = True
+
+    def browse_filter_changed(self):
+        if self.item.type in ("movie", "show"):
+            self.filter_gen += 1
+            self._rows_started = False
+            self._set_part("related", [])
+            self._start_rows()
+            self._reload()
 
     def _reload(self):
         """A show after a played episode or a mark: On Deck and the counts again; the
@@ -100,8 +106,7 @@ class DetailScreen(Screen):
 
     # ------------------------------------------------------------ buttons
     def buttons(self):
-        """Stock Plex detail row: Resume, Play from Start, Mark as Played (icon buttons; the
-        focused one shows its label)."""
+        """The primary action and the available shortcuts in controller order."""
         it = self.full
         b = []
         if it.type == "show":
@@ -121,6 +126,8 @@ class DetailScreen(Screen):
             on = self.app.watchlist.item_state(it)
             b.append(("watchlist", "bookmark_on" if on else "bookmark",
                       "Remove from Watchlist" if on else "Add to Watchlist"))
+        if self.trailer() is not None:
+            b.append(("trailer", "trailer", "Play Trailer"))
         if it.watched:
             b.append(("unwatch", "uncheck", "Mark as Unplayed"))
         else:
@@ -277,6 +284,8 @@ class DetailScreen(Screen):
                                             show=self.full))
             elif key in ("resume", "play"):
                 self.app.play(self.full, resume=True)
+            elif key == "trailer":
+                self.app.play(self.trailer(), resume=False)
             elif key == "restart":
                 self.app.play(self.full, resume=False)
             elif key in ("watch", "unwatch"):
@@ -315,7 +324,7 @@ class DetailScreen(Screen):
         wv = getattr(getattr(self.app, "watchlist", None), "version", None)
         if wv != getattr(self, "_wv", None):         # the Watchlist button state changed
             self._wv, d = wv, True
-        return d or self.app.images.version != getattr(self, "_iv", -1)
+        return d or (self.zone == "top" and self.logo_due()) or self.app.images.version != getattr(self, "_iv", -1)
 
     def band(self):
         return self._band
@@ -326,44 +335,20 @@ class DetailScreen(Screen):
             return self.home.image_band()
         return None
 
-    def tint(self, back):
-        """The mean colour of the backdrop, S capped at 45 %, V 14 %; with it
-        raised = tint + 16 and track = tint + 48. None when no art."""
-        if back is None:
-            return None
-        key = id(back)
-        if getattr(self, "_tint_key", None) != key:
-            self._tint_key, self._tint = key, tint_of(back)
-        return self._tint
-
-    def _draw_back(self, s):
-        """The page backdrop and its scrim (both zones). Returns (raised, track) for the page."""
-        it = self.full
-        back = self.app.images.get(it.art or it.poster, 641, tokens.BACKDROP[1],
-                                   tokens.GAIN["backdrop_detail"])
-        self._back_shown = back is not None
-        tint = self.tint(back)
-        bg, raised, track = (tint, lift(tint, 16), lift(tint, 48)) if tint else \
-            (C["bg"], None, C["track"])
-        s.fill(bg)
-        if back is not None:
-            s.blit(back, (0, 0))
-            if tint:                    # the backdrop shows top right under a scrim of the tint
-                if getattr(self, "_scrim", (None,))[0] != tint:
-                    self._scrim = (tint, tinted_scrim(tint))
-                s.blit(self._scrim[1], (0, 0))
-            else:
-                draw.rect(s, C["bg"], (0, 0, 641, tokens.BACKDROP[1]), alpha=int(0.90 * 255))
-        return raised, track
-
     def draw(self, s):
         self._iv = self.app.images.version
-        raised, track = self._draw_back(s)
+        self.logo_layer = None
+        it = self.full
+        back = self.app.images.get(it.art or self.item.art, tokens.MODE_W, tokens.BACKDROP[1],
+                                   tokens.GAIN["backdrop_detail"])
+        self._back_shown = back is not None
+        self.artwork(s, back)
         if self.zone == "rows" and self.home is not None:
+            draw.rect(s, C["bg"], s.get_rect(), alpha=tokens.SCRIM // 2)
             self.topbar(s, self.full.hero_title)
             self.home.draw(s)
         else:
-            self._draw_top(s, raised, track)
+            self._draw_top(s)
         if self.zfade_img is not None and self.zfade.active:
             self.zfade_img.set_alpha(int(self.zfade.value))
             s.blit(self.zfade_img, (0, 0))
@@ -373,117 +358,102 @@ class DetailScreen(Screen):
                 if self.is_pad else [("A", "Select"), ("menu", "Options"), ("B", "Back")]
             self.hintbar(s, hints)
 
-    def _draw_top(self, s, raised, track):
+    def _draw_top(self, s):
         it = self.full
-        sf = self.safe
-        top_lbl = self.name
-        src = getattr(self.app, "sources", None)
-        if src is not None and src.server_count() > 1 and it.server_id and it.server_id != src.home_id:
-            sn = src.server_name(it.server_id)
-            if sn:
-                top_lbl = "%s • %s" % (top_lbl, sn)
-        self.topbar(s, top_lbl)
-        # Rhythm: flexible gap under the top bar, 4 px inside a group,
-        # 20 px between groups, the lowest line 8 px above the safe bottom.
-        x = sf["left"]
-        top = sf["top"] + 24 + 20
-        img = self.app.images.get(it.poster, PW, PH, tokens.GAIN["art"])
-        draw.art(s, it, (x, top, PW, PH), img)
-        cx = x + PW + DETAIL["gap_col"]
-        cw = 640 - sf["right"] - cx
-        bottom = 480 - sf["bottom"] - (36 if self.show_hints else 8)
-        # bottom group, from the bottom up: media note (with the row cue right), cast
-        note = self.foot_note()
-        foot_y = bottom - 24
-        cast_y = foot_y - 24 - 4 if it.cast else None
-        foot_top = cast_y if cast_y is not None else foot_y
-        # buttons 20 px above the bottom group; the progress slot (16 px) under the buttons is
-        # always kept, so the row does not move with progress
-        bw, bh = DETAIL["btn"]
-        prog_slot = PROGRESS_SLOT if it.progress > 0 else 0
-        by = foot_top - 20 - prog_slot - bh
-        # The focused label sits right of the row; when a label cannot fit there (four buttons
-        # at wide margins) all labels move above the row, so they never cut off.
+        x, top, right, bottom = draw.safe_box(self.safe)
+        if self.show_hints:
+            bottom -= tokens.HOME["hint_space"]
+        w = right - x
+        y = top + tokens.HOME["title_height"]
+        shelves.title(self, s, it, dict(x=x, right=right, title_min_top=top, title_bottom=y))
+        if it.type == "episode":
+            draw.text(s, it.title, "heading", C["text"], x, y + 4, w=w, shadow_safe=self.safe)
+            y += tokens.TYPE["heading"][2] + 4
+        meta = meta_line(it) if it.type == "episode" else shelves.information(it, w, False)
+        y += tokens.SPACE[1]
+        tw = draw.text(s, meta, "small", C["text2"], x, y, w=w, shadow_safe=self.safe)
+        start = x + tw + (tokens.INSET if tw else 0)
+        draw_badges(s, it.ratings[:2], start, y, right - start)
+        y += tokens.TYPE["small"][2] + tokens.INSET
+        actions_y = y
+        y += tokens.CTRL_H + tokens.INSET
+        # Reserve the same summary space while the server returns related rows.
+        line = tokens.TYPE["body"][2]
+        n = min(3, max(1, (bottom - y - tokens.HEAD_H - tokens.INSET) // line))
+        sw = min(w, DETAIL["summary_w"])
+        self._summary_cut = len(draw.wrap(it.summary, "body", sw, n + 1)) > n
+        self._actions(s, x, actions_y, w)
+        for i, text in enumerate(draw.wrap(it.summary, "body", sw, n)):
+            draw.text(s, text, "body", C["text2"], x, y + i * line, w=sw, shadow_safe=self.safe)
+        if self.has_rows:
+            y += (n * line if it.summary else 0) + tokens.SPACE[4]
+            self._preview(s, x, y, right, bottom)
+
+    def _actions(self, s, x, y, w):
         btns = self.buttons()
         self._sync_focus(btns)
-        row_end = cx + len(btns) * (bw + DETAIL["btn_gap"])
-        lw = 640 - sf["right"] - row_end - 12
-        above = any(draw.width(l, "label") > lw for k, _i, l in btns if k != "resume") or \
-            any(k == "resume" and draw.width("Resume", "label") > lw for k, _i, _l in btns)
-        limit = by - 20 - (32 if above else 0)
-        # title group from the top; the summary takes the lines that fit above the buttons
-        y = top
-        title = it.title if it.type != "episode" else it.show_title
-        room = limit - top
-        badges = it.ratings
-        lines = draw.wrap(title, "title", cw, 2 if room >= 40 * 2 + 28 + 4 + 24 + 52 + (
-            BADGE_H + 4 if badges else 0) else 1)
-        for ln in lines:
-            draw.text(s, ln, "title", C["text"], cx, y, w=cw)
-            y += 40
-        if it.type == "episode":
-            draw.text(s, it.title, "heading", C["text"], cx, y, w=cw)
-            y += 28
-        draw.text(s, meta_line(it), "label", C["text2"], cx, y + 4, w=cw)
-        y += 4 + 24
-        if badges:
-            # The badge line 4 px under the meta line. The gap under
-            # it closes from 12 to 8 when that gives the summary one more line.
-            draw_badges(s, badges, cx, y + 4, cw, raised)
-            y += 4 + BADGE_H
-            gap = 12 if (limit - y - 12) // 26 >= (limit - y - 8) // 26 else 8
-            y += gap
-        else:
-            y += 12
-        n = max(0, min(SUMMARY_LINES, (limit - y) // 26))
-        self._summary_cut = False
-        if it.summary:
-            full_lines = draw.wrap(it.summary, "body", cw, 99)
-            self._summary_cut = len(full_lines) > n
-        if n:
-            draw.paragraph(s, it.summary, "body", C["text2"], cx, y, cw, n)
-        # Icon buttons: Play or Resume is the primary; the focused one's label
-        # sits to the right of the row
-        bx = cx
-        for i, (key, ic, _label) in enumerate(btns):
-            draw.button(s, (bx, by, bw, bh), icon=lambda sf_, ix, iy, col, ic=ic: icon(
-                sf_, ic, ix, iy, col), kind="primary" if key in ("play", "resume") else
-                "secondary", focused=i == self.focus, rest=raised)
-            bx += bw + DETAIL["btn_gap"]
-        label = btns[self.focus][2]
-        if above:
-            draw.text(s, label, "label", C["text"], cx, by - 32, w=cw)
-        else:
-            if draw.width(label, "label") > lw and btns[self.focus][0] == "resume":
-                label = "Resume"                  # the progress line shows where
-            draw.text(s, label, "label", C["text"], bx + 12, by + 8, w=lw)
-        if it.progress > 0:
-            draw.progress(s, cx, by + bh + 12, cw, it.progress, track=track)
-        if cast_y is not None:
-            draw.text(s, ", ".join(it.cast), "small", C["text2"], cx, cast_y, w=cw)
-        # The row cue, right on the foot line: a down triangle and the name
-        # of the first row, while one row or more has items.
-        cue_w = 0
-        if self.has_rows:
-            cue = self.home.rows[0].title
-            tw = draw.text(s, cue, "small", C["dim"], 640 - sf["right"], foot_y, align="right")
-            cue_w = tw + 8 + tokens.CUE
-            draw.triangle(s, C["dim"], 640 - sf["right"] - cue_w, foot_y + 6)
-        draw.text(s, note, "small", C["dim"], cx, foot_y, w=cw - cue_w - (12 if cue_w else 0))
-
-    def foot_note(self):
-        it = self.full
-        if it.type == "show":
-            n, left = it.leaf_count, it.leaf_count - it.viewed_leaf_count
-            if not n:
-                return ""
-            return "%d episode%s" % (n, "" if n == 1 else "s") + (
-                " • %d unplayed" % left if 0 < left < n else "")
-        return it.media_note or ""
+        bx = x
+        h = tokens.CTRL_H
+        for i, (key, ic, label) in enumerate(btns):
+            selected = self.focus == i
+            col = C["ink"] if selected else C["text"]
+            fill = C["focus"] if selected else C["raised"]
+            if not i:
+                # Keep the primary action legible while another control has focus.
+                bw = DETAIL["action"]
+                draw.rounded(s, fill, (bx, y, bw, h))
+                name = "Resume" if key == "resume" else label.split(" ")[0]
+                tx = bx + (bw - draw.width(name, "label") - 28) // 2
+                icon(s, ic, tx, y + 8, col)
+                draw.text(s, name, "label", col, tx + 28, y + 8, w=bx + bw - tx - 28)
+                if self.full.progress:
+                    draw.progress(s, bx, y + h + 4, bw, self.full.progress)
+            else:
+                bw = h
+                pygame.draw.circle(s, fill, (bx + h // 2, y + h // 2), h // 2)
+                icon(s, ic, bx + 8, y + 8, col)
+            bx += bw + tokens.BTN_GAP
+        key, _, label = btns[self.focus]
+        if self.focus or self.full.type == "show" and key == "play":
+            if not self.focus:
+                label = ep_code(self.full.extra["on_deck"], " ")
+            room = x + w - bx
+            lines = draw.wrap(label, "small", room, 2)
+            line_h = tokens.TYPE["small"][2]
+            top = y + (h - len(lines) * line_h) // 2
+            for i, line in enumerate(lines):
+                draw.text(s, line, "small", C["text"], bx, top + i * line_h, w=room, shadow_safe=self.safe)
 
 
-PROGRESS_SLOT = 16               # 12 px gap + the 4 px progress line under the buttons
-SUMMARY_LINES = 6
+    def _preview(self, s, x, y, right, bottom):
+        row = self.home.rows[0]
+        if y + tokens.TYPE["home_row"][2] > bottom:
+            return
+        draw.text(s, row.title, "home_row", C["text"], x, y, w=right - x)
+        y += tokens.HEAD_H
+        if bottom - y < tokens.HOME["min_preview"]:
+            draw.triangle(s, C["text2"], right - tokens.CUE - 2, y - 28)
+            return
+        clip = s.get_clip()
+        s.set_clip(clip.clip((x, y, right - x, bottom - y)))
+        spec = tokens.DETAIL_ROWS.get(row.items[0].type)
+        w, h = (spec["pw"], spec["ph"]) if spec else tokens.HOME["poster"]
+        if spec and spec["round"]:
+            w = h = min(w, tokens.DETAIL["portrait"])
+        for item in row.items[row.focus:row.focus + 6]:
+            r = pygame.Rect(x, y, w, h)
+            gain = poster_gain(item)
+            img = self.app.images.get(item.poster, w, h, gain)
+            if spec and spec["round"]:
+                self.home._round_art(s, item, r, img, gain)
+            else:
+                draw.home_poster(s, item, r, img)
+            x += w + tokens.HOME["gap"]
+            if x >= right:
+                break
+        s.set_clip(clip)
+
+
 BADGE_H, BADGE_MARK, BADGE_GAP = 24, 20, 16
 
 
@@ -551,38 +521,6 @@ def _mark(s, r, x, y):
             a = math.pi / 2 + k * math.pi / 5
             pts.append((cx + rad * math.cos(a), cy - rad * math.sin(a)))
         pygame.draw.polygon(s, C["accent"], pts)
-
-
-def tint_of(img):
-    """The page tint of a backdrop."""
-    import colorsys
-    src = img if img.get_bitsize() in (24, 32) else img.convert(24)
-    r, g, b = pygame.transform.smoothscale(src, (1, 1)).get_at((0, 0))[:3]
-    h, sat, _v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-    rr, gg, bb = colorsys.hsv_to_rgb(h, min(sat, 0.45), 0.14)
-    return (int(round(rr * 255)), int(round(gg * 255)), int(round(bb * 255)))
-
-
-def lift(c, d):
-    return tuple(min(255, v + d) for v in c)
-
-
-def scrim_mask(w=641, h=None):
-    """White with alpha: opaque left and at the bottom, 72 % at the top right, where the
-    backdrop shows (text over it keeps its contrast)."""
-    h = h or tokens.BACKDROP[1]
-
-    def fn(x, y):
-        left = 1.0 if x <= 200 else max(0.72, 1.0 - 0.28 * (x - 200) / 280)
-        bot = 0.0 if y <= 140 else min(1.0, (y - 140) / 160)
-        return 1 - (1 - left) * (1 - bot)
-    return draw.gradient_alpha(w, h, (255, 255, 255), fn)
-
-
-def tinted_scrim(tint):
-    m = draw.cached("detail_scrim_mask", scrim_mask).copy()
-    m.fill((*tint, 255), special_flags=pygame.BLEND_RGBA_MULT)
-    return m
 
 
 class SummaryOverlay(Overlay):

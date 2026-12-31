@@ -6,29 +6,29 @@ You need a Plex Media Server and SSH access to Batocera as `root` (find the pass
 
 ## Install
 
-1. Download `batoplex-1.0.0.tar.gz` and `batoplex-1.0.0.tar.gz.sha256` from **Assets** on [Releases](https://github.com/overscanindustries/BatoplexCRT/releases) (or [build from source](#build-from-source)).
+1. Download `batoplex-1.1.0.tar.gz` and `batoplex-1.1.0.tar.gz.sha256` from **Assets** on [Releases](https://github.com/overscanindustries/BatoplexCRT/releases) (or [build from source](#build-from-source)).
 2. Verify the archive checksum on your computer:
 
    ```sh
    # macOS
-   shasum -a 256 -c batoplex-1.0.0.tar.gz.sha256
+   shasum -a 256 -c batoplex-1.1.0.tar.gz.sha256
 
    # Linux
-   sha256sum -c batoplex-1.0.0.tar.gz.sha256
+   sha256sum -c batoplex-1.1.0.tar.gz.sha256
    ```
 
 3. Exit BatoplexCRT if it is running, then copy the archive to Batocera (replace `batocera.local` with your Batocera IP if needed):
 
    ```sh
-   scp batoplex-1.0.0.tar.gz root@batocera.local:/userdata/system/
+   scp batoplex-1.1.0.tar.gz root@batocera.local:/userdata/system/
    ```
 
 4. SSH into Batocera, unpack, and run the installer:
 
    ```sh
    ssh root@batocera.local
-   cd /userdata/system && tar xzf batoplex-1.0.0.tar.gz
-   bash /userdata/system/batoplex-1.0.0/install.sh
+   cd /userdata/system && tar xzf batoplex-1.1.0.tar.gz
+   bash /userdata/system/batoplex-1.1.0/install.sh
    ```
 
    Requires Python 3.9+ and `pygame` (shipped with Batocera 43), `mpv` for playback, and `parec` for the audio visualizer.
@@ -36,7 +36,7 @@ You need a Plex Media Server and SSH access to Batocera as `root` (find the pass
 5. Open **Ports > BatoplexCRT** in EmulationStation and enter the code shown on screen at [plex.tv/link](https://plex.tv/link).
 6. If overscan clips the picture, adjust **Settings > TV Setup > Screen Calibration** (see [Configuration](https://github.com/overscanindustries/BatoplexCRT/blob/main/docs/configuration.md#screen-calibration)).
 
-Once installed, you can delete `/userdata/system/batoplex-1.0.0/` and the `.tar.gz` archive. Keep `/userdata/system/batoplex/`.
+Once installed, you can delete `/userdata/system/batoplex-1.1.0/` and the `.tar.gz` archive. Keep `/userdata/system/batoplex/`.
 
 ## Update
 
@@ -79,7 +79,7 @@ Keep `/userdata/system/batoplex/data/` private. Report security issues privately
 
 - **Missing in Ports:** Run **Update Games Lists** in EmulationStation.
 - **Off-center picture across all of Batocera:** Tune **CRT > Grid Tool** and **Geometry** in EmulationStation before calibrating inside BatoplexCRT.
-- **System probe for bug reports:** Run `bash /userdata/system/batoplex-1.0.0/probe.sh [plex-server-url]` on Batocera to inspect the Batocera version, Python/`pygame`/`mpv`, active video mode, and server reachability. Scrub private addresses before sharing output.
+- **System probe for bug reports:** Run `bash /userdata/system/batoplex-1.1.0/probe.sh [plex-server-url]` on Batocera to inspect the Batocera version, Python/`pygame`/`mpv`, active video mode, and server reachability. Scrub private addresses before sharing output.
 
 ## Build from source
 

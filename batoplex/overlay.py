@@ -1,12 +1,9 @@
 """Playback overlay: pygame draws the control bar, lists and toasts; mpv shows them with
 overlay-add (measured on the box: 0 dropped frames).
 
-Pipeline per component (pygame only, about 2 ms for a 641x168 bar):
-  1. draw on an opaque surface with the normal draw.py helpers
-  2. flicker filter (the same one as the UI) - it must run before alpha, because
-     average_surfaces drops alpha
-  3. alpha from a cached mask (230 inside, a 2-row feather on the top and bottom edges)
-  4. premultiply, BGRA bytes, write to /dev/shm, overlay-add
+The playback bar uses premultiplied controls on a gradient. Other panels use
+an opaque image and a feathered alpha mask after the flicker filter.
+mpv receives premultiplied BGRA data in shared memory.
 
 Updates are event driven. After an overlay-add, the file of that component is not written
 again until mpv replies; a change in between is kept and the latest one is sent then.
@@ -22,12 +19,14 @@ from .tokens import C
 L = log.get("overlay")
 
 BAR, PANEL, TOAST, SKIP = 0, 1, 2, 3
+PREVIEW = 10
 FRAME0 = 4                   # 4..7: focus frame edges around the small Up Next video
 ALPHA = tokens.OVERLAY_ALPHA
 FEATHER = (58, 172)          # first rows of an edge: the [1 2 1] response, so no edge flicker
 
 BAR_H = 132                  # content height above the bottom safe margin
 MINI_H = 48
+PAUSE_EXTRA = 40
 BTN_W, BTN_H, BTN_GAP = tokens.ICON_BTN_W, tokens.CTRL_H, tokens.BTN_GAP
 
 
@@ -44,8 +43,8 @@ def shm_dir():
 _masks = {}
 
 
-def mask(w, h):
-    key = (w, h)
+def mask(w, h, radius=0):
+    key = (w, h, radius)
     m = _masks.get(key)
     if m is None:
         m = pygame.Surface((w, h), pygame.SRCALPHA, 32)
@@ -54,17 +53,41 @@ def mask(w, h):
             if i < h:
                 m.fill((255, 255, 255, a), (0, i, w, 1))
                 m.fill((255, 255, 255, a), (0, h - 1 - i, w, 1))
+        if radius:
+            shape = pygame.Surface((w, h), pygame.SRCALPHA)
+            draw.rounded(shape, "white", shape.get_rect(), radius)
+            m.blit(shape, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
         _masks[key] = m
     return m
 
 
-def to_bgra(opaque, flicker=None, mode="off"):
+def _bar_pixels(controls, mode, fade):
+    """Composite the filtered controls over the fade without keying out dark artwork."""
+    w, h = controls.get_size()
+
+    def build():
+        bg = pygame.Surface((w, h + fade), pygame.SRCALPHA)
+        for y in range(0, h + fade, 2):
+            t = min(1, y / (fade + h * 0.56))
+            bg.fill((*C["bg"], round(210 * t * (2 - t))), (0, y, w, 2))
+        return bg.premul_alpha()
+
+    bg = draw.cached(("bar_gradient", w, h, fade), build).copy()
+    fg = draw.filtered_alpha(controls, mode)
+    bg.blit(fg, (0, fade - int(mode != "off")), special_flags=pygame.BLEND_PREMULTIPLIED)
+    return pygame.image.tobytes(bg, "BGRA")
+
+
+def to_bgra(opaque, flicker=None, mode="off", component=None):
     """Opaque surface -> premultiplied BGRA bytes for overlay-add."""
     w, h = opaque.get_size()
     src = flicker.apply(opaque, mode) if (flicker is not None and mode != "off") else opaque
     s = pygame.Surface((w, h), pygame.SRCALPHA, 32)
     s.blit(src, (0, 0))
-    s.blit(mask(w, h), (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    radius = tokens.RADIUS if component == SKIP else (
+        2 * tokens.RADIUS if component in (PANEL, TOAST, BANNER) else 0)
+    alpha = mask(w, h, radius)
+    s.blit(alpha, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     s = s.premul_alpha()
     return pygame.image.tobytes(s, "BGRA")
 
@@ -116,13 +139,20 @@ class OverlayRenderer:
 
     def _send(self, c, x, y, w, h, draw_fn, sig):
         x, y, w, h = int(x), _even(y), int(w), _even(h)
-        surf = draw.opaque_surface((w, h))          # no stale alpha in the BGRA bytes
-        surf.fill(C["bg"])
-        draw_fn(surf)
         mode = self.settings["flicker_filter"]
-        if c.flt is None or c.flt.size != (w, h):
-            c.flt = draw.FlickerFilter((w, h))
-        data = to_bgra(surf, c.flt, mode)
+        if c.cid == BAR:
+            controls = pygame.Surface((w, h), pygame.SRCALPHA)
+            draw_fn(controls)
+            fade = min(tokens.SPACE[6], y)
+            data = _bar_pixels(controls, mode, fade)
+            y, h = y - fade, h + fade
+        else:
+            surf = draw.opaque_surface((w, h))
+            surf.fill(C["bg"])
+            draw_fn(surf)
+            if c.flt is None or c.flt.size != (w, h):
+                c.flt = draw.FlickerFilter((w, h))
+            data = to_bgra(surf, c.flt, mode, c.cid)
         try:
             fd = os.open(c.path, os.O_WRONLY | os.O_CREAT, 0o600)
             try:
@@ -206,6 +236,9 @@ def icon(surf, name, x, y, col):
     rows."""
     if name == "play":
         pygame.draw.polygon(surf, col, [(x + 6, y + 2), (x + 6, y + 22), (x + 21, y + 12)])
+    elif name == "trailer":
+        draw.frame(surf, col, (x + 1, y + 2, 22, 20), 2)
+        pygame.draw.polygon(surf, col, [(x + 9, y + 6), (x + 9, y + 18), (x + 17, y + 12)])
     elif name == "pause":
         surf.fill(col, (x + 5, y + 2, 5, 20))
         surf.fill(col, (x + 14, y + 2, 5, 20))
@@ -269,6 +302,32 @@ def _icon(name):
     return lambda surf, x, y, col, n=name: icon(surf, n, x, y, col)
 
 
+def preview_rect(safe, bar, target, duration):
+    w, h = tokens.SEEK_PREVIEW
+    left, right = safe["left"], tokens.CANVAS_W - safe["right"]
+    center = left + round((right - left) * target / duration)
+    top = bar_top(safe) if bar else mini_top(safe)
+    return max(left, min(center - w // 2, right - w)), top - h - tokens.PREVIEW_GAP, w, h
+
+
+def preview_image(data):
+    """Decode on the display thread. Keep the entire frame inside the preview."""
+    import io
+    try:
+        img = pygame.image.load(io.BytesIO(data), "frame.jpg")
+        w, h = tokens.SEEK_PREVIEW
+        box = img.get_rect().fit((0, 0, w, h))
+        return pygame.transform.smoothscale(img, (box.w, _even(box.h)))
+    except (ValueError, TypeError, pygame.error):
+        return None
+
+
+def draw_preview(surf, img):
+    rect = img.get_rect(center=surf.get_rect().center)
+    rect.y = _even(rect.y)
+    surf.blit(img, rect)
+
+
 def bar_top(safe):
     return _even(480 - safe["bottom"] - BAR_H)
 
@@ -277,29 +336,37 @@ def draw_bar(surf, m, safe, rec=None, oy=0):
     """Full control bar: title & end time at top, seekbar in the middle, action buttons
     below (matching Now Playing so Up -> seekbar and Down -> buttons)."""
     rec = rec or Recorder()
-    w0, h0 = surf.get_size()
-    draw.panel_fill(surf, (0, 0, w0, h0))
     left, right = safe["left"], 640 - safe["right"]
     w = right - left
-    meta_parts = [p for p in (m.get("sleep") or "", m.get("ends") or "") if p]
-    meta_str = " • ".join(meta_parts)
-    mw = draw.width(meta_str, "small") if meta_str else 0
-    rec.text(surf, m.get("title", ""), "heading", C["text"], left, 10,
-             w=w - mw - (16 if mw else 0), oy=oy)
-    if meta_str:
-        rec.text(surf, meta_str, "small", C["text2"], right, 12, align="right", oy=oy)
-    _seek(surf, m, left, w, 46, rec, oy, focus=m.get("focus_row", "seek") == "seek")
+    paused = m.get("paused", False)
+    extra = PAUSE_EXTRA if paused else 0
+    meta = " • ".join(p for p in (m.get("sleep"), m.get("ends") if paused else "") if p)
+    mw = draw.width(meta, "small") + tokens.INSET if meta else 0
+    if meta:
+        rec.text(surf, meta, "small", C["text2"], right, extra + 12, align="right", oy=oy)
+    title = m.get("title", "")
+    logo = m.get("logo")
+    episode = m.get("episode") if paused else None
+    if logo is not None:
+        box = logo.get_rect().fit((left, 0, min(w - mw, tokens.HOME["logo"][0]),
+                                   40 if episode else tokens.HOME["logo"][1]))
+        box.h = _even(box.h)
+        surf.blit(pygame.transform.smoothscale(logo, box.size), (left, extra + (4 if episode else 36) - box.h))
+    else:
+        style = "title" if paused else "body"
+        rec.text(surf, title, style, C["text"], left, 6 if paused else 12, w=w - mw, oy=oy)
+    if episode:
+        rec.text(surf, episode, "small", C["text2"], left, extra + 12, w=w - mw, oy=oy)
+    _seek(surf, m, left, w, extra + 46, rec, oy, focus=m.get("focus_row", "seek") == "seek")
     bx = left
     for i, (ic, _lbl) in enumerate(m.get("buttons") or []):
         foc = m.get("focus_row") == "buttons" and i == m.get("focus_btn", 0)
-        draw.button(surf, (bx, 86, BTN_W, BTN_H), icon=_icon(ic), focused=foc, rest=C["raised"])
+        draw.transport(surf, pygame.Rect(bx, extra + 86, BTN_W, BTN_H), _icon(ic), foc)
         bx += BTN_W + BTN_GAP
-    btn_lbl = ""
     if m.get("focus_row") == "buttons" and m.get("buttons"):
         btn_lbl = m["buttons"][m.get("focus_btn", 0)][1]
-    if btn_lbl:
         room = max(0, right - bx - 8)
-        rec.text(surf, btn_lbl, "label", C["text2"], right, 94, w=room, align="right", oy=oy)
+        rec.text(surf, btn_lbl, "small", C["text2"], right, extra + 94, w=room, align="right", oy=oy)
     return rec
 
 
@@ -405,6 +472,9 @@ def draw_skip(surf, label, rec=None, ox=0, oy=0, focused=True):
     else:
         draw.panel_fill(surf, (0, 0, w, h))
         fg, bg = C["text"], C["raised"]
+    if not focused:
+        rec.text(surf, label, "label", fg, 0, 8, w=w, align="center", ox=ox, oy=oy)
+        return rec
     gx, gy = tokens.BTN_PAD, (h - 24) // 2
     pygame.draw.circle(surf, fg, (gx + 12, gy + 12), 12)
     f = fonts.get("bold", 16)
@@ -421,8 +491,6 @@ def mini_top(safe):
 def draw_mini(surf, m, safe, rec=None, oy=0):
     """Seek line and times only, shown for a moment after a seek."""
     rec = rec or Recorder()
-    w0, h0 = surf.get_size()
-    draw.panel_fill(surf, (0, 0, w0, h0))
     left, right = safe["left"], 640 - safe["right"]
     _seek(surf, m, left, right - left, 12, rec, oy)   # the 20 px knob clears the feather
     return rec
@@ -581,11 +649,14 @@ def draw_upnext(surf, m, rec=None, ox=0, oy=0):
     img = m.get("img")
     if img is not None:
         sub = img if img.get_size() == (iw, th) else pygame.transform.smoothscale(img, (iw, th))
-        surf.blit(sub, art.topleft)
+        tile = pygame.Surface(art.size, pygame.SRCALPHA)
+        draw.rounded(tile, "white", tile.get_rect())
+        tile.blit(sub, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        surf.blit(tile, art.topleft)
     else:
-        draw.rect(surf, C["track"], art)
+        draw.rounded(surf, C["track"], art)
     if m.get("focus") == "next":
-        draw.focus_frame(surf, art)
+        draw.home_frame(surf, art)
     y = art.bottom + 12
     rec.text(surf, m.get("show") or "", "heading", C["text"], pad, y, w=iw, ox=ox, oy=oy)
     if m.get("line"):
@@ -595,11 +666,17 @@ def draw_upnext(surf, m, rec=None, ox=0, oy=0):
     if m.get("paused"):
         rec.text(surf, "Paused", "label", C["text2"], pad, y + 92, w=iw, ox=ox, oy=oy)
     elif m.get("count") is not None:
-        rec.text(surf, "Starts in %ds" % m["count"], "label", C["text"], pad, y + 92, w=iw,
-                 ox=ox, oy=oy)
+        import math
+        dial = pygame.Rect(pad, y + 92, 24, 24)
+        pygame.draw.circle(surf, C["track"], dial.center, 12, 3)
+        fraction = min(1, m["count"] / max(1, m.get("total", 10)))
+        pygame.draw.arc(surf, C["accent"], dial, math.pi / 2, math.pi / 2 + math.tau * fraction, 3)
+        rec.text(surf, "Starts in %ds" % m["count"], "body", C["text"], pad + 32, y + 90,
+                 w=iw - 32, ox=ox, oy=oy)
     elif m.get("starting"):
         rec.text(surf, "Starting…", "label", C["text2"], pad, y + 92, w=iw, ox=ox, oy=oy)
     if m.get("show_hints", True):
-        hint = "A Play • B Stop" if m.get("eof") else "A Play • ◀ Credits • B Stop"
+        credits = m.get("focus") == "video" and not m.get("eof")
+        hint = "A Credits • B Stop" if credits else "A Play • B Stop"
         rec.text(surf, hint, "small", C["text2"], pad, y + 118, w=iw, ox=ox, oy=oy)
     return rec

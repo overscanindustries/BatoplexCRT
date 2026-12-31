@@ -1,5 +1,5 @@
 """Drawing helpers that follow the interlace rules: even y positions, 2-4 px horizontal
-lines, square corners, text at integer even rows."""
+lines, text at integer even rows."""
 import collections
 import threading
 
@@ -35,7 +35,8 @@ def _line(f, upper, s, color, w):
         if img is not None:
             _texts.move_to_end(key)
             return img
-    t = s.upper() if upper else s
+    # Barlow lacks the Latin cross. Use its dagger glyph for the display only.
+    t = (s.upper() if upper else s).replace("\u271d", "\u2020")
     if w is not None:
         t = ellipsize(f, t, w)
     img = f.render(t, True, color)
@@ -56,7 +57,8 @@ def _nbytes(img):
     return w * h * img.get_bytesize()
 
 
-def text(surf, s, style, color, x, y, w=None, align="left", alpha=None):
+def text(surf, s, style, color, x, y, w=None, align="left", alpha=None, shadow_safe=None,
+         outline_ramp=None):
     """Draw one line. y is the top of the line box (snapped even). Returns the width used."""
     f, line, upper = fonts.style(style)
     if alpha is None:
@@ -73,8 +75,39 @@ def text(surf, s, style, color, x, y, w=None, align="left", alpha=None):
     elif align == "center":
         tx = x + ((w or 0) - img.get_width()) // 2
     ty = even(y + (line - f.get_height()) // 2)
+    if shadow_safe:
+        # Keep the contrast at the glyphs instead of darkening the entire picture.
+        shade = _line(f, upper, s, C["bg"], w)
+        clip = surf.get_clip()
+        x0, y0, x1, y1 = safe_box(shadow_safe)
+        surf.set_clip(clip.clip((x0, y0, x1 - x0, y1 - y0)))
+        if not outline_ramp or tx + shade.get_width() > outline_ramp[0]:
+            edge = _ramp_outline(shade, int(tx), outline_ramp) if outline_ramp else shade
+            for dx, dy in ((-2, 0), (2, 0), (0, -2)):
+                surf.blit(edge, (int(tx) + dx, ty + dy))
+        surf.blit(shade, (int(tx), ty + 2))
+        surf.set_clip(clip)
     surf.blit(img, (int(tx), ty))
     return img.get_width()
+
+
+def _ramp_outline(shade, x, limits):
+    """Add the top and sides of the shadow gradually. Preserve the cached glyphs."""
+    start, end = limits
+    height = shade.get_height()
+
+    def mask():
+        strip = pygame.Surface((tokens.MODE_W, height), pygame.SRCALPHA, 32)
+        strip.fill("white")
+        for col in range(end):
+            alpha = round(255 * max(0, col - start) / (end - start))
+            strip.fill((255, 255, 255, alpha), (col, 0, 1, height))
+        return strip
+
+    result = shade.copy()
+    ramp = cached(("outline", limits, height), mask)
+    result.blit(ramp, (-x, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    return result
 
 
 def width(s, style):
@@ -266,10 +299,15 @@ def background(surf):
     surf.fill(C["bg"])
 
 
+def rounded(surf, color, r, radius=tokens.RADIUS):
+    x, y, w, h = r
+    pygame.draw.rect(surf, color, (x, even(y), w, even(h)), border_radius=radius)
+
+
 def focus_fill(surf, r):
     x, y, w, h = (int(v) for v in r)
     y, h = even(y), max(2, even(h))
-    surf.fill(C["focus"], (x, y, w, h))
+    rounded(surf, C["focus"], (x, y, w, h))
 
 
 def focus_ring(surf, centre, radius):
@@ -290,7 +328,18 @@ def scrim(surf, r=None):
 
 def panel_fill(surf, r):
     """A floating panel (dialog, menu, toast): raised, no frame."""
-    rect(surf, C["raised"], r)
+    rounded(surf, C["raised"], r, tokens.RADIUS * 2)
+
+
+def transport(surf, r, icon, focused, on=False, primary=False):
+    """Playback controls have a fixed center and a single focus disc."""
+    x, y = r.center
+    radius = r.h // 2 + (4 if primary else 0)
+    if focused or primary or on:
+        pygame.draw.circle(surf, C["focus"] if focused else C["raised"], (x, y), radius)
+    icon(surf, x - 12, y - 12, C["ink"] if focused else C["accent"] if on else C["text"])
+    if on:
+        rect(surf, C["ink"] if focused else C["accent"], (x - 4, y + 14, 8, 2))
 
 
 def button_w(label=None, icon=False):
@@ -313,7 +362,7 @@ def button(surf, r, label=None, icon=None, kind="secondary", focused=False, on=F
         primary = kind == "primary" and enabled
         fill = C["accent"] if primary else (rest or (C["track"] if surface == "raised"
                                                      else C["raised"]))
-        rect(surf, fill, r)
+        rounded(surf, fill, r)
         fg = C["ink"] if primary else (C["text"] if enabled else C["dim"])
     if icon is not None:
         icon(surf, x + (w - 24) // 2, y + (h - 24) // 2, fg)
@@ -562,7 +611,7 @@ def tabs(surf, labels, sel, focused, x0, x1, y, off=0, rec=None, ox=0, oy=0, bg=
     return off
 
 
-def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0, oy=0):
+def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0, oy=0, right=False):
     """32 high, text + 32 wide, raised, list text. arrow "up"/"down": the
     sort direction, an 8 px triangle after the text. maxw: a longer label ends in an
     ellipsis. Returns the width."""
@@ -570,10 +619,12 @@ def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0
     if maxw is not None:
         tw = min(tw, maxw)
     w = tw + 32 + (16 if arrow else 0)
+    if right:
+        x -= w
     if focused:
         focus_fill(surf, (x, y, w, tokens.CHIP_H))
     else:
-        rect(surf, C["raised"], (x, y, w, tokens.CHIP_H))
+        rounded(surf, C["raised"], (x, y, w, tokens.CHIP_H))
     col = C["ink"] if focused else C["text"]
     _texter(rec, ox, oy)(surf, label, "list", col, x + 16, y + 4, w=tw)
     if arrow:
@@ -581,7 +632,7 @@ def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0
     return w
 
 
-def art(surf, item, r, img, lines=4):
+def art(surf, item, r, img, lines=4, placeholder=None):
     """The image, or a track fill with the title in list text2, centred. A library tile (Home
     pins) is a raised fill with its name in heading."""
     r = pygame.Rect(r)
@@ -594,7 +645,7 @@ def art(surf, item, r, img, lines=4):
         surf.blit(img, r.topleft)
         return
     surf.fill(C["track"], r)
-    style = "small" if r.w <= 112 else "list"
+    style = placeholder or ("small" if r.w <= 112 else "list")
     lns = wrap(getattr(item, "title", "") or "", style, r.w - 16, lines)
     y = even(r.y + (r.h - 24 * len(lns)) // 2)
     for ln in lns:
@@ -602,7 +653,7 @@ def art(surf, item, r, img, lines=4):
         y += 24
 
 
-def art_marks(surf, item, r):
+def art_marks(surf, item, r, unwatched=True):
     """Unwatched movie or episode with no progress: a 20 px accent corner, top right, backed
     by a 2 px bg keyline so it stays distinct on bright posters. In progress: a 28 px bottom
     scrim and a 4 px bar inset 8. Watched: no mark."""
@@ -613,12 +664,43 @@ def art_marks(surf, item, r):
         surf.blit(sc, (r.x, r.bottom - 28))
         ins = tokens.PROGRESS_INSET
         progress(surf, r.x + ins, r.bottom - ins - tokens.PROGRESS_H, r.w - 2 * ins, frac)
-    elif item.type in ("movie", "episode") and not item.watched:
+    elif unwatched and item.type in ("movie", "episode") and not item.watched:
         k = 20
         pygame.draw.polygon(surf, C["bg"], [(r.right - k - 2, r.y), (r.right, r.y),
                                             (r.right, r.y + k + 2)])
         pygame.draw.polygon(surf, C["accent"], [(r.right - k, r.y), (r.right, r.y),
                                                 (r.right, r.y + k)])
+
+
+def home_poster(surf, item, r, img):
+    """Use one scratch surface per size. Keep the cached artwork unchanged."""
+    circle = item.type == "artist" and r.w == r.h
+    radius = r.w // 2 if circle else tokens.HOME["poster_radius"]
+
+    def make_tile():
+        mask = pygame.Surface(r.size, pygame.SRCALPHA)
+        pygame.draw.rect(mask, "white", mask.get_rect(), border_radius=radius)
+        return mask.copy(), mask
+
+    tile, mask = cached(("home_poster", r.size, radius), make_tile)
+    box = tile.get_rect()
+    tile.fill(C["track"])
+    art(tile, item, box, img, lines=max(1, min(4, r.h // tokens.TYPE["small"][2])), placeholder="small")
+    if item.type == "channel":
+        if item.extra.get("offline"):
+            scrim(tile, box)
+        channel_tag(tile, box, item.extra["number"])
+    art_marks(tile, item, box, unwatched=False)
+    tile.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    surf.blit(tile, r)
+
+
+def home_frame(surf, box):
+    radius = tokens.HOME["poster_radius"]
+    k = tokens.FOCUS_KEYLINE
+    pygame.draw.rect(surf, C["bg"], box.inflate(-2 * k, -2 * k), tokens.FOCUS_OUTLINE,
+                     border_radius=radius)
+    pygame.draw.rect(surf, C["focus"], box, tokens.FOCUS_OUTLINE, border_radius=radius + k)
 
 
 def row_marks(surf, item, state_x, y, title_x, focused=False):
@@ -677,14 +759,17 @@ def music_cell(surf, item, r, img, focused, line2=""):
     art.bottom + 4 and line2 at art.bottom + 28 in small; the focus frame goes round the art.
     A cell with no room under the art (a peek row) shows the art only."""
     a = pygame.Rect(r.x, r.y, r.w, r.w)
-    art(surf, item, a, img, lines=3)
+    home_poster(surf, item, a, img)
     if r.h - r.w >= 24:
         text(surf, item.title, "small", C["text"] if focused else C["text2"], r.x,
              a.bottom + 4, w=r.w)
     if line2 and r.h - r.w >= 48:
         text(surf, line2, "small", C["dim"], r.x, a.bottom + 28, w=r.w)
     if focused:
-        focus_frame(surf, a)
+        if item.type == "artist":
+            pygame.draw.circle(surf, C["focus"], a.center, a.w // 2, tokens.FOCUS_OUTLINE)
+        else:
+            home_frame(surf, a)
 
 
 def safe_box(safe):
@@ -808,6 +893,9 @@ def toast_layer(msg, r, mode):
     for i, a in enumerate(_FEATHER.get(mode, _FEATHER["normal"])):
         m.fill((255, 255, 255, a), (0, i, w, 1))
         m.fill((255, 255, 255, a), (0, h + 1 - i, w, 1))
+    shape = pygame.Surface(out.get_size(), pygame.SRCALPHA)
+    rounded(shape, "white", shape.get_rect(), tokens.RADIUS * 2)
+    m.blit(shape, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     out.blit(m, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
     return out
 
@@ -873,28 +961,75 @@ def gradient_alpha(w, h, color, fn):
     return s
 
 
+def browse_backdrop(img, tint_only=False):
+    """Prepare one opaque plate per selection. Carry the artwork hue below the image."""
+    import colorsys
+    w, h = tokens.MODE_W, tokens.CANVAS_H
+    top, bottom = C["raised"], C["bg"]
+    if img is not None:
+        src = img if img.get_bitsize() in (24, 32) else img.convert(24)
+        rgb = pygame.transform.average_color(src, consider_alpha=bool(src.get_masks()[3]))[:3]
+        hue, sat, value = colorsys.rgb_to_hsv(*(v / 255 for v in rgb))
+        sat = min(0.65, sat * 1.4)
+        bright = min(0.36, 0.18 + value * 0.30)
+        top = tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue, sat, bright))
+        bottom = tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue, sat, bright * 0.48))
+    colors = pygame.Surface((2, 2), 0, 32)
+    colors.fill(top)
+    colors.fill(bottom, (0, 1, 2, 1))
+    plate = pygame.transform.smoothscale(colors, (w, h))
+    if img is not None and not tint_only:
+        def shade():
+            # Interpolate a small alpha map to avoid a full canvas loop on first use.
+            small = pygame.Surface((80, 46), pygame.SRCALPHA, 32)
+            for x in range(80):
+                # Ease out of the title area and leave the far right unobscured.
+                t = min(1, x / 70) ** 2
+                left = 0.94 * (1 - t * t * (3 - 2 * t))
+                for y in range(46):
+                    low = min(1, max(0, (y - 16) / 25))
+                    shade = 1 - (1 - left) * (1 - low)
+                    # Darken the artwork tint behind the title. Restore it at the posters.
+                    gain = round(255 * (1 - 0.62 * left * (1 - low)))
+                    small.set_at((x, y), (gain, gain, gain, round(shade * 255)))
+            return pygame.transform.smoothscale(small, (w, tokens.BACKDROP[1]))
+        mask = cached("browse_shade", shade)
+        tint = mask.copy()
+        tint.blit(plate, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        plate.blit(img, (0, 0))
+        plate.blit(tint, (0, 0))
+    return plate
+
+
+def tab_shade(surf, bottom):
+    """Protect the tabs over bright artwork without covering the logo below them."""
+    def make():
+        strip = pygame.Surface((tokens.MODE_W, bottom), pygame.SRCALPHA)
+        for y in range(0, bottom, 2):
+            alpha = min(1, (bottom - y) / 16)
+            strip.fill((*C["bg"], round(204 * alpha)), (0, y, tokens.MODE_W, 2))
+        return strip
+    surf.blit(cached(("tab_shade", bottom), make), (0, 0))
+
+
 def home_scrim(w=tokens.MODE_W, h=tokens.BACKDROP[1]):
     """Kept per size and bg colour (a pixel loop: 30+ ms). Callers only blit it."""
     return cached(("home_scrim", w, h, tuple(C["bg"])), lambda: _home_scrim(w, h))
 
 
+def top_shade(x, y):
+    """Protect the clock even at the largest calibration margin."""
+    corner = min(1, max(0, (x - 400) / 96))
+    return 0.76 * min(1, max(0, (128 - y) / (68 - 36 * corner)))
+
+
 def _home_scrim(w, h):
     def fn(x, y):
-        if x <= 200:
-            left = 0.90
-        elif x >= 440:
-            left = 0.0
-        else:
-            left = 0.90 * (440 - x) / 240
-        if y <= 120:
-            bot = 0.0
-        elif y >= 216:
-            bot = 1.0
-        else:
-            bot = (y - 120) / 96
-        # a top shade so the top bar (label, clock, tabs) reads on a bright backdrop
-        top = 0.65 * (1 - y / 96) if y < 96 else 0.0
-        return 1 - (1 - left) * (1 - bot) * (1 - top)
+        # Leave the right side open between the top bar and the posters.
+        left = 0.58 * min(1, max(0, (440 - x) / 300))
+        top = top_shade(x, y)
+        bottom = min(1, max(0, (y - 190) / 144))
+        return 1 - (1 - left) * (1 - top) * (1 - bottom)
     return gradient_alpha(w, h, C["bg"], fn)
 
 
@@ -922,6 +1057,29 @@ def _no_blend(s):
     if s.get_masks()[3]:
         s.set_alpha(None)
     return s
+
+
+def moving_logo(surf, logo, x, y, mode):
+    """Filter only the moving artwork. The two backgrounds are already filtered."""
+    if mode == "off":
+        surf.blit(logo, (x, y))
+        return
+    surf.blit(filtered_alpha(logo, mode), (x, y - 1), special_flags=pygame.BLEND_PREMULTIPLIED)
+
+
+def filtered_alpha(image, mode):
+    """Filter premultiplied color and alpha together. Allow one extra row on each edge."""
+    center = image.premul_alpha()
+    if mode == "off":
+        return center
+    weight = 32 if mode == "light" else 64
+    side = center.copy()
+    side.fill((weight,) * 4, special_flags=pygame.BLEND_RGBA_MULT)
+    center.fill((256 - 2 * weight,) * 4, special_flags=pygame.BLEND_RGBA_MULT)
+    tile = pygame.Surface((image.get_width(), image.get_height() + 2), pygame.SRCALPHA)
+    for layer, dy in ((side, 0), (center, 1), (side, 2)):
+        tile.blit(layer, (0, dy), special_flags=pygame.BLEND_RGBA_ADD)
+    return tile
 
 
 class FlickerFilter:

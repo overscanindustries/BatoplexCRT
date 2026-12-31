@@ -81,8 +81,8 @@ class Base(unittest.TestCase):
 class TestAlbum(Base):
     def test_layout(self):
         app, s = self.make(tracks(12))
-        for safe, n, top, art, btn in ((SAFE[0], 10, 80, (40, 80, 176), (40, 160, 168, 216)),
-                                       (SAFE[1], 9, 96, (72, 96, 144), (72, 160, 168, 216))):
+        for safe, n, top, art, btn in ((SAFE[0], 11, 44, (40, 44, 176), (40, 160, 168, 216)),
+                                       (SAFE[1], 10, 60, (72, 60, 144), (72, 160, 168, 216))):
             app.settings["safe"] = safe
             g = s.geo()
             self.assertEqual((g["n"], g["list_top"]), (n, top))

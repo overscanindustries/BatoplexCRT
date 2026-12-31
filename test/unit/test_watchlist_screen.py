@@ -149,6 +149,17 @@ class TestScreen(unittest.TestCase):
         again = WS.WatchlistScreen(app, root=True)
         self.assertEqual((again.grid.sort["key"], again.grid.filter_label), ("title", "TV Shows"))
 
+    def test_restore_unplayed(self):
+        watched = it("done")
+        watched.watched = True
+        app = app_with([it("new"), watched])
+        scr = WS.WatchlistScreen(app, root=True)
+        scr.grid.open_filter_menu()
+        dict(app.menus[-1][1])["Unplayed"]()
+        again = WS.WatchlistScreen(app, root=True)
+        self.assertEqual(again.grid.filter_label, "Unplayed")
+        self.assertEqual([item.id for item in again.items], ["new"])
+
     def test_root_keys(self):
         app = app_with([it("a"), it("b")])
         scr = WS.WatchlistScreen(app, root=True)
