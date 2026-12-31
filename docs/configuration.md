@@ -128,7 +128,16 @@ The two city forecasts use today before local noon and tomorrow after local noon
 Both pages require at least 12 travel reports and three regional reports.
 
 The clock shows local time. The bottom line scrolls from right to left across page changes.
-It includes current readings, forecast text and available climate records. Local Radar replaces the clock and the bottom line.
+It includes current readings, monthly precipitation, climate records and a labeled forecast.
+Local Radar replaces the clock and the bottom line.
+
+Batoplex uses a local station report when its city matches and the report is less than two hours old.
+Open-Meteo supplies current conditions when no matching report is available.
+The bottom line uses the pressure format from [December 1993](https://twcclassics.com/watch.php?file=asleep-the-snow-came-flyingb).
+In Fahrenheit mode, the pressure reading is in inches of mercury. In Celsius mode, it is in millibars.
+**R** means rising, **F** means falling and **S** means steady. A missing letter means the trend is unknown.
+The trend uses the station's three-hour pressure change.
+The monthly total and records require a local climate report for the current date.
 
 The radar shows the newest image first. It plays up to six images three times and stops on the newest image. The time shows when the service generated each image.
 When radar is unavailable, **Precipitation Forecast** shows hourly predictions on a grid.
@@ -147,7 +156,8 @@ When radar is unavailable, **Precipitation Forecast** shows hourly predictions o
 
 - [Open-Meteo](https://open-meteo.com/) supplies forecasts and location search under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
   Batoplex summarizes hourly forecasts and interpolates precipitation values.
-- The [Aviation Weather Center](https://aviationweather.gov/data/api/) supplies regional station reports.
+- The [Aviation Weather Center](https://aviationweather.gov/data/api/) supplies local and regional station reports.
+  Batoplex calculates [wind chill](https://www.weather.gov/safety/cold-faqs) and [heat index](https://www.weather.gov/tbw/heatindex) when conditions apply.
 - The [National Weather Service](https://api.weather.gov/products/types/CLI) supplies daily climate reports for United States stations.
 - The [United States Naval Observatory](https://aa.usno.navy.mil/data/MoonPhases) supplies moon phases. Batoplex converts each event to the local date.
 - [RainViewer](https://www.rainviewer.com/) supplies radar images. Batoplex changes the colors and resolution for television.

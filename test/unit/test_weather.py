@@ -181,6 +181,84 @@ class Weather(unittest.TestCase):
             self.assertTrue(current.get_bounding_rect().w > 400)
             previous = current
 
+    def test_marquee_uses_one_observation_and_keeps_the_forecast(self):
+        host = SimpleNamespace(area=pygame.Rect(40, 36, 560, 408), inset=True, app=None)
+        now = datetime(2026, 12, 30, 18, tzinfo=timezone.utc).timestamp()
+        airport = dict(AUSTIN, icaoId="KAUS", obsTime=now, temp=12.2, dewp=11.7,
+                       visib=.25, cover="OVX", wxString="FG", clouds=[dict(cover="OVX", base=200)],
+                       slp=1020.9, presTend=.9, wdir=180, wspd=6)
+        with patch("time.time", return_value=now), patch.object(weather, "load_cache", return_value={}), \
+                patch.object(weather, "_get", return_value=[airport]):
+            saver = Saver(host, {})
+            report = dict(forecast(), stations=weatherdata.stations(AUSTIN, "f"), timezone="UTC",
+                          current_units={"visibility": "ft"},
+                          climate=dict(date="2026-12-30", precipitation="0.42",
+                                       high=[83, 2021, 62], low=[18, 1983, 37]))
+            report["current"].update(visibility=40026, wind_gusts_10m=15, pressure_msl=1018.9)
+            saver._accept(AUSTIN, "f", report, None, now)
+            self.assertEqual(saver.observations[:11], [
+                "Conditions at Austin", "Fog", "Temp: 54°F", "Humidity: 97%   Dewpoint: 53°F",
+                "Barometric Pressure: 30.15 R", "Wind: S 7 MPH", "Visib: 0.2 mi.  Ceiling: 200 ft.",
+                "December Precipitation: 0.42 in", "Normal High: 62°F    Low: 37°F",
+                "Record High: 83°F in 2021", "Record Low: 18°F in 1983"])
+            self.assertTrue(saver.observations[11].startswith("Forecast for Tonight: Clear."))
+            self.assertIn(("Pressure", "30.15"), saver.rows)
+            self.assertEqual(saver.kind, "fog")
+        with patch("time.time", return_value=now+7201):
+            saver.update(0, 0)
+            self.assertIn("Barometric Pressure: 30.09", saver.observations)
+            self.assertIsNone(saver.trend)
+        with patch("time.time", return_value=now+6*3600):
+            saver.fetched = now + 7200
+            saver.update(0, 1)
+            self.assertFalse(any("Record" in s or "December Precipitation" in s for s in saver.observations))
+
+    def test_pressure_trend_and_missing_readings(self):
+        # Willow Grove on December 16, 18 and 20, 1993 used R, S and F.
+        host = SimpleNamespace(area=pygame.Rect(40, 36, 560, 408), inset=True, app=None)
+        with patch.object(weather, "load_cache", return_value={}):
+            saver = Saver(host, {})
+        station = dict(AUSTIN, time=time.time(), pressure=1013.25)
+        report = dict(forecast(), stations=[station])
+        report["current"].update(dew_point_2m=39, wind_speed_10m=23, wind_direction_10m=335, wind_gusts_10m=35)
+        for trend, suffix in ((1, " R"), (-1, " F"), (0, " S"), (None, ""), (float("nan"), "")):
+            station["trend"] = trend
+            saver._accept(AUSTIN, "f", report, None, time.time())
+            self.assertIn("Barometric Pressure: 29.92" + suffix, saver.observations)
+            self.assertIn("Dewpoint: 39°F", saver.observations)
+            self.assertIn("Wind: NNW 23 MPH   Gusts to 35", saver.observations)
+        station.update(pressure=8.23, trend=1)
+        report["current"].update(pressure_msl=1013.25)
+        saver._pages()
+        self.assertIn("Barometric Pressure: 29.92", saver.observations)
+        self.assertIsNone(saver.trend)
+        report["current"]["pressure_msl"] = 8.23
+        saver._pages()
+        self.assertFalse(any("Pressure" in line for line in saver.observations))
+        self.assertIn(("Pressure", "--"), saver.rows)
+
+    def test_station_metric_readings_and_explicit_zero_change(self):
+        springfield = dict(AUSTIN, name="Springfield", lat=37.22, lon=-93.30)
+        airport = dict(springfield, obsTime=time.time(), temp=2.8, dewp=-.6, visib="10+",
+                       cover="CLR", slp=1019.6, rawOb="KSGF RMK AO2 SLP196 53000", wdir=150, wspd=15)
+        host = SimpleNamespace(area=pygame.Rect(40, 36, 560, 408), inset=True, app=None)
+        with patch.object(weather, "load_cache", return_value={}), patch.object(weather, "_get", return_value=[airport]):
+            saver = Saver(host, {})
+            report = dict(forecast(), stations=weatherdata.stations(springfield, "c"))
+            saver._accept(springfield, "c", report, None, time.time())
+            self.assertIn("Temp: 3°C    Wind Chill: -3°C", saver.observations)
+            self.assertIn("Barometric Pressure: 1020 mb S", saver.observations)
+            self.assertIn("Wind: SSE 28 km/h", saver.observations)
+            self.assertIn("Visib: 16+ km  Ceiling Unlimited", saver.observations)
+            airport.pop("rawOb")
+            self.assertIsNone(weatherdata.stations(springfield, "c")[0]["trend"])
+
+    def test_temperature_indices_require_matching_weather(self):
+        self.assertEqual(weather.temperature_index(dict(temperature_2m=90, relative_humidity_2m=70), "f"),
+                         ("Heat Index", 106))
+        self.assertIsNone(weather.temperature_index(dict(temperature_2m=30, wind_speed_10m=3), "f"))
+        self.assertIsNone(weather.temperature_index(dict(temperature_2m=65, apparent_temperature=70), "f"))
+
     def test_city_forecasts_share_one_request(self):
         daily = dict(time=["2026-12-30", "2026-12-31"], weather_code=[None, 63],
                      temperature_2m_min=[21, 0], temperature_2m_max=[33, 7])
@@ -298,7 +376,7 @@ class Weather(unittest.TestCase):
                     body.add(pygame.image.tobytes(screen.subsurface(saver.panel.move(saver.off)), "RGB"))
                     lines.add(pygame.image.tobytes(screen.subsurface(saver.footer.move(saver.off)), "RGB"))
                     if t == 95:
-                        self.assertIn("Record High: 30° in 2024", saver.observations)
+                        self.assertIn("Record High: 30°C in 2024", saver.observations)
                 self.assertEqual(len(body), 1)
                 self.assertEqual(len(lines), 4)
 
@@ -344,6 +422,15 @@ class Weather(unittest.TestCase):
             climate = weatherdata.climate(AUSTIN, reports, day)
             self.assertEqual(climate["high"], [86, 2024, 62])
             self.assertEqual(climate["low"], [19, 1983, 37])
+
+    def test_precipitation_never_uses_snowfall_or_normal(self):
+        for value, expected in (("0.42", "0.42"), ("T", "T"), ("M", None)):
+            body = ("CLIAUS\nCLIMATE SUMMARY FOR DECEMBER 30 2026\nPRECIPITATION (IN)\n"
+                    f"  MONTH TO DATE   {value}  2.42\n\nSNOWFALL (IN)\n  MONTH TO DATE   5.4\n")
+            response = [{"@graph": [{"id": "test"}]}, {"productText": body}]
+            with patch.object(weather, "_get", side_effect=response):
+                climate = weatherdata.climate(AUSTIN, [dict(AUSTIN, code="KAUS")], date(2026, 12, 30))
+                self.assertEqual((climate or {}).get("precipitation"), expected)
 
     def radar(self):
         tile = pygame.Surface((512, 512), pygame.SRCALPHA)

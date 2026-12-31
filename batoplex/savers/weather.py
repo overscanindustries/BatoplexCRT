@@ -60,9 +60,8 @@ class Crawl:
             self.mask.fill((255, 255, 255, round(255*x/(fade-1))), (x, 0, 1, self.height))
         self.reverse = pygame.transform.flip(self.mask, True, False)
 
-    def _strip(self, line):
+    def _strip(self, message):
         size, aspect = W["crawl_size"], W["crawl_aspect"]
-        message = line.rstrip(".") + "..."
         width = measure(message, size, aspect) + 4
         strip = pygame.Surface((width + W["crawl_gap"], self.height), pygame.SRCALPHA)
         text(strip, message, size, 0, self.height//2, width, WHITE, "left", aspect)
@@ -130,6 +129,8 @@ class Saver:
         self.map_retry = 0
         self.pages, self.page, self.started = ["none"], 0, None
         self.observations = []
+        self.station_expires = None
+        self.report_date = None
         self.outlook = None
         self.zone = lineup.box_zone()
         self.cached = None
@@ -291,7 +292,7 @@ class Saver:
                         extra["phases"] = weatherdata.phases(today, zone)
                     except Exception as e:
                         L.info("moon phases unavailable: %s", e)
-                if (reply.get("climate") or {}).get("date") != str(today):
+                if place.get("country") == "US":
                     try:
                         extra["climate"] = weatherdata.climate(place, rows or reply.get("stations", []), today)
                     except Exception as e:
@@ -432,6 +433,12 @@ class Saver:
             self._start_fetch()
             if not self.reply:
                 self.cached = None
+        sec = int(time.time())
+        if self.reply and sec != self.sec:
+            if ((self.station_expires is not None and sec >= self.station_expires)
+                    or datetime.fromtimestamp(sec, self.zone).date() != self.report_date):
+                self.observations = self._observations()
+                self.cached = None
         if self.reply:
             radar = self.reply.get("radar") or {}
             if self.pages[-1] == "radar" and not self._fresh(radar):
@@ -449,7 +456,6 @@ class Saver:
             self.cached = None
         changed = self.cached is None or off != self.off
         self.page, self.off = page, off
-        sec = int(time.time())
         name = self.pages[page]
         radar_page = name == "radar"
         if name in ("latest", "travel"):
@@ -536,78 +542,147 @@ class Saver:
     def _message(self, s, msg="No Report Available"):
         text(s, msg, 30, self.body.centerx, self.body.centery, self.body.w, GOLD, "center")
 
-    def _measurements(self):
-        c = self.reply.get("current") or {}
-
+    def _measurements(self, c, station):
         def fmt(key, suffix):
             return "--" if c.get(key) is None else "%d%s" % (round(c[key]), suffix)
         f = self.units == "f"
-        station = next((r for r in self._stations() if r["name"].casefold() == self.name.casefold()
-                        and math.hypot(r["lat"]-self.place["lat"], r["lon"]-self.place["lon"]) < .25), {})
-        p = station.get("pressure") or c.get("pressure_msl")
-        self.trend = station.get("trend") if station.get("pressure") else None
-        pressure = "--" if p is None else ("%.2f in" % (p * .02953) if f else "%d mb" % round(p))
+        # A trend belongs to the same station report as its sea-level pressure.
+        p = station.get("pressure")
+        self.trend = None
+        if isinstance(p, (int, float)) and 800 <= p <= 1100:
+            trend = station.get("trend")
+            if isinstance(trend, (int, float)) and math.isfinite(trend):
+                self.trend = trend
+        else:
+            p = (self.reply.get("current") or {}).get("pressure_msl")
+            unit = (self.reply.get("current_units") or {}).get("pressure_msl", "hPa")
+            if unit != "hPa" or p is None or not 800 <= p <= 1100:
+                p = None
+        pressure = "--" if p is None else (f"{p/weather.HPA_PER_INHG:.2f}" if f else f"{round(p)} mb")
         visibility = c.get("visibility")
-        if visibility is None:
+        unit = c.get("visibility_unit", (self.reply.get("current_units") or {}).get("visibility", "m"))
+        if visibility is None or visibility < 0 or unit not in ("m", "ft"):
             extra = ("Feels Like", fmt("apparent_temperature", "°"))
         else:
-            unit = (self.reply.get("current_units") or {}).get("visibility", "m")
             meters = visibility * .3048 if unit == "ft" else visibility
             distance = meters / (1609.344 if f else 1000)
             value = "%.1f" % distance if distance < 10 else str(round(distance))
+            if c.get("visibility_plus"):
+                value += "+"
             extra = ("Visibility", value + (" mi" if f else " km"))
-        rows = [("Humidity", fmt("relative_humidity_2m", "%")), ("Dewpoint", fmt("dew_point_2m", "°"))]
+        humidity = c.get("relative_humidity_2m")
+        rh = fmt("relative_humidity_2m", "%") if humidity is not None and 0 <= humidity <= 100 else "--"
+        rows = [("Humidity", rh), ("Dewpoint", fmt("dew_point_2m", "°"))]
         ceiling = station.get("ceiling")
-        if ceiling is not None:
+        if ceiling is not None and ceiling >= 0:
             rows.append(("Ceiling", f"{ceiling} ft" if f else f"{round(ceiling*.3048)} m"))
+        elif station.get("unlimited"):
+            rows.append(("Ceiling", "Unlimited"))
         rows.extend((extra, ("Pressure", pressure)))
-        gusts = fmt("wind_gusts_10m", " mph" if f else " km/h")
-        if gusts != "--":
-            rows.append(("Gusts", gusts))
+        gusts, wind = c.get("wind_gusts_10m"), c.get("wind_speed_10m")
+        if gusts is not None and wind is not None and wind >= 1 and round(gusts) > round(wind):
+            rows.append(("Gusts", fmt("wind_gusts_10m", " mph" if f else " km/h")))
         return rows
 
     def _observations(self):
-        c = self.reply.get("current") or {}
         self.name = (self.place or {}).get("name") or "Local Area"
-        self.temp = "--" if c.get("temperature_2m") is None else "%.0f°%s" % (
-            c["temperature_2m"], self.units.upper())
-        self.sky, self.kind = weather.sky(c["weather_code"], c.get("is_day", 1)) \
-            if c.get("weather_code") is not None else ("No Report", None)
+        now = time.time()
+        self.report_date = datetime.fromtimestamp(now, self.zone).date()
+        station = next((r for r in self.reply.get("stations", []) if 0 <= now-r["time"] < 7200
+                        and r["name"].casefold() == self.name.casefold()
+                        and math.hypot(r["lat"]-self.place["lat"], r["lon"]-self.place["lon"]) < .25), {})
+        self.station_expires = station["time"] + 7200 if station else None
+        model = self.reply.get("current") or {}
+        day = model.get("is_day", 1)
+        c = station.get("current") or model
+        scale = self.units.upper()
+        self.temp = "--" if c.get("temperature_2m") is None else f"{round(c['temperature_2m'])}°{scale}"
+        sky = station.get("sky")
+        if station.get("current") and sky in weatherdata.SYMBOLS:
+            self.sky, self.kind = sky, weatherdata.SYMBOLS[sky]
+            if sky == "Clear":
+                self.sky, self.kind = weather.sky(0, day)
+            elif not day and self.kind == "partly":
+                self.kind = "partly_night"
+        elif model.get("weather_code") in weather.WMO:
+            self.sky, self.kind = weather.sky(model["weather_code"], day)
+        else:
+            self.sky, self.kind = "No Report", None
         self.wind = weather.wind_text(c.get("wind_direction_10m"), c.get("wind_speed_10m"), self.units)
-        self.rows = self._measurements()
-        humidity, dewpoint = self.rows[:2]
-        lines = ["Conditions at " + self.name, "Temp: " + self.temp + "    " + self.sky,
-                 f"Humidity: {humidity[1]}    Dewpoint: {dewpoint[1]}"]
-        readings = dict(self.rows)
-        trend = ""
-        if self.trend:
-            trend = " Rising" if self.trend > 0 else " Falling"
-        lines.append("Barometric Pressure: " + readings["Pressure"] + trend)
-        wind = "Wind: " + self.wind
-        if "Gusts" in readings:
-            wind += "   Gusts to " + readings["Gusts"]
-        lines.append(wind)
-        detail = [f"{key}: {readings[key]}" for key in ("Visibility", "Ceiling", "Feels Like")
-                  if readings.get(key, "--") != "--"]
-        if detail:
-            lines.append("   ".join(detail))
-        lines = [line for line in lines if "--" not in line]
+        self.rows = self._measurements(c, station)
+        readings = {key: value for key, value in self.rows if value != "--"}
+
+        lines = self._current_lines(c, readings)
+        lines.extend(self._records())
         if self.periods:
-            lines.extend(f"{title}...{forecast}" for title, forecast in self.periods[0])
-        return lines + self._records()
+            lines.extend(f"Forecast for {title}: {forecast}" for title, forecast in self.periods[0])
+        return lines
+
+    def _current_lines(self, c, readings):
+        """Keep the December 1993 reading order even when a field is missing."""
+        scale = self.units.upper()
+        lines = ["Conditions at " + self.name]
+        if self.kind:
+            lines.append(self.sky)
+        if self.temp != "--":
+            temperature = "Temp: " + self.temp
+            index = weather.temperature_index(c, self.units)
+            if index:
+                temperature += f"    {index[0]}: {index[1]}°{scale}"
+            lines.append(temperature)
+        moisture = []
+        if "Humidity" in readings:
+            moisture.append("Humidity: " + readings["Humidity"])
+        if "Dewpoint" in readings:
+            moisture.append("Dewpoint: " + readings["Dewpoint"] + scale)
+        if moisture:
+            lines.append("   ".join(moisture))
+        if "Pressure" in readings:
+            pressure = "Barometric Pressure: " + readings["Pressure"]
+            if self.trend is not None:
+                pressure += " R" if self.trend > 0 else " F" if self.trend < 0 else " S"
+            lines.append(pressure)
+        if self.wind != "--":
+            wind = "Wind: " + self.wind.replace(" mph", " MPH")
+            if "Gusts" in readings:
+                wind += "   Gusts to " + readings["Gusts"].split()[0]
+            lines.append(wind)
+        detail = []
+        if "Visibility" in readings:
+            distance = readings["Visibility"].replace(".0 ", " ")
+            detail.append("Visib: " + distance + ("." if self.units == "f" else ""))
+        if readings.get("Ceiling") == "Unlimited":
+            detail.append("Ceiling Unlimited")
+        elif "Ceiling" in readings:
+            detail.append("Ceiling: " + readings["Ceiling"] + ("." if self.units == "f" else ""))
+        if detail:
+            lines.append("  ".join(detail))
+        return lines
 
     def _records(self):
-        today = datetime.fromtimestamp(self.sec, self.zone).date()
+        today = self.report_date
         climate = self.reply.get("climate") or {}
-        if climate.get("date") == str(today):
-            def temp(value):
-                return value if self.units == "f" else round((value-32)*5/9)
+        if climate.get("date") != str(today):
+            return []
+        lines = []
+        amount = climate.get("precipitation")
+        if amount is not None:
+            if amount == "T":
+                total = "Trace"
+            else:
+                total = f"{amount} in" if self.units == "f" else f"{float(amount)*25.4:.1f} mm"
+            lines.append(f"{today:%B} Precipitation: {total}")
+        def temp(value):
+            return f"{value}°F" if self.units == "f" else f"{round((value-32)*5/9)}°C"
 
-            high, low = climate["high"], climate["low"]
-            return [f"Normal High: {temp(high[2])}°    Low: {temp(low[2])}°",
-                    f"Record High: {temp(high[0])}° in {high[1]}",
-                    f"Record Low: {temp(low[0])}° in {low[1]}"]
-        return []
+        high, low = climate.get("high"), climate.get("low")
+        if high and low:
+            lines.append(f"Normal High: {temp(high[2])}    Low: {temp(low[2])}")
+        if high:
+            lines.append(f"Record High: {temp(high[0])} in {high[1]}")
+        if low:
+            lines.append(f"Record Low: {temp(low[0])} in {low[1]}")
+        return lines
 
     def _symbol(self, kind, cx, cy, height):
         if not kind:

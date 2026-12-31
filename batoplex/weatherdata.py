@@ -10,11 +10,35 @@ PRODUCTS = "https://api.weather.gov/products/"
 PHASES = "https://aa.usno.navy.mil/api/moon/phases/date"
 SKIES = {"CLR": "Clear", "SKC": "Clear", "CAVOK": "Clear", "FEW": "Few Clouds",
          "SCT": "Scattered", "BKN": "Mostly Cldy", "OVC": "Cloudy"}
-CODES = (("TS", "T-Storm"), ("FZRA", "Frzg Rain"), ("SN", "Snow"), ("PL", "Sleet"),
+CODES = (("TS", "T-Storm"), ("FZRA", "Frzg Rain"), ("FZFG", "Freezing Fog"),
+         ("SN", "Snow"), ("PL", "Sleet"),
          ("RA", "Rain"), ("DZ", "Drizzle"), ("FG", "Fog"), ("BR", "Mist"), ("HZ", "Haze"))
 SYMBOLS = {"Clear": "sunny", "Few Clouds": "partly", "Scattered": "partly", "Mostly Cldy": "cloudy",
            "Cloudy": "cloudy", "T-Storm": "storm", "Frzg Rain": "sleet", "Snow": "snow",
-           "Sleet": "sleet", "Rain": "rain", "Drizzle": "drizzle", "Fog": "fog", "Mist": "fog", "Haze": "fog"}
+           "Sleet": "sleet", "Rain": "rain", "Drizzle": "drizzle",
+           "Fog": "fog", "Freezing Fog": "fog", "Mist": "fog", "Haze": "fog"}
+
+
+def _station_current(r, units, speed):
+    """Convert the station readings to display units and visibility to meters."""
+    temp, dew = r["temp"], r.get("dewp")
+    gust = r.get("wgst")
+    direction = r.get("wdir")
+    current = dict(temperature_2m=temp*1.8+32 if units == "f" else temp,
+                   wind_speed_10m=speed,
+                   wind_direction_10m=direction if isinstance(direction, (int, float)) else None)
+    if gust is not None:
+        current["wind_gusts_10m"] = gust * (1.15078 if units == "f" else 1.852)
+    if dew is not None and -120 <= dew <= temp <= 65:
+        # Ratio of vapor pressure at the dewpoint to saturation at air temperature.
+        current["relative_humidity_2m"] = 100 * math.exp(17.67*(dew/(243.5+dew)-temp/(243.5+temp)))
+        current["dew_point_2m"] = dew*1.8+32 if units == "f" else dew
+    visibility = str(r.get("visib"))
+    if re.fullmatch(r"\d+(?:\.\d+)?\+?", visibility):
+        current["visibility"] = float(visibility.rstrip("+")) * 1609.344
+        current["visibility_unit"] = "m"
+        current["visibility_plus"] = visibility.endswith("+")
+    return current
 
 
 def stations(place, units):
@@ -29,7 +53,7 @@ def stations(place, units):
     for r in reports or []:
         if any(r.get(k) is None for k in ("lat", "lon", "temp", "obsTime")):
             continue
-        if time.time() - r["obsTime"] > 7200:
+        if not 0 <= time.time() - r["obsTime"] < 7200:
             continue
         code = r.get("icaoId") or ""
         name = (r.get("name") or code).split(",")[0].split("/")[0].strip()
@@ -45,13 +69,19 @@ def stations(place, units):
         if speed is not None:
             speed *= 1.15078 if units == "f" else 1.852
         wind = weather.wind_text(direction if isinstance(direction, (int, float)) else None, speed, units)
-        temp = r["temp"] * 1.8 + 32 if units == "f" else r["temp"]
+        current = _station_current(r, units, speed)
         ceiling = min((layer["base"] for layer in r.get("clouds") or []
-                       if layer.get("cover") in ("BKN", "OVC", "VV") and layer.get("base") is not None),
+                       if layer.get("cover") in ("BKN", "OVC", "VV", "OVX") and layer.get("base") is not None),
                       default=None)
-        report = dict(name=name, code=code, sky=condition, temp=round(temp), wind=wind,
+        # The service can omit a zero tendency. Only an explicit 5a000 group confirms it.
+        trend = r.get("presTend")
+        remarks = (r.get("rawOb") or "").partition(" RMK ")[2]
+        if trend is None and re.search(r"(?:^|\s)5[0-8]000(?:\s|$)", remarks):
+            trend = 0
+        report = dict(name=name, code=code, sky=condition, temp=round(current["temperature_2m"]), wind=wind,
                       lat=r["lat"], lon=r["lon"], time=r["obsTime"], ceiling=ceiling,
-                      pressure=r.get("slp"), trend=r.get("presTend"))
+                      unlimited=r.get("cover") in ("CLR", "SKC", "FEW", "SCT"),
+                      pressure=r.get("slp"), trend=trend, current=current)
         key = code or name
         if key not in result or result[key]["time"] < report["time"]:
             result[key] = report
@@ -84,7 +114,7 @@ def phases(day, zone):
 
 
 def climate(place, reports, day):
-    """Read normals and records only for a nearby US station and the requested date."""
+    """Read normals, records and precipitation for a nearby station on the local date."""
     if place.get("country") != "US":
         return None
     cos = math.cos(math.radians(place["lat"]))
@@ -98,16 +128,24 @@ def climate(place, reports, day):
         return None
     body = weather._get(PRODUCTS + products[0]["id"])["productText"]
     stamp = f"{day:%B} {day.day} {day.year}".upper()
-    if "CLI" + code not in body or "CLIMATE SUMMARY FOR " + stamp not in body:
+    if not re.search(r"^CLI"+code+r"\s*$", body, re.M) or "CLIMATE SUMMARY FOR " + stamp not in body:
         return None
-    values = {}
-    for key in ("MAXIMUM", "MINIMUM"):
+    climate = dict(date=str(day), station=code)
+    for key, target in (("MAXIMUM", "high"), ("MINIMUM", "low")):
         # Observed temperature, local time, record, record year, normal.
-        match = re.search(r"^ +"+key+r" +-?\d+ +\d+:\d\d +[AP]M +(-?\d+) +(\d{4}) +(-?\d+) ", body, re.M)
-        if not match:
-            return None
-        values[key] = list(map(int, match.groups()))
-    return dict(date=str(day), station=code, high=values["MAXIMUM"], low=values["MINIMUM"])
+        match = re.search(r"^ +"+key+r" +-?\d+R? +\d+:\d\d +[AP]M +(-?\d+) +(\d{4}) +(-?\d+)\b", body, re.M)
+        if match:
+            climate[target] = list(map(int, match.groups()))
+    # Snowfall has a second MONTH TO DATE row. Only read the precipitation section.
+    section = body.partition("PRECIPITATION (IN)")[2]
+    for row in section.splitlines()[1:]:
+        if not row.strip() or not row.startswith(" "):
+            break
+        match = re.match(r"\s+MONTH TO DATE\s+(\d+\.\d{2}|T)R?\s", row+" ")
+        if match:
+            climate["precipitation"] = match[1]
+            break
+    return climate if "precipitation" in climate or "high" in climate or "low" in climate else None
 
 # The late 1993 rotation included Phoenix in place of Hartford.
 TRAVEL = (

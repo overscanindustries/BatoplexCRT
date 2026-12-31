@@ -133,7 +133,7 @@ WEATHER = {
              (116, 218, 220), (67, 165, 197), (61, 109, 176)),
     "sun": ((229, 116, 8), (235, 209, 21), (235, 234, 141)),
     "fog": ((76, 76, 76), (190, 189, 185), (226, 226, 219)),
-    "crawl_size": 26, "crawl_aspect": 1.30, "crawl_speed": 60, "crawl_gap": 26, "crawl_fade": 14,
+    "crawl_size": 26, "crawl_aspect": 1.30, "crawl_speed": 60, "crawl_gap": 60, "crawl_fade": 14,
     "regional_height": 308, "travel_rows": 4, "travel_symbol": 56,
     "travel_sky": ((14, 65, 114), (5, 12, 65)),
     "station_rows": 7, "station_extra": 6, "moon_size": 94,

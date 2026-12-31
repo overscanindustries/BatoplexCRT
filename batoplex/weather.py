@@ -24,6 +24,7 @@ FRESH_S = 30 * 60
 SHOW_S = 6 * 3600              # older data: the No data page
 GEOIP_S = 24 * 3600
 RETRY_S = (60, 120, 300, 900)  # after a failure; then each 15 minutes
+HPA_PER_INHG = 33.8638866667
 FAHRENHEIT = {"US", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "LR", "PW", "FM", "MH"}
 CURRENT = ("temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,"
            "wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,dew_point_2m,is_day,visibility")
@@ -64,13 +65,42 @@ def units_for(country):
 
 
 def wind_text(deg, speed, units):
-    if speed is None:
+    if speed is None or speed < 0:
         return "--"
     if speed < 1:
         return "Calm"
-    d = COMPASS[int((deg + 11.25) // 22.5) % 16] if deg is not None else "VRB"
+    d = COMPASS[int((deg + 11.25) // 22.5) % 16] if deg is not None and 0 <= deg <= 360 else "VRB"
     unit = "mph" if units == "f" else "km/h"
     return "%s %d %s" % (d, round(speed), unit)
+
+
+def temperature_index(current, units):
+    """Use the National Weather Service formulas in degrees Fahrenheit and mph."""
+    t = current.get("temperature_2m")
+    wind = current.get("wind_speed_10m")
+    rh = current.get("relative_humidity_2m")
+    if t is None:
+        return None
+    if units == "c":
+        t = t*1.8 + 32
+        if wind is not None:
+            wind /= 1.609344
+    if t <= 50 and wind is not None and wind > 3:
+        label = "Wind Chill"
+        value = 35.74 + .6215*t + (.4275*t-35.75)*wind**.16
+    elif rh is not None and 0 <= rh <= 100 and (t + .5*(t+61+(t-68)*1.2+rh*.094))/2 >= 80:
+        # Rothfusz regression with the dry and humid adjustments.
+        label = "Heat Index"
+        value = (-42.379 + 2.04901523*t + 10.14333127*rh - .22475541*t*rh
+                 - .00683783*t*t - .05481717*rh*rh + .00122874*t*t*rh
+                 + .00085282*t*rh*rh - .00000199*t*t*rh*rh)
+        if rh < 13 and 80 <= t <= 112:
+            value -= (13-rh)/4 * math.sqrt((17-abs(t-95))/17)
+        elif rh > 85 and 80 <= t <= 87:
+            value += (rh-85)/10 * (87-t)/5
+    else:
+        return None
+    return label, round(value if units == "f" else (value-32)/1.8)
 
 
 # ------------------------------------------------------------ network
@@ -161,7 +191,8 @@ def _period(title, records, units):
 
     phrases = []
     day = bool(records[0].get("is_day", 1))
-    codes = values("weather_code")
+    samples = [r for r in records if r.get("weather_code") in WMO]
+    codes = [r["weather_code"] for r in samples]
     if codes:
         middle = len(codes)//2
         first = Counter(codes[:max(1, middle)]).most_common(1)[0][0]
@@ -170,7 +201,6 @@ def _period(title, records, units):
             last = codes[-1]
         early, late = sky(first, day)[0], sky(last, day)[0]
         if len(codes) >= 4 and early != late:
-            samples = [r for r in records if r.get("weather_code") is not None]
             changed = next(r for r in samples[middle:] if r["weather_code"] == last)
             hour = datetime.fromisoformat(changed["time"]).hour
             when = ("toward daybreak" if not day and 4 <= hour < 10 else
@@ -185,9 +215,9 @@ def _period(title, records, units):
         else:
             condition = sky(Counter(codes).most_common(1)[0][0], day)[0] + "."
         phrases.append(condition)
-    pop = values("precipitation_probability")
+    pop = [p for p in values("precipitation_probability") if 0 <= p <= 100]
     if pop and max(pop) >= 20:
-        phrases.append("Chance of precipitation %d percent." % round(max(pop), -1))
+        phrases.append("Chance of precipitation %d percent." % round(max(pop)))
     temps = values("temperature_2m")
     if temps:
         value = round(max(temps) if day else min(temps))
@@ -196,10 +226,10 @@ def _period(title, records, units):
             phrases.append(f"{'Highs' if day else 'Lows'} in the {part} {value//10*10}s.")
         else:
             phrases.append(f"{'High' if day else 'Low'} near {value}.")
-    winds = values("wind_speed_10m")
+    winds = [v for v in values("wind_speed_10m") if v >= 0]
     if winds:
         names = ("North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest")
-        directions = [names[int((d + 22.5) // 45) % 8] for d in values("wind_direction_10m")]
+        directions = [names[int((d + 22.5) // 45) % 8] for d in values("wind_direction_10m") if 0 <= d <= 360]
         direction = Counter(directions).most_common(1)[0][0] + " " if directions else ""
         low, high = round(min(winds)), round(max(winds))
         speed = str(high) if high == low else "%d to %d" % (low, high)
@@ -208,7 +238,8 @@ def _period(title, records, units):
         elif high <= (5 if units == "f" else 8):
             phrases.append("Light %swinds." % direction.lower())
         else:
-            phrases.append("%swinds %s %s." % (direction, speed, "mph" if units == "f" else "km/h"))
+            label = direction + "winds" if direction else "Winds"
+            phrases.append("%s %s %s." % (label, speed, "mph" if units == "f" else "km/h"))
     return title, " ".join(phrases)
 
 
