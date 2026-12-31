@@ -73,7 +73,8 @@ FOCUS_OUTLINE, FOCUS_KEYLINE = 4, 2
 PROGRESS_H, PROGRESS_INSET = 4, 8
 
 # Two complete poster rows fit below the toolbar once the tabs slide away.
-VIDEO_GRID = dict(cols=4, pw=116, ph=174, gap=32, pitch=188)
+VIDEO_GRID = dict(cols=4, pw=117, ph=176, gap=HOME["gap"], pitch=188)
+WIDE_VIDEO_GRID = dict(VIDEO_GRID, pw=125, ph=180, toolbar=40)
 SMALL_POSTER_GRID = dict(cols=5, pw=96, ph=144, gap=12, pitch=156)
 VIDEO_TABS = {"height": 28, "gap": 8, "padding": 8, "toolbar": 44,
               "chip_text": 100, "heading_gap": 16}

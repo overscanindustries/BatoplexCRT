@@ -8,7 +8,7 @@ import test_bands
 from batoplex import anim, draw, images, inputs, tokens
 from batoplex.model import Item, Logo
 from batoplex.screens import Screen, poster_gain, shelves
-from batoplex.screens.library import LibraryScreen
+from batoplex.screens.library import GridScreen, LibraryScreen
 from batoplex.screens.home import HomeScreen
 
 
@@ -243,18 +243,38 @@ class VideoLibraryTests(unittest.TestCase):
             self.assertIn("Series", shown)
             self.assertIn("S1 E2 • Pilot • 20m", shown)
 
-    def test_library_and_collections_show_four_large_posters(self):
+    def test_library_and_collections_use_home_gaps_between_four_posters(self):
         self.app.sources.collections = lambda lib, start, size: (test_bands.ITEMS[:8], 8)
-        for tab in (1, 2):
+        for tab, size in ((1, (117, 176)), (2, (125, 180))):
             page = self.library(tab)
             with patch.object(draw, "home_poster", wraps=draw.home_poster) as posters:
                 page.draw(self.app.canvas)
             cells = [c.args[2] for c in posters.call_args_list]
-            self.assertEqual([r.size for r in cells[:4]], [(116, 174)] * 4)
+            self.assertEqual([r.size for r in cells[:4]], [size] * 4)
+            self.assertEqual([cells[i + 1].left - cells[i].right for i in range(3)],
+                             [tokens.HOME["gap"]] * 3)
             self.assertEqual(len([r for r in cells if r.top == cells[0].top]), 4)
             self.assertLessEqual(cells[3].right, 640 - page.safe["right"])
             page.handle(inputs.DOWN)
             self.assertEqual(page.view.focus, 4)
+            self.assertEqual(cells[7].bottom - page.view._target(), 480 - page.safe["bottom"])
+
+    def test_open_collection_shows_two_complete_rows(self):
+        self.app.sources.collection_items = lambda item, start, size: (test_bands.ITEMS[:8], 8)
+        lib = self.library(1).lib
+        with patch.object(Screen, "run_bg", lambda _, fn, done, fail=None: done(fn())):
+            page = GridScreen(self.app, lib, "Films", collection=Item("2", "collection", "Films"))
+        g = page.grid.geo()
+        self.assertEqual((g["pw"], g["gap"]), (125, tokens.HOME["gap"]))
+        self.assertLessEqual(g["top_a"] + g["pitch"] + g["ph"], g["y1"])
+
+    def test_video_sort_reclaims_the_width_of_the_alphabet_bar(self):
+        view = self.library(1).view
+        for key, width in (("titleSort", 117), ("year", 125), ("titleSort", 117)):
+            view.sort["key"] = key
+            g = view.geo()
+            self.assertEqual((g["pw"], g["gap"]), (width, tokens.HOME["gap"]))
+            self.assertLessEqual(g["clip_top"] + g["pitch"] + g["ph"], g["y1"])
 
     def test_video_grid_keeps_the_focused_row_visible(self):
         view = self.library(1).view

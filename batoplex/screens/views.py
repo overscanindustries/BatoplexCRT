@@ -499,9 +499,13 @@ class GridView:
     def geo(self):
         sf = self.scr.safe
         L = self.L
+        # Collections and non-title sorts can use the width of the alphabet bar.
+        if L is VIDEO and not self.by_title:
+            L = tokens.WIDE_VIDEO_GRID
         x0, x1 = sf["left"], 640 - sf["right"]
         y1 = 480 - sf["bottom"] - (28 if getattr(self.scr, "show_hints", False) else 0)
-        clip_top = sf["top"] + (tokens.VIDEO_TABS["toolbar"] if self.compact else 32)
+        toolbar = L.get("toolbar", tokens.VIDEO_TABS["toolbar"])
+        clip_top = sf["top"] + (toolbar if self.compact else 32)
         room = x1 - x0 - (RAIL_W + 12 if self.by_title else 0)
         cols = L["cols"]
         pw, ph, pitch = L["pw"], L["ph"], L["pitch"]
@@ -514,11 +518,13 @@ class GridView:
             pitch = (pitch + 3) // 4 * 4             # scroll steps stay on 4 px
         gap = min(L["gap"], gap)
         if self.compact:
-            top_a = self.scr._content_top() + tokens.VIDEO_TABS["toolbar"]
+            top_a = self.scr._content_top() + toolbar
+        elif not self.chips and not self.head:
+            top_a = self.top + (tokens.SPACE[1] if L is tokens.WIDE_VIDEO_GRID else tokens.SPACE[2])
         else:
-            top_a = self.top + (52 if self.has_button else 44 if self.chips or self.head else 12)
+            top_a = self.top + (52 if self.has_button else 44)
         lift = max(0, top_a - clip_top)
-        return dict(x0=x0, x1=x1, y1=y1, gap=gap, clip_top=clip_top, top_a=top_a, lift=lift,
+        return dict(x0=x0, x1=x1, y1=y1, gap=gap, clip_top=clip_top, top_a=top_a, lift=lift, toolbar=toolbar,
                     pw=pw, ph=ph, pitch=pitch, grid_w=cols * pw + (cols - 1) * gap)
 
     @property
@@ -544,7 +550,7 @@ class GridView:
     def _video_toolbar(self, s, g):
         """Keep the title beside the controls as the tabs scroll out of view."""
         spec = tokens.VIDEO_TABS
-        y = self._rail_top(g) - spec["toolbar"]
+        y = self._rail_top(g) - g["toolbar"]
         right = g["x1"]
         for k in reversed(range(len(self.chips))):
             sort = self.chips[k] == "sort"
