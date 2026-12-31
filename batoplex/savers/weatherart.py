@@ -177,24 +177,29 @@ def _moon(s):
         pygame.draw.polygon(s, WHITE, path)
 
 
-def _fog(s, legend):
-    """A low cloud bank above staggered layers of ground fog."""
+def _fog(s, compact):
+    """The 1993 symbol includes its own gold label, even below the condition text."""
     dim, mist, light = W["fog"]
-    y = 4 if legend else 10
-    _cloud(s, [(48, y, 62, 40), (22, y+16, 62, 24), (76, y+18, 48, 22)])
-    # The small symbols on maps and the travel page need room for the label.
-    bands = [(6, 124)] if legend else [(6, 124), (26, 112), (10, 102)]
-    for i, (x, width) in enumerate(bands):
-        band = pygame.Rect(x, y+34+20*i, width, 10)
-        pygame.draw.rect(s, SHADOW, band.inflate(6, 6), border_radius=8)
-        pygame.draw.rect(s, dim, band, border_radius=5)
-        pygame.draw.rect(s, mix(mist, dim, .16*i), (x, band.y, width-2, 8), border_radius=4)
-        pygame.draw.ellipse(s, light, (x+6, band.y, width-26, 4))
-    if not legend:
-        return
+    # Both lamps illuminate one bank of gray mist. The map fills a wider box.
+    span = 20 if compact else 16
+    for radius, alpha in ((38, 72), (34, 150), (30, 220), (26, 255)):
+        r = pygame.Rect(0, 0, 2*(span+radius), radius+26)
+        r.center = 72, 32
+        pygame.draw.rect(s, (*dim, alpha), r, border_radius=32)
+    for radius, intensity in ((24, .16), (20, .28), (16, .40), (12, .58), (8, .78)):
+        r = pygame.Rect(0, 0, 2*radius, radius*3//2)
+        if compact:
+            r.inflate_ip(14, 6)
+        color = mix(dim, mist, intensity)
+        for x in (72-span, 72+span):
+            r.center = x, 28
+            pygame.draw.ellipse(s, color, r)
+    for x in (72-span, 72+span):
+        pygame.draw.ellipse(s, light, (x-5, 24, 10, 8))
+    size, aspect = (46, 1.24) if compact else (40, 1.06)
     for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3)):
-        text(s, "fog", 44, 72+dx, 74+dy, 118, SHADOW, "center", 1.24)
-    text(s, "fog", 44, 72, 74, 118, W["sun"][1], "center", 1.24)
+        text(s, "fog", size, 76+dx, 60+dy, 118, SHADOW, "center", aspect)
+    text(s, "fog", size, 76, 60, 118, GOLD, "center", aspect)
 
 
 def _flake(s, x, y):

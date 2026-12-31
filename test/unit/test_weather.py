@@ -130,6 +130,22 @@ class Weather(unittest.TestCase):
             # Follow one color four rows down the diagonal, including the wrap.
             self.assertEqual(icon("rain", i).get_at((49, 79)), icon("rain", i+1).get_at((46, 83)))
 
+    def test_fog_keeps_both_lights_and_the_gold_label(self):
+        from batoplex.savers.weatherart import icon
+        from batoplex.tokens import WEATHER
+
+        # Wilmington, October 17, 1993. Current Conditions shows the label twice.
+        # https://twcclassics.com/watch.php?file=whispers-of-light93
+        for kind in ("fog", "fog_map"):
+            with self.subTest(kind=kind):
+                symbol = icon(kind, 0)
+                lights = pygame.mask.from_threshold(symbol, WEATHER["fog"][2], (8, 8, 8, 255))
+                boxes = sorted(lights.get_bounding_rects(), key=lambda r: r.x)
+                self.assertEqual(len(boxes), 2)
+                label = pygame.mask.from_threshold(symbol, WEATHER["yellow"], (8, 8, 8, 255))
+                self.assertGreater(label.count(), 0)
+                self.assertGreater(min(r.top for r in label.get_bounding_rects()), boxes[0].bottom)
+
     def test_crawl_preserves_text_across_refresh_and_wrap(self):
         from batoplex.savers.weather import Crawl
         from batoplex.tokens import WEATHER
