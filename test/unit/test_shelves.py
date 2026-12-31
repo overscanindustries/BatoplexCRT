@@ -1,0 +1,134 @@
+"""Home layout, selection and scrolling on the 480-line canvas."""
+import unittest
+from unittest.mock import patch
+
+import pygame
+import test_bands
+
+from batoplex import anim, draw, images, inputs, tokens
+from batoplex.model import Item
+from batoplex.screens import shelves
+from batoplex.screens.home import HomeScreen
+
+
+class HomeLayoutTests(unittest.TestCase):
+    def setUp(self):
+        self.app = test_bands.fake_app()
+        self.page = HomeScreen(self.app, rows=test_bands.home_rows())
+
+    def test_default_preview_and_safe_area(self):
+        g = shelves.geometry(tokens.SAFE, False)
+        self.assertEqual((g["title_bottom"] - g["title_min_top"], g["preview"]), (80, 32))
+        for top in range(36, 73, 4):
+            for bottom in range(36, 73, 4):
+                for hints in (True, False):
+                    safe = dict(tokens.SAFE, top=top, bottom=bottom)
+                    g = shelves.geometry(safe, hints)
+                    self.assertGreaterEqual(g["title_bottom"] - top, 56)
+                    self.assertGreaterEqual(g["end"], g["bottom"] + tokens.FOCUS_KEYLINE)
+                    self.assertLessEqual(g["end"], 480 - bottom - (32 if hints else 0))
+                    self.assertTrue(all(n % 2 == 0 for n in g.values()))
+                    if g["preview"]:
+                        self.assertGreaterEqual(g["preview"], 20)
+
+    def test_same_visible_left_edge_for_different_shapes(self):
+        for width in (100, 300, 500, 650, 900):
+            logo = pygame.Surface((width + 70, 130), pygame.SRCALPHA, 32)
+            logo.fill("white", (60, 10, width, 100))
+            fitted = images.fit_logo(logo, *tokens.LOGO)
+            y = fitted.get_height() // 2
+            self.assertEqual(next(x for x in range(fitted.get_width()) if fitted.get_at((x, y)).r > 200), 2)
+            self.assertEqual(fitted.get_height() % 2, 0)
+
+    def test_episode_name_when_only_the_logo_identifies_the_series(self):
+        episode = Item("ep", "episode", "Pilot", season_index=1, index=1, duration_ms=1200000)
+        self.assertEqual(shelves.information(episode, 360, True), "S1 E1 • Pilot • 20m")
+        self.assertNotIn("Pilot", shelves.information(episode, 360, False))
+
+    def test_one_frame_and_no_chrome(self):
+        page = self.page
+        page.row.title = "Recently Added in Movies"
+        page.item.content_rating = "Not Rated"
+        page.item.server_id = "B"
+        page.row.focus = 1
+        with patch.object(draw, "text", wraps=draw.text) as labels, \
+                patch.object(draw, "home_frame", wraps=draw.home_frame) as focus, \
+                patch.object(draw, "home_poster", wraps=draw.home_poster) as posters:
+            page.draw(self.app.canvas)
+            visible = [(c.args[1], c.args[2]) for c in labels.call_args_list]
+            self.assertIn(("Recently Added Movies", "home_row"), visible)
+            self.assertIn(("Recently Added Music", "home_row"), visible)
+            self.assertIn(("1991 • 1h 40m", "small"), visible)
+            self.assertFalse(any("Home" == text or "Server" in text or "/" in text for text, _ in visible))
+            self.assertEqual(focus.call_count, 1)
+            self.assertEqual(focus.call_args.args[1].x, page.safe["left"])
+            self.assertIs(posters.call_args_list[0].args[1], page.item)
+            self.assertEqual(posters.call_args_list[0].args[2].size, (114, 172))
+            self.assertEqual(posters.call_args_list[1].args[2].size, (112, 168))
+
+    def test_row_motion_and_last_row(self):
+        page = self.page
+        page.rows[1].focus = 2
+        page.rows = page.rows[:2]
+        before = page._geo()
+        with patch.object(draw, "home_poster", wraps=draw.home_poster) as posters:
+            page.draw(self.app.canvas)
+            self.assertIn(page.rows[1].items[2], [c.args[1] for c in posters.call_args_list])
+        page.handle(inputs.DOWN)
+        self.assertGreater(page.scroll.value, 0)
+        self.assertIs(page.item, page.rows[1].items[2])
+        anim.tick(anim.now() / 1000 + 1)
+        page.update()
+        self.assertEqual(page.scroll.value, 0)
+        self.assertEqual(page._geo(), before)
+        with patch.object(draw, "text", wraps=draw.text) as labels:
+            page.draw(self.app.canvas)
+            self.assertEqual([c.args[1] for c in labels.call_args_list if c.args[2] == "home_row"],
+                             [page.row.title])
+        page.handle(inputs.DOWN)
+        self.assertEqual(page.r, 1)
+
+    def test_no_unplayed_corner_but_progress_remains(self):
+        r = pygame.Rect(40, 40, 112, 168)
+        img = pygame.Surface(r.size)
+        img.fill("white")
+        s = self.app.canvas
+        draw.home_poster(s, self.page.item, r, img)
+        self.assertEqual(s.get_at((r.right - 8, r.top + 8)), pygame.Color("white"))
+        self.assertNotEqual(s.get_at(r.topleft), pygame.Color("white"))
+        self.page.item.view_offset_ms = 3000000
+        draw.home_poster(s, self.page.item, r, img)
+        self.assertEqual(s.get_at((r.left + 16, r.bottom - 10))[:3], tokens.C["accent"])
+
+    def test_backdrop_tint_and_empty_art(self):
+        art = pygame.Surface((641, 360))
+        art.fill((213, 66, 149))
+        plate = draw.browse_backdrop(art)
+        r, g, b, _ = plate.get_at((500, 420))
+        self.assertGreater(r, b)
+        self.assertGreater(b, g)
+        self.assertGreater(plate.get_at((500, 100)).r, plate.get_at((40, 100)).r)
+        page = self.page
+        page.item.art = ""
+        anim.tick(anim.now() / 1000 + 1)
+        self.assertFalse(page.update())
+        page.draw(self.app.canvas)
+        self.assertIsNone(page.back_ref)
+        self.assertFalse(page.update())
+
+    def test_failed_art_clears_previous_backdrop_and_recovers(self):
+        page = self.page
+        cache = self.app.images = images.ImageCache(self.app.sources, self.app.settings.path.rsplit("/", 1)[0],
+                                                    workers=0, prune_disk=False)
+        self.addCleanup(cache.close)
+        args = (page.item.art, tokens.MODE_W, tokens.BACKDROP[1], tokens.GAIN["backdrop"])
+        page.back_ref = "old"
+        page.back_cur = draw.browse_backdrop(None)
+        anim.tick(anim.now() / 1000 + 1)
+        cache._land(cache.key(*args), None)
+        self.assertTrue(page.update())
+        self.assertIsNone(page.back_ref)
+        cache._land(cache.key(*args), pygame.Surface(args[1:3]))
+        self.assertFalse(cache.failed_image(*args))
+        page.update()
+        self.assertEqual(page.back_ref, page.item.art)

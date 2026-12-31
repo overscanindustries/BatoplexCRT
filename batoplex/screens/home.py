@@ -1,7 +1,4 @@
-"""Home / library screen: Layout A "Marquee".
-
-One row on screen. The focus stays in the left slot and the row slides under it.
-The backdrop follows the focused title after it settles, with a crossfade."""
+"""Home with a scrolling preview, plus the rows embedded in Library and Details."""
 
 import time
 from dataclasses import replace
@@ -10,11 +7,11 @@ import pygame
 
 from .. import anim, draw, fonts, inputs, tokens
 from ..tokens import C, HOME
-from . import Screen, ep_code, meta_line
+from . import Screen, ep_code, meta_line, shelves
+from .shelves import SQUARE
 
 PW, PH = HOME["poster"]
-SQUARE = ("artist", "album", "track", "station")   # square cells
-FW, FH = HOME["poster_f"]
+FW, FH = HOME["embedded_f"]
 MW, MH = HOME["poster_mid"]
 BACKDROP_WAIT = tokens.SETTLE     # ms on an item before its backdrop shows
 BW, BH = tokens.BACKDROP
@@ -60,6 +57,8 @@ class HomeScreen(Screen):
         # backdrop=False (the detail page rows): no backdrops of its
         # own and no background draws; the parent draws the page backdrop and its scrim.
         self.backdrop = backdrop
+        self.browse = backdrop and not embedded and library is None
+        self.scroll = anim.Anim(tokens.BASE, q=tokens.Q_Y, min_step=tokens.MIN_STEP_Y)
         self._round = {}              # (ref, d, gain) -> round cut of a person image
         self.root = (library is None) if root is None else root    # a source in the side panel
         self.name = title
@@ -81,9 +80,10 @@ class HomeScreen(Screen):
         self.back_ref = None
         self._settle()
         self._band = None
+        self._channel_line = None
         self.loading = loader is not None and not rows
         self.error = None
-        self.scrim = draw.home_scrim() if backdrop else None   # the parent draws its own
+        self._prepare_background()
         if self.loading:
             self.reload()
 
@@ -188,6 +188,8 @@ class HomeScreen(Screen):
         else:
             self.r = 0
         self.rows = [row for row in rows if row.items]
+        if self.scroll.value:
+            self.scroll.set(0)
         if not self.rows:
             self.back_ref = self.back_cur = self.back_old = self.fade_img = None
             self.back_fade.set(255)
@@ -357,8 +359,11 @@ class HomeScreen(Screen):
         elif a in (inputs.UP, inputs.DOWN):
             n = self.r + (-1 if a == inputs.UP else 1)
             if 0 <= n < len(self.rows):
-                self.fade_img = self.app.canvas.subsurface(self._row_rect()).copy()
-                self.row_fade.start(255, 0)
+                if self.browse:
+                    self.scroll.start(self.scroll.value + (n - self.r) * self._geo()["step"], 0)
+                else:
+                    self.fade_img = self.app.canvas.subsurface(self._row_rect()).copy()
+                    self.row_fade.start(255, 0)
                 self.r = n
                 self.slide.set(0)
                 self._settle()
@@ -382,6 +387,8 @@ class HomeScreen(Screen):
         return tokens.DETAIL_ROWS.get(t) or POSTER_CELL
 
     def _geo(self):
+        if self.browse:
+            return shelves.geometry(self.safe, self.show_hints)
         sf, H = self.safe, tokens.HOME
         hint_pad = 32 if self.show_hints else H["row_bottom_inset"]
         bottom = 480 - sf["bottom"] - hint_pad   # outline ends 4 px inside safe
@@ -395,6 +402,8 @@ class HomeScreen(Screen):
 
     def _row_rect(self):
         g = self._geo()
+        if self.browse:
+            return pygame.Rect(0, g["label_y"], tokens.MODE_W, g["end"] - g["label_y"])
         return pygame.Rect(0, g["ftop"] - 6, 641, FH + 12)
 
     def _move_rect(self):
@@ -411,6 +420,8 @@ class HomeScreen(Screen):
         """The cell offsets from the focus (k) whose cell shows on screen when the row rests,
         with the x of _draw_row and _draw_cells."""
         g = self._geo()
+        if self.browse:
+            return range((g["right"] - g["x"] - 1) // HOME["pitch"] + 1)
         spec = tokens.DETAIL_ROWS.get(row.items[0].type) if row.items else None
         cw, pw, pitch = (spec["fw"], spec["pw"], spec["pitch"]) if spec else (FW, PW,
                                                                                 tokens.HOME["pitch"])
@@ -435,13 +446,13 @@ class HomeScreen(Screen):
         self._near = False
 
     def _back_rect(self):
-        return pygame.Rect(0, 0, 641, BH)
+        return pygame.Rect(0, 0, tokens.MODE_W, tokens.CANVAS_H if self.browse else BH)
 
     def band(self):
         return self._band
 
     def image_band(self):
-        return self._move_rect() if self.item and self.item.logo else self._row_rect()
+        return self._move_rect() if self.item and (self.item.logo or self.item.type == "channel") else self._row_rect()
 
     def update(self):
         if self.root and self.loader is not None and (
@@ -453,9 +464,9 @@ class HomeScreen(Screen):
         def add(r):
             nonlocal band
             band = r if band is None else band.union(r)
-        if self.slide.active:
+        if self.slide.active or self.scroll.active:
             dirty = True
-            add(self._row_rect())
+            add(self._move_rect() if self.browse else self._row_rect())
         if self.fade_img is not None:
             dirty = True
             add(self._row_rect())
@@ -467,7 +478,7 @@ class HomeScreen(Screen):
             # preload posters for the drawn window and one beyond it; the focused size only
             # for cells on screen; backdrops for +-2
             row = self.row
-            spec = tokens.DETAIL_ROWS.get(it.type)
+            spec = None if self.browse else tokens.DETAIL_ROWS.get(it.type)
             seen = self._on_screen(row)
             for k in range(max(0, row.focus - 2), min(len(row.items), row.focus + 7)):
                 p = row.items[k]
@@ -479,29 +490,35 @@ class HomeScreen(Screen):
                     continue
                 sq = p.type in SQUARE
                 cache.prefetch(p.poster, PW, PW if sq else PH, tokens.GAIN["unfocused"])
-                if near:
-                    cache.prefetch(p.poster, FW, FW if sq else FH, tokens.GAIN["art"])
-                if abs(k - row.focus) == 1:          # the middle size of the focus step
+                if near or (self.browse and k == row.focus - 1):
+                    w, h = HOME["poster_f"] if self.browse else (FW, FH)
+                    cache.prefetch(p.poster, w, w if sq else h, tokens.GAIN["art"])
+                if not self.browse and abs(k - row.focus) == 1:          # the middle size of the focus step
                     cache.prefetch(p.poster, MW, MW if sq else MH, tokens.GAIN["art"])
         if it and self.backdrop:
+            # Live programme minutes can change between wall clock minute boundaries.
+            if it.type == "channel":
+                line = meta_line(it)
+                if line != self._channel_line:
+                    self._channel_line = line
+                    dirty = True
+                    add(self._move_rect())
             row = self.row
-            # Music: the item's own art as the backdrop, else none.
-            ref = it.art if it.type in SQUARE else (it.art or it.poster)
+            # Home leaves the gradient in place when there is no backdrop.
+            ref = (it.art if self.browse or it.type in SQUARE else it.art or it.poster) or None
             waited = anim.now() - self.settle_t
             if self.logo_due():
                 dirty = True
                 add(self._move_rect())
-            if ref is None and self.back_ref is not None and waited >= BACKDROP_WAIT:
-                # A music item with no art: no backdrop, not the last item's.
-                self.back_old, self.back_cur, self.back_ref = None, None, None
-                self.back_fade.set(255)
-                dirty = True
-                add(self._back_rect())
-            elif ref != self.back_ref and waited >= BACKDROP_WAIT:
-                img = cache.get(ref, 641, BH, tokens.GAIN["backdrop"])
-                if img is not None:
-                    self.back_old, self.back_cur, self.back_ref = self.back_cur, img, ref
-                    if self.back_old is not None:
+            if ref != self.back_ref and waited >= (tokens.BASE if self.browse else BACKDROP_WAIT):
+                args = (ref, tokens.MODE_W, BH, tokens.GAIN["backdrop"])
+                img = cache.get(*args) if ref else None
+                failed = ref and self.back_ref and img is None and cache.failed_image(*args)
+                if img is not None or not ref or failed:
+                    self.back_old = (self.back_cur or self.empty_plate) if self.browse else self.back_cur
+                    self.back_ref = ref if img is not None else None
+                    self.back_cur = draw.browse_backdrop(img) if self.browse and img else img
+                    if self.back_old is not None and (self.browse or img):
                         self.back_fade.start(0, 255)
                     else:
                         self.back_fade.set(255)
@@ -512,7 +529,7 @@ class HomeScreen(Screen):
                 for k in (row.focus - 2, row.focus - 1, row.focus + 1, row.focus + 2):
                     if 0 <= k < len(row.items):
                         q = row.items[k]
-                        qref = q.art if q.type in SQUARE else (q.art or q.poster)
+                        qref = q.art if self.browse or q.type in SQUARE else (q.art or q.poster)
                         if qref:
                             cache.prefetch(qref, 641, BH, tokens.GAIN["backdrop"])
                         if abs(k - row.focus) == 1 and q.logo and self.app.settings["title_logos"]:
@@ -531,7 +548,14 @@ class HomeScreen(Screen):
     def draw(self, s):
         self.logo_layer = None
         g = self._geo()
-        if self.backdrop:
+        if self.browse:
+            plate = self.back_cur or self.empty_plate
+            if self.back_fade.active and self.back_old is not None:
+                s.blit(self.back_old, (0, 0))
+                plate.set_alpha(int(self.back_fade.value))
+            s.blit(plate, (0, 0))
+            plate.set_alpha(None)
+        elif self.backdrop:
             if self.back_cur is not None and self.back_fade.active and self.back_old is not None:
                 s.fill(C["bg"])
                 s.blit(self.back_old, (0, 0))
@@ -543,7 +567,7 @@ class HomeScreen(Screen):
                 s.fill(C["bg"])
                 s.blit(self._back_plate(s), (0, 0))
             s.fill(C["bg"], (0, BH, 641, 480 - BH))
-        if not self.embedded:
+        if not self.browse and not self.embedded:
             self.topbar(s, self.name, root=self.root)
         sy = self.safe["top"] + 44 + self.top_extra     # state text: the content's top left
         sw = 640 - self.safe["right"] - g["x"]
@@ -563,6 +587,10 @@ class HomeScreen(Screen):
         it = self.item
         if not it:
             draw.state(s, g["x"], sy, sw, "Nothing here yet")
+            return
+        if self.browse:
+            shelves.paint(self, s, g)
+            self._hints(s)
             return
         # Title steps: with less than 40 px of room, the meta line goes and
         # the title moves down into its place.
@@ -595,12 +623,6 @@ class HomeScreen(Screen):
                 fixed = (code + " • " if code else "") + (" • " + rest if rest else "")
                 name = draw.ellipsize(fonts.style("label")[0], it.title, mw - draw.width(fixed, "label"))
                 meta = " • ".join(p for p in (code, name, rest) if p)
-            src = self.app.sources
-            if src is not None and it.server_id and it.server_id != src.home_id and it.type != "channel":
-                name = src.server_name(it.server_id)
-                line = " • ".join(p for p in (meta, name) if p)
-                if not episode or draw.width(line, "label") <= mw:
-                    meta = line
             draw.text(s, meta, "label", C["text2"], g["x"], g["meta_y"], w=mw, shadow_safe=self.safe)
         if not single_line:
             self._draw_label(s, g)
@@ -608,6 +630,9 @@ class HomeScreen(Screen):
         if self.fade_img is not None and self.row_fade.active:
             self.fade_img.set_alpha(int(self.row_fade.value))
             s.blit(self.fade_img, self._row_rect().topleft)
+        self._hints(s)
+
+    def _hints(self, s):
         if not self.embedded and self.show_hints:
             hints = [("A", "Select"), ("Y", "Search"), ("menu", "Options"), ("B", "Menu")] \
                 if self.is_pad else [("A", "Select"), ("menu", "Options"), ("B", "Panel")]
@@ -810,9 +835,15 @@ class HomeScreen(Screen):
             return
         draw.art_marks(s, it, r)
 
+    def _prepare_background(self):
+        if self.browse:
+            self.empty_plate = draw.browse_backdrop(None)
+        else:
+            self.scrim = draw.home_scrim() if self.backdrop else None
+
     def theme_changed(self):
         """A theme or High Contrast change: the scrim is in bg, and the backdrop
         was cut at the old gain; it loads again at the new one."""
-        self.scrim = draw.home_scrim() if self.backdrop else None
+        self._prepare_background()
         self.back_old, self.back_cur, self.back_ref = None, None, None
         self.back_fade.set(255)

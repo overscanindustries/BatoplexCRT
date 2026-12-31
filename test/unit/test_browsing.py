@@ -34,7 +34,7 @@ def png(surface):
 
 def titles(text):
     # Poster placeholders use the same name in a smaller font.
-    return [c.args[1] for c in text.call_args_list if c.args[2] in ("display", "title", "heading")]
+    return [c.args[1] for c in text.call_args_list if c.args[2] in ("display", "title", "heading", "home_title")]
 
 
 def mark(color="white"):
@@ -95,7 +95,7 @@ class BrowseTests(unittest.TestCase):
 
     def test_logo_bounds_and_fallback(self):
         img = images.fit_logo(mark(), *tokens.LOGO)
-        self.assertEqual(img.get_size(), (300, 100))
+        self.assertEqual(img.get_size(), (292, 100))
         self.assertTrue(img.get_flags() & pygame.SRCALPHA)
         for bad in (mark("black"), pygame.Surface((110, 60)),
                     pygame.Surface((100, 50), pygame.SRCALPHA), mark().subsurface((15, 15, 10, 10))):
@@ -119,18 +119,18 @@ class BrowseTests(unittest.TestCase):
         padded = pygame.Surface((720, 200), pygame.SRCALPHA)
         padded.fill("white", (300, 80, 120, 40))
         img = images.fit_logo(padded, *tokens.LOGO)
-        self.assertEqual(img.get_size(), (300, 100))
+        self.assertEqual(img.get_size(), (292, 100))
         self.assertEqual(img.get_at((150, 50)), pygame.Color("white"))
         self.assertGreater(img.get_at((150, 0)).a, 150)
         self.assertLess(img.get_at((150, 0)).r, 40)
         app.images.kept[(movie_item.logo, *tokens.LOGO)] = img
         home.draw(app.canvas)
         rect = home.logo_layer[1]
-        self.assertEqual(rect.size, (300, 100))
-        self.assertGreaterEqual(rect.top, home.safe["top"] + 24)
+        self.assertEqual(rect.size, (234, 80))
+        self.assertEqual(rect.top, home.safe["top"])
         self.assertLess(rect.bottom, home._geo()["meta_y"])
         for normal, selected in zip(tokens.HOME["poster"], tokens.HOME["poster_f"]):
-            self.assertAlmostEqual(selected / normal, 1.1, delta=0.01)
+            self.assertAlmostEqual(selected / normal, 1.02, delta=0.005)
 
     @patch("batoplex.plex._request")
     def test_logo_fetch_uses_the_series_and_original_server(self, req):
@@ -217,7 +217,7 @@ class BrowseTests(unittest.TestCase):
         with patch.object(draw, "text", wraps=draw.text) as txt:
             home.draw(app.canvas)
             self.assertIn("S1 E1 • Blue Water • 16m left", [c.args[1] for c in txt.call_args_list])
-        self.assertEqual(home.logo_layer[1].height, 100)
+        self.assertEqual(home.logo_layer[1].height, 80)
         app.pre = app.canvas.copy()
         app.comp = app.canvas.copy()
         app.pg, app._mode = pygame, "normal"

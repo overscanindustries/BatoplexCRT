@@ -25,6 +25,8 @@ GAIN = dict(GAIN_BASE)
 
 # (font file key, size, line box, uppercase).
 TYPE = {
+    "home_title": ("bold", 36, 40, False),
+    "home_row": ("bold", 22, 24, False),
     "display": ("bold", 44, 52, False),
     "title":   ("bold", 32, 40, False),
     "heading": ("bold", 24, 28, False),
@@ -45,12 +47,14 @@ FONT_FILES = {
     "rain": "NotoSansJP-Rain.ttf",       # Digital Rain only: 60 glyphs
 }
 
-# Home rhythm. The content chain is anchored to
-# the safe bottom; the gap under the top bar is the only flexible one (minimum hero_top_min).
-# Spacing scale: 4 / 8 / 12 / 20 / 48, all y and heights on the 4 px grid.
+# Home keeps the title, details and active row fixed as the preview scrolls.
+# Embedded rows leave space for the parent screen's controls.
 HOME = {
     "title_w": 360,
-    "poster": (112, 168), "poster_f": (124, 184), "poster_mid": (118, 176),
+    "poster": (112, 168), "poster_f": (114, 172), "poster_radius": 6,
+    "logo": (280, 80), "min_title_h": 56, "preview": 32, "min_preview": 20,
+    "row_spacing": 16, "preview_gap": 8, "meta_gap": 12, "hint_space": 32,
+    "embedded_f": (124, 184), "poster_mid": (118, 176),
     "gap": 20, "pitch": 132,
     "gap_title_meta": 4, "gap_hero_row": 20, "gap_label_row": 12, "row_bottom_inset": 8,
     "hero_top_min": 8,

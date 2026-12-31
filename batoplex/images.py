@@ -109,14 +109,16 @@ def fit_logo(surf, w, h):
     if not box.w or not box.h:
         return None
     surf = surf.subsurface(box)
-    # Plex sizes the whole PNG. Fit its visible contents after trimming the padding.
-    scale = min(tokens.LOGO_MAX_SCALE, w / box.w, h / box.h)
+    # Reserve the shadow before fitting. Preserve the aspect ratio of the ink.
+    scale = min(tokens.LOGO_MAX_SCALE, (w - 4) / box.w, (h - 4) / box.h)
     size = (round(box.w * scale), int(box.h * scale) & ~1)
-    if size[0] < tokens.LOGO_MIN[0] or size[1] < tokens.LOGO_MIN[1]:
+    if size[0] + 4 < tokens.LOGO_MIN[0] or size[1] + 4 < tokens.LOGO_MIN[1]:
         return None
-    # Reserve two pixels for a dark edge on bright backdrops.
-    scale = min((size[0] - 4) / box.w, (size[1] - 4) / box.h)
-    img = pygame.transform.smoothscale(surf, (round(box.w * scale), int(box.h * scale) & ~1))
+    if surf.get_bitsize() < 24:
+        rgba = pygame.Surface(box.size, pygame.SRCALPHA, 32)
+        rgba.blit(surf, (0, 0))
+        surf = rgba
+    img = pygame.transform.smoothscale(surf, size)
     # A small sample bounds the cost even for a large source image.
     sample = pygame.transform.smoothscale(img, (32, 16))
     visible = 0
@@ -127,8 +129,10 @@ def fit_logo(surf, w, h):
                 visible += 1
     if visible < 16:
         return None
-    out = pygame.Surface(size, pygame.SRCALPHA)
-    x, y = img.get_rect(center=out.get_rect().center).topleft
+    # A fixed inset keeps wide marks on the same left edge as compact ones.
+    # Trim unused space so a later width constraint measures the actual logo.
+    out = pygame.Surface((img.get_width() + 4, img.get_height() + 4), pygame.SRCALPHA)
+    x, y = 2, 2
     shade = img.copy()
     shade.fill((0, 0, 0, 200), special_flags=pygame.BLEND_RGBA_MULT)
     for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
@@ -219,6 +223,11 @@ class ImageCache:
                 else:
                     self._request(k)
         return None
+
+    def failed_image(self, ref, w, h, gain):
+        with self.lock:
+            key = self.key(ref, w, h, gain)
+            return key in self.failed and key not in self.pending
 
     def logo_pending(self, ref):
         """Include replies that still need decoding on the display thread."""
@@ -315,6 +324,7 @@ class ImageCache:
                 if not retry:
                     self.failed[k] = time.time()
             else:
+                self.failed.pop(k, None)
                 old = self.mem.pop(k, None)
                 if old is not None:
                     self.mem_bytes -= surf_bytes(old)

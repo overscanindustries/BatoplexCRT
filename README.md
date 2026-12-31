@@ -36,7 +36,8 @@
 
 ### Plex browsing and playback
 
-- Home shows title logos and episode names. Use the item menu to remove a title from Continue Watching.
+- Home shows the selected title and a preview of the next row when space permits. Press Down to move to that row.
+- Open the side panel for Now Playing. Use the item menu to remove a title from Continue Watching.
 - **Settings > Appearance** includes **Title Logos** and **4:3 Only**. Each profile has its own settings.
 - Hold **Left** or **Right** to see a preview while seeking when Plex has preview images.
 

@@ -1,5 +1,5 @@
 """Drawing helpers that follow the interlace rules: even y positions, 2-4 px horizontal
-lines, square corners, text at integer even rows."""
+lines, text at integer even rows."""
 import collections
 import threading
 
@@ -590,7 +590,7 @@ def chip(surf, x, y, label, focused=False, arrow=None, maxw=None, rec=None, ox=0
     return w
 
 
-def art(surf, item, r, img, lines=4):
+def art(surf, item, r, img, lines=4, placeholder=None):
     """The image, or a track fill with the title in list text2, centred. A library tile (Home
     pins) is a raised fill with its name in heading."""
     r = pygame.Rect(r)
@@ -603,7 +603,7 @@ def art(surf, item, r, img, lines=4):
         surf.blit(img, r.topleft)
         return
     surf.fill(C["track"], r)
-    style = "small" if r.w <= 112 else "list"
+    style = placeholder or ("small" if r.w <= 112 else "list")
     lns = wrap(getattr(item, "title", "") or "", style, r.w - 16, lines)
     y = even(r.y + (r.h - 24 * len(lns)) // 2)
     for ln in lns:
@@ -611,7 +611,7 @@ def art(surf, item, r, img, lines=4):
         y += 24
 
 
-def art_marks(surf, item, r):
+def art_marks(surf, item, r, unwatched=True):
     """Unwatched movie or episode with no progress: a 20 px accent corner, top right, backed
     by a 2 px bg keyline so it stays distinct on bright posters. In progress: a 28 px bottom
     scrim and a 4 px bar inset 8. Watched: no mark."""
@@ -622,12 +622,42 @@ def art_marks(surf, item, r):
         surf.blit(sc, (r.x, r.bottom - 28))
         ins = tokens.PROGRESS_INSET
         progress(surf, r.x + ins, r.bottom - ins - tokens.PROGRESS_H, r.w - 2 * ins, frac)
-    elif item.type in ("movie", "episode") and not item.watched:
+    elif unwatched and item.type in ("movie", "episode") and not item.watched:
         k = 20
         pygame.draw.polygon(surf, C["bg"], [(r.right - k - 2, r.y), (r.right, r.y),
                                             (r.right, r.y + k + 2)])
         pygame.draw.polygon(surf, C["accent"], [(r.right - k, r.y), (r.right, r.y),
                                                 (r.right, r.y + k)])
+
+
+def home_poster(surf, item, r, img):
+    """Use one scratch surface per size. Keep the cached artwork unchanged."""
+    radius = tokens.HOME["poster_radius"]
+
+    def make_tile():
+        mask = pygame.Surface(r.size, pygame.SRCALPHA)
+        pygame.draw.rect(mask, "white", mask.get_rect(), border_radius=radius)
+        return mask.copy(), mask
+
+    tile, mask = cached(("home_poster", r.size), make_tile)
+    box = tile.get_rect()
+    tile.fill(C["track"])
+    art(tile, item, box, img, placeholder="small")
+    if item.type == "channel":
+        if item.extra.get("offline"):
+            scrim(tile, box)
+        channel_tag(tile, box, item.extra["number"])
+    art_marks(tile, item, box, unwatched=False)
+    tile.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    surf.blit(tile, r)
+
+
+def home_frame(surf, box):
+    radius = tokens.HOME["poster_radius"]
+    k = tokens.FOCUS_KEYLINE
+    pygame.draw.rect(surf, C["bg"], box.inflate(-2 * k, -2 * k), tokens.FOCUS_OUTLINE,
+                     border_radius=radius)
+    pygame.draw.rect(surf, C["focus"], box, tokens.FOCUS_OUTLINE, border_radius=radius + k)
 
 
 def row_marks(surf, item, state_x, y, title_x, focused=False):
@@ -880,6 +910,42 @@ def gradient_alpha(w, h, color, fn):
             a = max(0.0, min(1.0, fn(x, y)))
             s.fill((*color, int(a * 255)), (x, y, 2, 2))
     return s
+
+
+def browse_backdrop(img):
+    """Prepare one opaque plate per selection. Carry the artwork hue below the image."""
+    import colorsys
+    w, h = tokens.MODE_W, tokens.CANVAS_H
+    top, bottom = C["raised"], C["bg"]
+    if img is not None:
+        src = img if img.get_bitsize() in (24, 32) else img.convert(24)
+        rgb = pygame.transform.average_color(src, consider_alpha=bool(src.get_masks()[3]))[:3]
+        hue, sat, value = colorsys.rgb_to_hsv(*(v / 255 for v in rgb))
+        sat = min(0.65, sat * 1.4)
+        bright = min(0.36, 0.18 + value * 0.30)
+        top = tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue, sat, bright))
+        bottom = tuple(round(c * 255) for c in colorsys.hsv_to_rgb(hue, sat, bright * 0.48))
+    colors = pygame.Surface((2, 2), 0, 32)
+    colors.fill(top)
+    colors.fill(bottom, (0, 1, 2, 1))
+    plate = pygame.transform.smoothscale(colors, (w, h))
+    if img is not None:
+        def shade():
+            # Interpolate a small alpha map to avoid a full canvas loop on first use.
+            small = pygame.Surface((80, 46), pygame.SRCALPHA, 32)
+            for x in range(80):
+                left = 0.82 * min(1, max(0, (56 - x) / 30))
+                for y in range(46):
+                    low = min(1, max(0, (y - 16) / 25))
+                    shade = 1 - (1 - left) * (1 - low)
+                    small.set_at((x, y), (255, 255, 255, round(shade * 255)))
+            return pygame.transform.smoothscale(small, (w, tokens.BACKDROP[1]))
+        mask = cached("browse_shade", shade)
+        tint = mask.copy()
+        tint.blit(plate, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        plate.blit(img, (0, 0))
+        plate.blit(tint, (0, 0))
+    return plate
 
 
 def home_scrim(w=tokens.MODE_W, h=tokens.BACKDROP[1]):

@@ -461,7 +461,9 @@ class LibraryScreen(_LibraryBase):
             else:
                 self._cat_draw(s)
         line = v.focus_line() if isinstance(v, GridView) and not self.in_tabs else None
-        self.topbar(s, line or self.label(self.lib.title), root=self.root, title=bool(line))
+        # Keep the tabs at the same height when the heading is absent.
+        if not isinstance(v, HomeScreen):
+            self.topbar(s, line or self.label(self.lib.title), root=self.root, title=bool(line))
         lift = v.scroll if isinstance(v, GridView) else 0
         if lift < 40:                                 # the tabs slide up with the grid
             clip = s.get_clip()
