@@ -55,7 +55,7 @@ SAVERS = {
          10, None),
     ]),
 }
-NO_MUSIC_ROW = ("weather",)             # Weather plays its own playlist; all others share global During Music
+NO_MUSIC_ROW = ("weather",)             # Weather keeps the forecast on screen
 # The types drawn by a module in batoplex/savers/ (class Saver). Bounce, Entertainment and
 # Digital Rain have their own code in saver.py.
 MODULES = {"stars": "stars", "pong": "pong", "fire": "fire",
@@ -166,11 +166,11 @@ def all_of(settings, kind):
     return d
 
 
-# Values that are not pick lists (the Weather place and playlist): kept beside the options.
-EXTRA = {"weather": ("where", "playlist"), "shuffle": ("set",),
+# Values that are not pick lists (the Weather place): kept beside the options.
+EXTRA = {"weather": ("where",), "shuffle": ("set",),
          "aquarium": ("sp_classic",)}
 # Shuffle's default set: every type but Entertainment (it needs pinned art) and Weather
-# (its network and music).
+# (network requests).
 SHUFFLE_OUT = ("shuffle", "art", "weather")
 
 
@@ -260,7 +260,6 @@ HELP = {
     "music": "What the screen saver shows while music plays",
     "set": "Choose the screen savers Shuffle uses",
     "where": "Type a ZIP code or a city name",
-    "playlist": "A music playlist to play with the weather",
     "bounce.speed": "How fast posters or logos move",
     "rain.speed": "How fast the characters fall",
     "bounce.art": "Bounce your posters or a DVD Video logo",

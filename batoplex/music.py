@@ -117,16 +117,13 @@ class MusicController:
         self.play(stations, index, None)
 
     # ------------------------------------------------------------ session
-    def play(self, items, index, provider, shuffle=False, refill=None, quiet=False):
+    def play(self, items, index, provider, shuffle=False, refill=None):
         """A new session: the queue is items, from items[index]. refill() -> more tracks, on a
-        worker: a radio station asks for more when 3 or fewer are left.
-        quiet: no timeline reports and no scrobbles (the Weather screen saver's playlist:
-        nobody chose these tracks)."""
+        worker: a radio station asks for more when 3 or fewer are left."""
         if self.active:
             self.stop()
         if not items:
             return
-        self.quiet = quiet
         self.refill, self.refilling = refill, False
         self.live = bool(items) and items[0].type == "station"
         self.icy, self.retry_at, self.gone = "", None, None
@@ -608,7 +605,7 @@ class MusicController:
                     self.adv_by = self.clock() + ADVANCE_WAIT_S
 
     def _scrobble(self, t):
-        if self.live or getattr(self, "quiet", False):
+        if self.live:
             return                           # radio makes no reports
         prov, stamp = self.provider, self.stamp()
         # A scrobble that went through tells the app (Home goes stale); the
@@ -617,7 +614,7 @@ class MusicController:
                  lambda e: L.info("music scrobble failed: %s", e))
 
     def _report(self, t, state, pos_s, prov=None, sess=None, wait_s=0.0):
-        if t is None or t.type == "station" or getattr(self, "quiet", False):
+        if t is None or t.type == "station":
             return
         prov, sess = prov or self.provider, sess or self.session_id
         if state == "playing":

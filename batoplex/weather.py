@@ -1,19 +1,16 @@
-"""Weather data for the Weather screen saver. No pygame here.
+"""Weather reports for the screensaver. Requests use no Plex credentials.
 
-Requests (only these leave the box, and only while Weather shows, in its Preview, or when
-the user saves a place):
-- plex.tv/api/v2/geoip: the place of the box's IP, at most once a day (Location Automatic).
-  No token; plex.tv sees the IP, as at each sign-in.
-- geocoding-api.open-meteo.com: the typed ZIP code or city, once, when it is saved.
-- api.open-meteo.com: the forecast for the place (2 decimals, about 1 km), each 30 minutes.
-Open-Meteo is free for non-commercial use, needs no key, and its data is CC BY 4.0; the
-crawl credits it. Its own opener: no Plex header, no token, no client id.
+The selected place determines the forecast, station search area and radar tiles.
+See docs/configuration.md for service and location details.
 """
 import json
+import math
 import os
 import time
 import urllib.parse
 import urllib.request
+from collections import Counter
+from datetime import datetime, timedelta
 
 from . import config, log
 
@@ -29,8 +26,9 @@ GEOIP_S = 24 * 3600
 RETRY_S = (60, 120, 300, 900)  # after a failure; then each 15 minutes
 FAHRENHEIT = {"US", "PR", "GU", "VI", "AS", "MP", "UM", "BS", "BZ", "KY", "LR", "PW", "FM", "MH"}
 CURRENT = ("temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,"
-           "wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,dew_point_2m,is_day")
-HOURLY = "precipitation,precipitation_probability,weather_code"
+           "wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,dew_point_2m,is_day,visibility")
+HOURLY = ("temperature_2m,precipitation_probability,weather_code,"
+          "wind_speed_10m,wind_direction_10m,is_day")
 DAILY = ("weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
          "sunrise,sunset")
 
@@ -48,7 +46,8 @@ WMO = {
     82: ("Heavy Showers", "heavy"), 85: ("Snow Showers", "snow"), 86: ("Snow Showers", "snow"),
     95: ("Thunderstorm", "storm"), 96: ("Storm & Hail", "storm"), 99: ("Storm & Hail", "storm"),
 }
-COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+COMPASS = ("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+           "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")
 
 
 def sky(code, day=True):
@@ -65,9 +64,11 @@ def units_for(country):
 
 
 def wind_text(deg, speed, units):
-    if speed is None or speed < 1:
+    if speed is None:
+        return "--"
+    if speed < 1:
         return "Calm"
-    d = COMPASS[int(((deg or 0) + 22.5) // 45) % 8]
+    d = COMPASS[int((deg + 11.25) // 22.5) % 16] if deg is not None else "VRB"
     unit = "mph" if units == "f" else "km/h"
     return "%s %d %s" % (d, round(speed), unit)
 
@@ -113,8 +114,7 @@ def geocode(text, country=None, opener=None):
 def fetch(place, units, opener=None):
     """The forecast reply for a place, in the units ("f" or "c")."""
     q = {"latitude": place["lat"], "longitude": place["lon"], "current": CURRENT,
-         "hourly": HOURLY, "daily": DAILY, "timezone": "auto", "forecast_days": 4,
-         "forecast_hours": 8}
+         "hourly": HOURLY, "daily": DAILY, "timezone": "auto", "forecast_days": 4}
     if units == "f":
         q.update(temperature_unit="fahrenheit", wind_speed_unit="mph",
                  precipitation_unit="inch")
@@ -131,7 +131,8 @@ def cache_path():
 def load_cache(path=None):
     try:
         with open(path or cache_path()) as f:
-            return json.load(f)
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -153,8 +154,98 @@ def _day_name(iso):
     return time.strftime("%A", t)
 
 
-def _part(hi_lo, value, units):
-    return "%s near %d" % (hi_lo, round(value))
+def _period(title, records, units):
+    """Use sustained changes in the hourly outlook to describe the part of day."""
+    def values(key):
+        return [r[key] for r in records if r.get(key) is not None]
+
+    phrases = []
+    day = bool(records[0].get("is_day", 1))
+    codes = values("weather_code")
+    if codes:
+        middle = len(codes)//2
+        first = Counter(codes[:max(1, middle)]).most_common(1)[0][0]
+        last = Counter(codes[middle:]).most_common(1)[0][0]
+        if len(codes) >= 4 and codes[-2] == codes[-1] and (not day or last == first):
+            last = codes[-1]
+        early, late = sky(first, day)[0], sky(last, day)[0]
+        if len(codes) >= 4 and early != late:
+            samples = [r for r in records if r.get("weather_code") is not None]
+            changed = next(r for r in samples[middle:] if r["weather_code"] == last)
+            hour = datetime.fromisoformat(changed["time"]).hour
+            when = ("toward daybreak" if not day and 4 <= hour < 10 else
+                    "after midnight" if hour < 6 else "in the morning" if hour < 12 else
+                    "in the afternoon" if hour < 18 else "in the evening")
+            if late == "Fog":
+                condition = f"{early} early. Areas of fog developing {when}."
+            elif early == "Fog":
+                condition = f"Areas of fog early. {late} {when}."
+            else:
+                condition = f"{early} early, then {late.lower()} {when}."
+        else:
+            condition = sky(Counter(codes).most_common(1)[0][0], day)[0] + "."
+        phrases.append(condition)
+    pop = values("precipitation_probability")
+    if pop and max(pop) >= 20:
+        phrases.append("Chance of precipitation %d percent." % round(max(pop), -1))
+    temps = values("temperature_2m")
+    if temps:
+        value = round(max(temps) if day else min(temps))
+        if units == "f" and value >= 10:
+            part = ("lower" if value % 10 < 4 else "mid" if value % 10 < 7 else "upper")
+            phrases.append(f"{'Highs' if day else 'Lows'} in the {part} {value//10*10}s.")
+        else:
+            phrases.append(f"{'High' if day else 'Low'} near {value}.")
+    winds = values("wind_speed_10m")
+    if winds:
+        names = ("North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest")
+        directions = [names[int((d + 22.5) // 45) % 8] for d in values("wind_direction_10m")]
+        direction = Counter(directions).most_common(1)[0][0] + " " if directions else ""
+        low, high = round(min(winds)), round(max(winds))
+        speed = str(high) if high == low else "%d to %d" % (low, high)
+        if high == 0:
+            phrases.append("Calm.")
+        elif high <= (5 if units == "f" else 8):
+            phrases.append("Light %swinds." % direction.lower())
+        else:
+            phrases.append("%swinds %s %s." % (direction, speed, "mph" if units == "f" else "km/h"))
+    return title, " ".join(phrases)
+
+
+def forecast_pages(reply, units):
+    """Group the next 36 hours by daylight at the selected location."""
+    hourly = reply.get("hourly") or {}
+    times = hourly.get("time") or []
+    stamp = (reply.get("current") or {}).get("time")
+    if not stamp or not times:
+        return []
+    start = datetime.fromisoformat(stamp)
+    groups = []
+    for i, iso in enumerate(times):
+        dt = datetime.fromisoformat(iso)
+        if not start <= dt < start + timedelta(hours=36):
+            continue
+        record = {key: seq[i] for key, seq in hourly.items() if isinstance(seq, list) and i < len(seq)}
+        day = record.get("is_day")
+        if day is None:
+            day = record["is_day"] = 6 <= dt.hour < 18
+        if not groups or groups[-1][1][-1]["is_day"] != day:
+            title = dt.strftime("%A") if day else dt.strftime("%A Night")
+            if dt.date() == start.date() or (not groups and not day):
+                title = "Today" if day else ("Overnight" if dt.hour < 12 else "Tonight")
+            groups.append((title, []))
+        groups[-1][1].append(record)
+    if len(groups) == 1:  # Polar day or night.
+        title, records = groups[0]
+        half = len(records) // 2
+        groups = [(title, records[:half]), ("Later", records[half:])]
+    periods = [_period(title, records, units) for title, records in groups if records]
+    periods = [p for p in periods if p[1]]
+    # Let the longer narrative occupy its own page.
+    mid = (len(periods) + 1) // 2
+    if len(periods) == 3 and len(periods[0][1]) > len(periods[-1][1]):
+        mid = 1
+    return [page for page in (periods[:mid], periods[mid:]) if page]
 
 
 def local_forecast(reply):
@@ -162,16 +253,20 @@ def local_forecast(reply):
     d = reply.get("daily") or {}
     cur = reply.get("current") or {}
     days = d.get("time") or []
-    if len(days) < 3:
+    if len(days) < 3 or any(len(d.get(k) or []) < 2 for k in
+                            ("weather_code", "temperature_2m_max", "temperature_2m_min")):
         return []
     out = []
     day = bool(cur.get("is_day", 1))
     order = [("Today", 0, "max"), ("Tonight", 0, "min"), ("Tomorrow", 1, "max")] if day else \
         [("Tonight", 0, "min"), ("Tomorrow", 1, "max"), ("Tomorrow Night", 1, "min")]
     for title, k, which in order:
-        text, _ic = sky(d["weather_code"][k], which == "max")
         t = d["temperature_2m_%s" % which][k]
-        pop = (d.get("precipitation_probability_max") or [0] * 4)[k] or 0
+        if t is None or d["weather_code"][k] is None:
+            continue
+        text, _ic = sky(d["weather_code"][k], which == "max")
+        chances = d.get("precipitation_probability_max") or []
+        pop = (chances[k] or 0) if len(chances) > k else 0
         line = "%s. %s %d." % (text, "High" if which == "max" else "Low", round(t))
         if pop >= 30:
             line += " Chance of precipitation %d percent." % (round(pop / 10.0) * 10)
@@ -185,6 +280,9 @@ def extended(reply):
     days = d.get("time") or []
     out = []
     for k in range(1, min(4, len(days))):
+        if any(len(d.get(key) or []) <= k or d[key][k] is None
+               for key in ("weather_code", "temperature_2m_max", "temperature_2m_min")):
+            continue
         text, ic = sky(d["weather_code"][k])
         out.append((_day_name(days[k])[:3].upper(), text, ic,
                     round(d["temperature_2m_max"][k]), round(d["temperature_2m_min"][k])))
@@ -199,7 +297,6 @@ GRID_HOURS = 6
 def fetch_grid(place, units, opener=None):
     """The precipitation forecast for the next hours on a grid around the place, in one call:
     {"hours": ["2 PM", ...], "cells": [rows][cols][hours]} (inch or mm)."""
-    import math
     cols, rows = GRID
     dlon = GRID_STEP / max(0.2, math.cos(math.radians(place["lat"])))
     lats, lons = [], []
@@ -216,40 +313,54 @@ def fetch_grid(place, units, opener=None):
         d = [d]
     cells = [[None] * cols for _ in range(rows)]
     for i, loc in enumerate(d[:rows * cols]):
-        cells[i // cols][i % cols] = [v or 0 for v in (loc.get("hourly") or {}).get(
-            "precipitation", [])]
-    times = ((d[0].get("hourly") or {}).get("time") or [])[:GRID_HOURS]
+        cells[i // cols][i % cols] = (loc.get("hourly") or {}).get("precipitation") or []
+    times = ((d[0].get("hourly") or {}).get("time") or [])[:GRID_HOURS] if d else []
     hours = [time.strftime("%I %p", time.strptime(t, "%Y-%m-%dT%H:%M")).lstrip("0")
              for t in times]
     return {"hours": hours, "cells": cells}
 
 
-# Radar-style levels of one hour's amount (mm): 0 = none, then 1 (light) to 5 (heavy).
-LEVELS_MM = (0.1, 0.5, 2.0, 5.0, 10.0)
+# Radar-style levels of one hour's amount (mm): 0 = none, then 1 (light) to 6 (heavy).
+LEVELS_MM = (0.1, 0.5, 2.0, 5.0, 10.0, 20.0)
+NO_SAMPLE = len(LEVELS_MM) + 1
 
 
 def grid_frames(grid, units, nx, ny):
-    """The grid interpolated to nx x ny cells for each hour: [bytes] of levels 0-5, row by
-    row (worker thread; no pygame)."""
+    """Return one frame per hour. None means that the entire hour has no samples."""
+    def blend(a, b, weight):
+        # An exact sample remains valid even if the adjacent sample is missing.
+        if weight == 0:
+            return a
+        if weight == 1:
+            return b
+        if a is None or b is None:
+            return None
+        return a + (b - a) * weight
+
     cells = grid["cells"]
     rows, cols = len(cells), len(cells[0])
     k_mm = 25.4 if units == "f" else 1.0
     out = []
     for k in range(len(grid["hours"])):
-        def v(r, c):
-            a = cells[r][c] or []
-            return (a[k] if k < len(a) else 0) * k_mm
+        values = [[a[k] if a and k < len(a) else None for a in row] for row in cells]
+        if not any(v is not None for row in values for v in row):
+            out.append(None)
+            continue
         buf = bytearray(nx * ny)
         for j in range(ny):
             fy = j / (ny - 1) * (rows - 1)
             r0 = min(rows - 2, int(fy))
             wy = fy - r0
+            row = [blend(a, b, wy) for a, b in zip(values[r0], values[r0 + 1])]
             for i in range(nx):
                 fx = i / (nx - 1) * (cols - 1)
                 c0 = min(cols - 2, int(fx))
                 wx = fx - c0
-                val = (v(r0, c0) * (1 - wx) + v(r0, c0 + 1) * wx) * (1 - wy) + \
-                    (v(r0 + 1, c0) * (1 - wx) + v(r0 + 1, c0 + 1) * wx) * wy
+                val = blend(row[c0], row[c0 + 1], wx)
+                if val is None:
+                    buf[j * nx + i] = NO_SAMPLE
+                    continue
+                val *= k_mm
                 lv = 0
                 for lim in LEVELS_MM:
                     if val >= lim:

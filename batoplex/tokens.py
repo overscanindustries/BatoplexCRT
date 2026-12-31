@@ -37,6 +37,7 @@ TYPE = {
 }
 
 FONT_FILES = {
+    "weather": "LiberationSans-Bold.ttf",
     "cond_bold": "BarlowCondensed-Bold.ttf",
     "cond_semi": "BarlowCondensed-SemiBold.ttf",
     "semi": "Barlow-SemiBold.ttf",
@@ -106,4 +107,37 @@ FPS = 60
 
 # Fill C with Stock (theme does not import tokens at its top, so this is not circular).
 from . import theme as _theme  # noqa: E402
+
 C.update(_theme.colors())
+
+# Weather uses its own station colors, independent of the menu theme.
+WEATHER = {
+    "safe": (48, 40, 552, 404),
+    "header": 58, "footer": 34, "bevel": 14, "orbit": 4,
+    "logo": (100, 78), "logo_radius": 20, "logo_inset": 6,
+    "title_gap": 20, "clock_width": 156, "clock_inset": 34,
+    "panel_left": 14, "panel_right": 16, "row_pitch": 42, "column_gap": 12,
+    "white": (232, 232, 222), "yellow": (231, 205, 81), "shadow": (6, 5, 18),
+    "sky": ((21, 8, 65), (35, 17, 78)), "gold": ((222, 80, 24), (63, 25, 54)),
+    "sides": ((50, 19, 79), (228, 94, 16)), "panel": ((20, 38, 84), (23, 45, 78)),
+    "rim": (48, 102, 182), "band": ((27, 48, 110), (21, 47, 97)),
+    "silver": (188, 190, 205),
+    "map": [(22, 52, 122), (83, 83, 91), (153, 150, 141), (12, 12, 25), (25, 39, 77), (83, 83, 91)],
+    "regional": [(20, 54, 126), (96, 94, 100), (96, 94, 100), (3, 4, 14), (17, 26, 49), (6, 6, 19)],
+    "cards": ((145, 156, 235), (24, 49, 212), (7, 15, 74)),
+    "radar_header": ((150, 84, 148), (64, 28, 97)),
+    "sunrise": ((83, 31, 65), (201, 83, 28)), "moon_sky": ((62, 60, 66), (44, 43, 52)),
+    "lunar": ((132, 131, 144), (231, 230, 223)), "earthshine": ((12, 9, 33), (36, 31, 63)),
+    "cloud": ((160, 163, 176), (205, 205, 204), (233, 232, 225)),
+    "rain": ((53, 68, 142), (55, 92, 170), (57, 142, 201), (91, 195, 222),
+             (116, 218, 220), (67, 165, 197), (61, 109, 176)),
+    "sun": ((229, 116, 8), (235, 209, 21), (235, 234, 141)),
+    "fog": ((96, 96, 108), (207, 205, 192), (235, 232, 209)),
+    "crawl_size": 26, "crawl_aspect": 1.30, "crawl_speed": 60, "crawl_gap": 26, "crawl_fade": 14,
+    "regional_height": 308, "travel_rows": 4, "travel_symbol": 56,
+    "travel_sky": ((14, 65, 114), (5, 12, 65)),
+    "station_rows": 7, "station_extra": 6, "moon_size": 94,
+    "blue": (28, 49, 123), "red": (177, 52, 52),
+    "radar": [(73, 222, 63), (18, 134, 40), (232, 221, 49), (234, 127, 30),
+              (215, 43, 28), (130, 15, 25)],
+}

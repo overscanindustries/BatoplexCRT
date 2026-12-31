@@ -1488,20 +1488,6 @@ class App:
         self.music.play(items, index, prov, shuffle=shuffle, refill=refill)
         self.open_now_playing()
 
-    def play_quiet(self, items):
-        """Music with no Now Playing and no reports (the Weather saver's playlist). Returns
-        the music session id, or None when nothing started."""
-        if not items or self.playing or self.music.active:
-            return None
-        servers = {i.server_id for i in items}
-        if len(servers) > 1:
-            from .sources import Router
-            prov = Router(self.sources)
-        else:
-            prov = self.provider_for(items[0])
-        self.music.play(items, 0, prov, shuffle=True, quiet=True)
-        return self.music.session_id
-
     def music_accepts(self, items, session=None):
         from .screens.actions import music_accepts
         return music_accepts(self, items, session)
@@ -1609,9 +1595,7 @@ class App:
                     and all([self.saver.rare(1 if a in ("rb", "right") else -1) for a in fresh]):
                 self.inputs.flush()
                 return
-        # Quit and the media keys pass (a media key wakes the screen and also acts). The
-        # saver closes first: music it started (Weather) stops, and then a media key has no
-        # music to act on and is dropped, not turned into OK on the screen under it.
+        # Quit and active media keys also act after the screen saver closes.
         self.drop_saver()
         keep = [(a, r) for a, r in self.inputs.queue
                 if a == "quit" or (self.music.active and a in MEDIA_KEYS)]
@@ -1641,7 +1625,7 @@ class App:
             self.start_saver()
 
     def drop_saver(self):
-        """The screensaver ends: it stops what it started (the Weather playlist)."""
+        """Close the screen saver."""
         sv, self.saver = self.saver, None
         if sv is not None:
             try:

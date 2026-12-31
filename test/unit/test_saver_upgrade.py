@@ -115,14 +115,14 @@ class TestSaverUpgrade(unittest.TestCase):
         self.assertEqual(saved["screensaver_music"], "album")
         self.assertEqual(saved["saver_opts"], {"rain": {"size": "large"}})
 
-    def test_weather_place_and_playlist_callbacks(self):
+    def test_weather_place_survives_playlist_removal(self):
         from batoplex import inputs
         from batoplex.screens.saverset import CustomizeScreen
-        st, path = settings_with({"screensaver_type": "weather"})
+        st, path = settings_with({"screensaver_type": "weather",
+                                  "saver_opts": {"weather": {"playlist": {"id": "1"}}}})
         stack = []
         app = SimpleNamespace(settings=st, saved=lambda ok: self.assertTrue(ok),
-                              stack=stack, push=stack.append, pop=stack.pop,
-                              sources=SimpleNamespace(has_playlists=lambda: True))
+                              stack=stack, push=stack.append, pop=stack.pop)
         page = CustomizeScreen(app, "weather")
         stack.append(page)
         page.handle(inputs.RIGHT)
@@ -134,15 +134,10 @@ class TestSaverUpgrade(unittest.TestCase):
         prompt.on_done("Chicago")
         from batoplex import draw
         self.assertEqual(page.rows()[1][3], draw.with_chevron("Chicago"))
-        page.focus = 3
-        tracklist = SimpleNamespace(id="1", server_id="A", title="Jazz", type="playlist")
-        page.run_bg = lambda work, done, fail: done(([tracklist], 0, 1))
-        page.handle(inputs.OK)
-        menu = stack[-1]
-        menu.handle(inputs.DOWN)
-        menu.handle(inputs.OK)
-        self.assertEqual(saveropts.extra(config.Settings(path), "weather", "playlist"),
-                         {"id": "1", "server_id": "A", "title": "Jazz"})
+        self.assertNotIn("playlist", [row[1] for row in page.rows()])
+        saved = config.Settings(path)["saver_opts"]["weather"]
+        self.assertEqual(saved["where"]["name"], "Chicago")
+        self.assertNotIn("playlist", saved)
 
     def test_type_picker_cancel_accept_and_off_timer(self):
         from batoplex import inputs

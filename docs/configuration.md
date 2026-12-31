@@ -74,7 +74,7 @@ Open **Settings > Screen Saver**. New installs default to **Aquarium** after 5 m
 
 - Press **Left** / **Right** on **Type** to cycle savers, or press **A** for a list with live previews (**A** accepts, **B** cancels).
 - **Start After** offers **Off**, **1 Minute**, **3 Minutes**, **5 Minutes**, **10 Minutes**, **15 Minutes**, or **30 Minutes**. You can still customize savers and use **Preview Full Screen** when the timer is off.
-- **During Music** is a global setting choosing **Visualizer**, **Album Art**, or **Screen Saver** across all savers including **Shuffle**. **Weather** plays its own selected playlist. **Preview Full Screen** always shows the selected saver even while music is playing.
+- **During Music** is a global setting choosing **Visualizer**, **Album Art**, or **Screen Saver** across all savers including **Shuffle**. **Weather** keeps its forecast on the screen. **Preview Full Screen** always shows the selected saver even while music is playing.
 
 > Upgrading from an earlier version keeps your previous screen saver. **Starfield** replaces the retired Polygons and Tunnel savers (and replaces them in Shuffle if nothing else was selected).
 
@@ -101,11 +101,57 @@ The planted tank includes two red shrimp, two blue shrimp, and a mystery snail. 
 - **Digital Rain** — Controls for **Color**, **Speed**, **Density**, **Text Size**, and **Characters**.
 - **Library Art** — Rotating artwork from pinned libraries with the clock and title.
 - **Flying Objects** — Toasters, TVs, or both.
-- **Weather** — Local forecast using **Automatic** location or a manual **City or ZIP**, with an optional music playlist.
+- **Weather** — Local forecast using **Automatic** location or a manual **City or ZIP**, with regional conditions, a 36-hour forecast, an extended forecast and local radar.
 - **Shuffle** — Rotates savers every 5, 10, or 30 minutes (at least one saver must stay on; Library Art and Weather are off by default).
 - **3D Maze**, **Fireplace**, **Night City**, **Pong**, and **Starfield** — Ready out of the box with no extra options.
 
-**Weather privacy:** **Automatic** location uses the network address seen by `plex.tv`. Saving a manual location sends your city or ZIP to [Open-Meteo](https://open-meteo.com). Forecast requests send coordinates rounded to two decimal places and never include a Plex token.
+### Weather
+
+Weather shows ten pages in three minutes when city forecasts are available for a United States location.
+Other locations and incomplete city forecasts use eight pages in two minutes.
+Each page lasts 15 seconds except for the 45-second Travel Forecast.
+
+1. **Current Conditions** shows the local report. An arrow shows the pressure trend when a local station reports it.
+2. **Latest Observations** shows seven nearby cities in alphabetical order.
+   After four seconds, the list scrolls to show up to six more cities. Short lists stay still.
+3. **Regional Observations** shows temperatures and weather symbols on a map.
+4. **Local Forecast** starts the forecast for the next 36 hours.
+5. **Local Forecast** continues with the later periods.
+6. **Extended Forecast** shows the next three days.
+7. **Almanac** shows sunrise and sunset for two days and the next four moon phases.
+   The bottom line shows normal and record temperatures when a nearby station supplies them for that date.
+8. **Travel Forecast** scrolls through up to 24 cities. It shows low and high temperatures and a weather symbol for each city.
+9. **Forecast for** the selected day shows regional highs and weather symbols on a map.
+10. **Local Radar** uses the full screen.
+
+The two city forecasts use today before local noon and tomorrow after local noon.
+Both pages require at least 12 travel reports and three regional reports.
+
+The clock shows local time. The bottom line scrolls from right to left across page changes.
+It includes current readings, forecast text and available climate records. Local Radar replaces the clock and the bottom line.
+
+The radar shows the newest image first. It plays up to six images three times and stops on the newest image. The time shows when the service generated each image.
+When radar is unavailable, **Precipitation Forecast** shows hourly predictions on a grid.
+**No Report Available** indicates missing data.
+
+**Location and network requests**
+
+- **Automatic** uses the network address that `plex.tv` sees. Batoplex saves the result for one day.
+- When you save a manual location, Batoplex sends your city or ZIP code to Open-Meteo.
+- Forecast and radar requests use coordinates rounded to two decimal places. Station requests specify the surrounding area.
+- For United States locations, one request includes the coordinates of the travel cities and up to 12 regional cities.
+- Climate requests use a station code. Moon phase requests use a date.
+- These requests do not include your Plex token. Weather does not start or stop music.
+
+**Sources and licenses**
+
+- [Open-Meteo](https://open-meteo.com/) supplies forecasts and location search under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+  Batoplex summarizes hourly forecasts and interpolates precipitation values.
+- The [Aviation Weather Center](https://aviationweather.gov/data/api/) supplies regional station reports.
+- The [National Weather Service](https://api.weather.gov/products/types/CLI) supplies daily climate reports for United States stations.
+- The [United States Naval Observatory](https://aa.usno.navy.mil/data/MoonPhases) supplies moon phases. Batoplex converts each event to the local date.
+- [RainViewer](https://www.rainviewer.com/) supplies radar images. Batoplex changes the colors and resolution for television.
+- The [map credits](../art/NOTICE.md) identify the sources for roads, borders, coastlines and cities.
 
 ## Playback menu
 

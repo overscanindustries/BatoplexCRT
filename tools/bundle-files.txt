@@ -66,6 +66,8 @@ art/saver/tv.png
 art/saver/vehicles.png
 art/saver/wall_fresh.png
 art/saver/wall_reef.png
+art/saver/weather-logo.jpeg
+art/saver/weather.zip
 art/theme-preview.png
 batoplex/__main__.py
 batoplex/account.py
@@ -107,6 +109,8 @@ batoplex/savers/planted.py
 batoplex/savers/pong.py
 batoplex/savers/stars.py
 batoplex/savers/weather.py
+batoplex/savers/weatherart.py
+batoplex/savers/weatherfont.py
 batoplex/schedule.py
 batoplex/screens/__init__.py
 batoplex/screens/actions.py
@@ -148,12 +152,16 @@ batoplex/tracks.py
 batoplex/visualizer.py
 batoplex/watchlist.py
 batoplex/weather.py
+batoplex/weatherdata.py
+batoplex/weathermap.py
 docs/install.md -> INSTALL.md
 fonts/Barlow-Bold.ttf
 fonts/Barlow-SemiBold.ttf
 fonts/BarlowCondensed-Bold.ttf
 fonts/BarlowCondensed-SemiBold.ttf
+fonts/LiberationSans-Bold.ttf
 fonts/NotoSansJP-Rain.ttf
+fonts/OFL-Liberation.txt
 fonts/OFL-NotoSansJP.txt
 fonts/OFL.txt
 launcher/Batoplex.sh

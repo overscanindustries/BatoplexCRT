@@ -63,6 +63,7 @@ class PreviewBox:
     def close(self):
         if self.sv is not None:
             self.sv.held = False
+            self.sv.close()
         self.sv, self.key = None, None
 
     def update(self, size):
@@ -275,8 +276,6 @@ class CustomizeScreen(_SaverPage):
     def open_action(self, key):
         if key == "where":
             self._ask_place()
-        elif key == "playlist":
-            self._pick_playlist()
         elif key == "set":
             self.app.push(shuffle_set_screen(self.app))
         elif key == "restore":
@@ -295,10 +294,6 @@ class CustomizeScreen(_SaverPage):
                 where = saveropts.extra(st, kind, "where") or {}
                 lbl = "Searching…" if self.geocoding else (where.get("name") or "Not Set")
                 out.append(("action", "where", "City or ZIP", draw.with_chevron(lbl)))
-        if kind == "weather":
-            pl = saveropts.extra(st, kind, "playlist") or {}
-            out.append(("action", "playlist", "Music Playlist",
-                        draw.with_chevron(pl.get("title") or "None")))
         if kind == "shuffle":
             n = len(saveropts.shuffle_set(st))
             out.append(("action", "set", "Screen Savers",
@@ -354,34 +349,6 @@ class CustomizeScreen(_SaverPage):
         self.app.saved(st.save())
         self.box.allow_fetch = True
         self.box.key = None
-
-    def _pick_playlist(self):
-        src = getattr(self.app, "sources", None)
-        if src is None or not src.has_playlists():
-            self.app.toast("No music playlists")
-            return
-
-        def done(res):
-            if self not in self.app.stack:
-                return
-            items = [p for p in res[0] if p.type == "playlist"]
-            if not items:
-                self.app.toast("No music playlists")
-                return
-            rows = [("None", lambda: self._set_playlist(None))]
-            rows += [(p.title, lambda p=p: self._set_playlist(p)) for p in items]
-            from .menu import MenuScreen
-            self.app.push(MenuScreen(self.app, self, "Music Playlist", rows))
-
-        def fail(e):
-            self.app.toast("Can't load playlists")
-        self.run_bg(lambda: src.playlists("audio", self.app.settings), done, fail)
-
-    def _set_playlist(self, playlist):
-        st = self.app.settings
-        saveropts.put_extra(st, "weather", "playlist", None if playlist is None else {
-            "id": playlist.id, "server_id": playlist.server_id, "title": playlist.title})
-        self.app.saved(st.save())
 
     def _confirm_restore(self):
         from .system import ConfirmDialog

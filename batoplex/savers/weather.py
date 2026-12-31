@@ -1,283 +1,172 @@
-"""Weather: the local forecast in the look of the early-1990s cable weather
-channel: a deep purple sky band, an orange title tab with a slant, a navy panel in a bright
-blue bevel, and a blue crawl band. The frame, the icons and the logo are drawn new in code
-(colours and layout measured from the open-source WeatherStar 4000+ recreation, MIT; none of
-its images or fonts are used). Text: the shipped Barlow fonts with drop shadows.
-
-Pages, 10 s each: Current Conditions, Local Forecast, Extended Forecast, Precipitation (a
-forecast grid, not radar). No data: "No Report Available"; the crawl and the clock still run.
-
-Path C: the app's frame filter runs. A page change is one full pass; each field redraws only
-the crawl band and, each second, the clock (band passes). Burn-in: the frame is fixed, so the
-whole picture moves on the Orbit loop (2 screen px each 30 s).
-"""
+"""Local Weather. A local forecast with optional travel and regional forecasts."""
 import math
 import threading
 import time
+from collections import deque
+from datetime import date, datetime, timedelta
 
 import pygame
 
-from .. import fonts, log, weather
+from .. import draw, lineup, log, schedule, tokens, weather, weatherdata, weathermap
+from ..tokens import WEATHER as W
 from . import Orbit
+from .weatherart import (
+    ANIMATED,
+    GOLD,
+    WHITE,
+    card,
+    frame,
+    gradient,
+    icon,
+    lunar,
+    shield,
+    station,
+)
+from .weatherfont import measure, text
 
 L = log.get("weather")
-
-W, H = 641, 480
-PAGE_S = 10.0
-CRAWL_PX = 2                   # each 2-field slot
-TOP = (28, 10, 87)
-TAB_TOP, TAB_BOT = (188, 89, 4), (74, 34, 62)
-SIDE_TOP, SIDE_BOT = (49, 20, 80), (192, 92, 3)
-PANEL = (33, 40, 90)
-BEVEL_OUT = (38, 82, 178)
-CRAWL = (35, 50, 112)
-YELLOW = (232, 222, 48)
-WHITE = (230, 230, 230)
-SHADOW = (8, 8, 16)
-PANEL_R = pygame.Rect(52, 90, 532, 309)
-CRAWL_R = pygame.Rect(0, 403, W, 77)
-CLOCK_R = pygame.Rect(440, 30, 190, 60)
-ICON_CUR = pygame.Rect(112, 260, 112, 100)
-ICON_EXT = pygame.Rect(88, 140, 464, 92)
+PAGE_S, TRAVEL_S = 15, 45
+HOLD_S, ROW_S, SCROLL_FPS = 4, 1.5, 60
+# Eight television fields per palette step. Seven steps complete a cycle.
+PALETTE_HZ = 60 / 8
+TITLES = {"current": ("Current", "Conditions"), "regional": ("Regional", "Observations"),
+          "local": ("Local Forecast",), "later": ("Local Forecast",),
+          "extended": ("Extended Forecast",), "radar": ("Local", "Radar"),
+          "precip": ("Precipitation", "Forecast"), "none": ("Local Forecast",),
+          "travel": ("Travel Forecast",), "outlook": ("Forecast for",),
+          "latest": ("Latest", "Observations"), "almanac": ("Almanac",)}
 
 
-def _mix(a, b, k):
-    return tuple(int(x + (y - x) * k) for x, y in zip(a, b))
+def radar_index(count, age):
+    """Show the latest scan first. Play three sweeps and hold the last scan."""
+    last = count-1
+    sweep, step = divmod(int(age*1000) // 350, 4+last)
+    return last if sweep >= 3 or step < 4 else step-4
 
 
-FIXED = 0.75                   # the fixed frame at 75 %: no channel above about 141 (burn-in)
+class Crawl:
+    """Keep visible sentences intact. New reports enter at the right edge."""
+
+    def __init__(self, size):
+        self.width, self.height = size
+        self.visible = deque()
+        self.offset = -W["crawl_fade"]
+        self.next = 0
+        self.tick = None
+        self.layer = pygame.Surface(size, pygame.SRCALPHA)
+        fade = W["crawl_fade"]
+        self.mask = pygame.Surface((fade, self.height), pygame.SRCALPHA)
+        for x in range(fade):
+            self.mask.fill((255, 255, 255, round(255*x/(fade-1))), (x, 0, 1, self.height))
+        self.reverse = pygame.transform.flip(self.mask, True, False)
+
+    def _strip(self, line):
+        size, aspect = W["crawl_size"], W["crawl_aspect"]
+        message = line.rstrip(".") + "..."
+        width = measure(message, size, aspect) + 4
+        strip = pygame.Surface((width + W["crawl_gap"], self.height), pygame.SRCALPHA)
+        text(strip, message, size, 0, self.height//2, width, WHITE, "left", aspect)
+        return strip
+
+    def advance(self, now, lines):
+        # Derive position from the field clock. A delayed frame cannot slow the crawl.
+        tick = round(now * W["crawl_speed"])
+        if self.tick == tick:
+            return False
+        if self.tick is not None:
+            self.offset += max(0, tick-self.tick)
+        self.tick = tick
+        while self.visible and self.offset >= self.visible[0].get_width():
+            self.offset -= self.visible.popleft().get_width()
+        if not self.visible and self.offset > 0:
+            self.offset = 0
+        right = sum(item.get_width() for item in self.visible) - self.offset
+        while right < self.width:
+            strip = self._strip(lines[self.next % len(lines)])
+            self.visible.append(strip)
+            self.next = (self.next+1) % len(lines)
+            right += strip.get_width()
+        return True
+
+    def draw(self, s, rect):
+        self.layer.fill((0, 0, 0, 0))
+        x = -self.offset
+        for strip in self.visible:
+            self.layer.blit(strip, (x, 0))
+            x += strip.get_width()
+        self.layer.blit(self.mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        self.layer.blit(self.reverse, (self.width-W["crawl_fade"], 0), special_flags=pygame.BLEND_RGBA_MULT)
+        s.blit(self.layer, rect)
 
 
-def chrome():
-    """The fixed frame of every page, dimmed to FIXED (it never changes; the panel text and
-    the crawl do), with 8 px more on each side (its edges copied out), so an Orbit move
-    never shows a bare strip. Blit it at (ox - 8, oy - 8)."""
-    s = _chrome()
-    big = pygame.Surface((W + 16, H + 16))
-    big.blit(s, (8, 8))
-    for x in range(8):                                        # left and right edges
-        big.blit(s, (x, 8), (0, 0, 1, H + 8))
-        big.blit(s, (W + 8 + 8 + x - 8, 8), (W + 7, 0, 1, H + 8))
-    for y in range(8):                                        # top and bottom rows
-        big.blit(big, (0, y), (0, 8, W + 16, 1))
-        big.blit(big, (0, H + 8 + y), (0, H + 7, W + 16, 1))
-    return big
-
-
-def _chrome():
-    s = pygame.Surface((W + 8, H + 8))
-    s.fill(TOP)
-    for y in range(30, 90):                                   # the title tab, slanted
-        k = (y - 30) / 59.0
-        right = int(500 - 50 * k)
-        s.fill(_mix(TAB_TOP, TAB_BOT, k), (0, y, right, 1))
-    for y in range(90, 399):                                  # the sides
-        c = _mix(SIDE_TOP, SIDE_BOT, (y - 90) / 308.0)
-        s.fill(c, (0, y, 52, 1))
-        s.fill(c, (584, y, W + 8 - 584, 1))
-    for i in range(16):                                       # the bevel
-        c = _mix(BEVEL_OUT, PANEL, i / 16.0)
-        pygame.draw.rect(s, c, PANEL_R.inflate(-2 * i, -2 * i), 1)
-    s.fill(PANEL, PANEL_R.inflate(-32, -32))
-    s.fill((20, 20, 20), (0, 399, W + 8, 2))
-    s.fill((175, 175, 175), (0, 401, W + 8, 2))
-    s.fill(CRAWL, (0, 403, W + 8, H + 8 - 403))
-    _logo(s, 58, 36)
-    dim = int(255 * FIXED)
-    s.fill((dim, dim, dim), (0, 0, W + 8, 403), special_flags=pygame.BLEND_RGB_MULT)
-    s.fill(PANEL, PANEL_R.inflate(-32, -32))                  # the panel keeps its colour
-    return s
-
-
-def _logo(s, x, y):
-    """The channel mark: white words on a blue rounded square (our drawing)."""
-    r = pygame.Rect(x, y, 64, 48)
-    pygame.draw.rect(s, (12, 72, 188), r, border_radius=8)
-    pygame.draw.rect(s, (184, 184, 190), r, 2, border_radius=8)
-    f = fonts.get("cond_bold", 16)
-    for i, word in enumerate(("LOCAL", "WEATHER")):
-        t = f.render(word, True, (188, 188, 188))     # x FIXED: about 141 on screen
-        s.blit(t, (r.centerx - t.get_width() // 2, r.y + 5 + i * 18))
-
-
-def text(s, txt, size, col, x, y, align="left", font="cond_bold"):
-    """Text with the drop shadow of the period. Returns its width."""
-    f = fonts.get(font, size)
-    t = f.render(txt, True, col)
-    sh = f.render(txt, True, SHADOW)
-    if align == "right":
-        x -= t.get_width()
-    elif align == "center":
-        x -= t.get_width() // 2
-    s.blit(sh, (x + 2, y + 2))
-    s.blit(t, (x, y))
-    return t.get_width()
-
-
-# ------------------------------------------------------------ icons
-def icon(s, kind, cx, cy, size=1.0, phase=0.0):
-    """A weather icon drawn in code, centred at (cx, cy); size 1 = about 96 x 72."""
-    k = size
-
-    def sun(x, y, r):
-        for i in range(8):
-            a = i * math.pi / 4 + phase * 0.3
-            p1 = (x + math.cos(a) * r * 1.35, y + math.sin(a) * r * 1.35)
-            p2 = (x + math.cos(a) * r * 1.85, y + math.sin(a) * r * 1.85)
-            pygame.draw.line(s, (232, 160, 20), p1, p2, max(2, int(4 * k)))
-        pygame.draw.circle(s, (232, 150, 16), (int(x), int(y)), int(r + 2 * k))
-        pygame.draw.circle(s, (235, 214, 60), (int(x), int(y)), int(r))
-
-    def moon(x, y, r):
-        pygame.draw.circle(s, (220, 220, 190), (int(x), int(y)), int(r))
-        pygame.draw.circle(s, PANEL, (int(x + r * 0.45), int(y - r * 0.3)), int(r * 0.85))
-
-    def cloud(x, y, w, dark=False):
-        top, bot = ((150, 150, 160), (100, 100, 112)) if dark else ((235, 235, 235), (180, 182, 196))
-        h = w * 0.42
-        for (dx, dy, rr) in ((-0.28, 0.1, 0.22), (0.0, -0.08, 0.3), (0.28, 0.08, 0.22)):
-            pygame.draw.circle(s, bot, (int(x + dx * w), int(y + dy * w + 3 * k)), int(rr * w))
-        pygame.draw.rect(s, bot, (x - w * 0.45, y, w * 0.9, h * 0.55 + 3 * k), border_radius=int(8 * k))
-        for (dx, dy, rr) in ((-0.28, 0.1, 0.2), (0.0, -0.08, 0.28), (0.28, 0.08, 0.2)):
-            pygame.draw.circle(s, top, (int(x + dx * w), int(y + dy * w)), int(rr * w))
-        pygame.draw.rect(s, top, (x - w * 0.45, y, w * 0.9, h * 0.55), border_radius=int(8 * k))
-
-    def drops(x, y, n, col, slant=6, length=12, gap=14):
-        for i in range(n):
-            ox = x + (i - (n - 1) / 2) * gap * k
-            off = ((phase * 20 + i * 7) % 10) * k
-            p1 = (ox + slant * k * 0.3, y + off)
-            p2 = (ox - slant * k * 0.3, y + off + length * k)
-            pygame.draw.line(s, col, p1, p2, max(2, int(3 * k)))
-
-    def flakes(x, y, n):
-        for i in range(n):
-            ox = x + (i - (n - 1) / 2) * 16 * k
-            oy = y + ((phase * 12 + i * 9) % 12) * k
-            for a in (0, math.pi / 3, 2 * math.pi / 3):
-                dx, dy = math.cos(a) * 5 * k, math.sin(a) * 5 * k
-                pygame.draw.line(s, (235, 235, 235), (ox - dx, oy - dy), (ox + dx, oy + dy), 2)
-
-    if kind == "sunny":
-        sun(cx, cy, 20 * k)
-    elif kind == "clear":
-        moon(cx, cy, 22 * k)
-    elif kind in ("partly", "partly_night"):
-        (sun if kind == "partly" else moon)(cx - 16 * k, cy - 12 * k, 16 * k)
-        cloud(cx + 10 * k, cy + 6 * k, 64 * k)
-    elif kind == "cloudy":
-        cloud(cx - 14 * k, cy - 10 * k, 54 * k, dark=True)
-        cloud(cx + 8 * k, cy + 4 * k, 66 * k)
-    elif kind == "fog":
-        cloud(cx, cy - 10 * k, 64 * k, dark=True)
-        for i in range(3):
-            s.fill((170, 170, 180), (cx - 34 * k + (i % 2) * 8 * k, cy + 12 * k + i * 8 * k,
-                                     60 * k, 4 * k))
-    elif kind in ("drizzle", "rain", "heavy", "showers"):
-        if kind == "showers":
-            sun(cx - 18 * k, cy - 18 * k, 13 * k)
-        cloud(cx, cy - 10 * k, 66 * k, dark=kind == "heavy")
-        n = {"drizzle": 3, "rain": 4, "heavy": 5, "showers": 3}[kind]
-        drops(cx, cy + 14 * k, n, (90, 150, 235), length=8 if kind == "drizzle" else 14)
-    elif kind == "snow":
-        cloud(cx, cy - 10 * k, 66 * k)
-        flakes(cx, cy + 18 * k, 4)
-    elif kind == "sleet":
-        cloud(cx, cy - 10 * k, 66 * k)
-        drops(cx - 10 * k, cy + 14 * k, 2, (90, 150, 235), gap=28)
-        flakes(cx + 14 * k, cy + 20 * k, 2)
-    elif kind == "storm":
-        cloud(cx, cy - 10 * k, 66 * k, dark=True)
-        bolt = [(0, 0), (-10, 18), (-1, 18), (-8, 36), (12, 12), (2, 12), (8, 0)]
-        pygame.draw.polygon(s, (235, 220, 40), [(cx + x * k, cy + 6 * k + y * k) for x, y in bolt])
-
-
-# ------------------------------------------------------------ the saver
 class Saver:
     prefiltered = False
 
     def __init__(self, host, opts):
-        self.host, self.opts, self.rng = host, opts, host.rng
-        self.app = host.app
+        self.host, self.opts, self.app = host, opts, host.app
         self.orbit = Orbit()
-        self.frame = chrome()
+        # The drawing surface extends on the right and bottom. Orbit shifts it up and left.
+        pad = W["orbit"]
+        self.off = (-pad, -pad)
+        self.safe = host.area.inflate(-2*pad, -2*pad).move(pad, pad)
+        self.safe = self.safe.clip(pygame.Rect(W["safe"]))
+        a = self.safe
+        self.header = pygame.Rect(a.x, a.y, a.w, W["header"])
+        self.logo = pygame.Rect(a.x + W["logo_inset"], a.y, *W["logo"])
+        self.clock = pygame.Rect(0, a.y, W["clock_width"], self.header.h)
+        self.clock.right = a.right - min(W["clock_inset"], max(12, a.w-510))
+        self.title = self.header.copy()
+        self.title.left = self.logo.right + W["title_gap"]
+        self.title.width = self.clock.left - self.title.left - W["column_gap"]
+        self.footer = pygame.Rect(a.x, a.bottom - W["footer"], a.w, W["footer"])
+        panel = pygame.Rect(a.x + W["panel_left"], self.header.bottom,
+                            a.w - W["panel_left"] - W["panel_right"], self.footer.y - self.header.bottom)
+        self.body = panel.inflate(-2 * tokens.INSET, -2 * tokens.INSET)
+        self.panel = panel
+        self.frame = frame(self.header, panel, self.footer, self.logo)
         self.reply, self.grid, self.place, self.units = None, None, None, "f"
         self.fails, self.next_try, self.loading = 0, 0.0, False
-        self.pages = ["none"]
-        self.page = 0
-        self.page_at = None
-        self.cache = {}                 # page key -> rendered surface (frame + page)
-        self.crawl_x = 0
-        self.crawl = None
-        self.slot = None
-        self.sec = None
-        self.off = None
-        self.full = True
-        self.band_r = None
-        self.anim_k = 0
-        self.music_sid = None
-        self.allow_inset_fetch = False
+        self.closed = self.allow_inset_fetch = self.updating_map = False
+        self.map_retry = 0
+        self.pages, self.page, self.started = ["none"], 0, None
+        self.observations = []
+        self.outlook = None
+        self.zone = lineup.box_zone()
+        self.cached = None
+        self.band_r = self.live = None
+        self.crawl = Crawl(self.footer.size)
+        self.sec, self.phase = int(time.time()), 0
         self._load_cached()
-        if not host.inset and host.setting != "shuffle":     # Shuffle: silent
-            self._start_music()
 
     def _safe_bounds(self):
-        """Usable inner bounds inside host.area with 8 px reserved for Orbit shift."""
-        a = getattr(self.host, "area", None) or pygame.Rect(40, 36, 560, 408)
-        return (max(58, a.left + 8), max(32, a.top + 4),
-                min(618, a.right - 8), min(456, a.bottom - 8))
+        r = self.safe
+        return r.left, r.top, r.right, r.bottom
 
-    def _start_music(self):
-        """The chosen playlist, shuffled, when no music plays."""
-        pl = self.opts.get("playlist")
-        app = self.app
-        mus = getattr(app, "music", None)
-        src = getattr(app, "sources", None)
-        if not pl or mus is None or src is None or mus.active:
-            return
-        from ..model import Item
-        ref = Item(id=str(pl["id"]), type="playlist", title=pl.get("title", ""),
-                   server_id=pl.get("server_id"))
-
-        def work():
-            try:
-                items, _total, _n = src.playlist_items(ref, 0, 200)
-            except Exception as e:
-                L.info("weather playlist failed: %s", e)
-                return
-            tracks = [i for i in items if i.type == "track"]
-
-            def go():
-                if self.host.alive() and not self.closed:
-                    self.music_sid = app.play_quiet(tracks)
-            app.post(go)
-        threading.Thread(target=work, daemon=True).start()
-
-    # ------------------------------------------------------------ data
     def _units(self, country):
         u = self.opts.get("units", "auto")
         return weather.units_for(country) if u == "auto" else u
 
     def _load_cached(self):
+        self.fetched = 0
         c = weather.load_cache()
         rep = c.get("reply")
-        if rep and time.time() - c.get("time", 0) < weather.SHOW_S and \
-                c.get("key") == self._key(c.get("place")):
-            self.reply, self.grid, self.place = rep, c.get("grid"), c.get("place")
-            self.units = c.get("units", "f")
-            self.fetched = c.get("time", 0)
-            self._pages()
-        else:
-            self.fetched = 0
+        stamp = c.get("time")
+        if (not rep or not isinstance(stamp, (int, float)) or time.time() - stamp >= weather.SHOW_S
+                or c.get("key") != self._key(c.get("place"))):
+            return
+        self._accept(c.get("place"), c.get("units", "f"), rep, c.get("grid"), stamp)
 
     def _key(self, place):
         """The options a cached reply was made for: another place or units fetch again."""
         mode = self.opts.get("place", "auto")
         where = (self.opts.get("where") or {}) if mode == "custom" else {}
-        return "%s|%s|%s,%s" % (mode, self.opts.get("units", "auto"), where.get("lat"),
-                                where.get("lon")) if place else None
+        if not place:
+            return None
+        return "v2|%s|%s|%s,%s" % (mode, self.opts.get("units", "auto"), where.get("lat"), where.get("lon"))
 
     def _want(self, now):
+        if self.opts.get("place") == "custom" and not self.opts.get("where"):
+            return False
         if self.host.inset:
             if self.allow_inset_fetch and not self.loading:
                 self.allow_inset_fetch = False
@@ -285,9 +174,7 @@ class Saver:
             return False                  # a preview box: the cache only, no requests
         if self.loading or now < self.next_try:
             return False
-        if self.opts.get("place") == "custom" and not self.opts.get("where"):
-            return False                  # never leak GeoIP when custom place is unset
-        return time.time() - getattr(self, "fetched", 0) >= weather.FRESH_S
+        return time.time() - self.fetched >= weather.FRESH_S
 
     def _start_fetch(self):
         self.loading = True
@@ -307,355 +194,887 @@ class Saver:
                         place = g
                     else:
                         place = weather.locate()
-                        if place:
-                            c["geoip"], c["geoip_t"] = place, time.time()
-                            weather.save_cache(c)
+                        if place and getattr(app, "post", None):
+                            app.post(lambda: self._save_location(place))
                 if not place:
                     raise ValueError("no place")
                 units = self._units(place.get("country"))
                 rep = weather.fetch(place, units)
-                grid = None
-                try:
-                    grid = weather.fetch_grid(place, units)
-                    m = Saver.MAP
-                    grid["levels"] = weather.grid_frames(grid, units, m.w // Saver.CELL,
-                                                         m.h // Saver.CELL)
-                except Exception as e:                  # the map page only
-                    L.info("weather grid failed: %s", e)
-                res = (place, units, rep, grid)
+                res = (place, units, rep, None)
             except Exception as e:
                 L.info("weather failed: %s", e)
-            post = getattr(app, "post", None)
-            if post:
-                post(lambda: self._fetched(res))
+            if getattr(app, "post", None):
+                app.post(lambda: self._fetched(res))
         threading.Thread(target=work, daemon=True).start()
 
-    def _fetched(self, res):
-        self.loading = False
-        if res is None:
-            self.fails += 1
-            self.next_try = time.monotonic() + weather.retry_s(self.fails)
-            self.cache.clear()
-            self.full = True
-            return
-        self.fails = 0
-        self.place, self.units, self.reply, self.grid = res
-        self.fetched = time.time()
+    def _save_location(self, place):
+        # A later preview may have replaced the cached forecast during the lookup.
+        if not self.closed:
+            c = weather.load_cache()
+            c.update(geoip=place, geoip_t=time.time())
+            weather.save_cache(c)
+
+    def _save(self):
         c = weather.load_cache()
-        grid = {k: v for k, v in (self.grid or {}).items() if k != "levels"} or None
-        c.update(reply=self.reply, grid=grid, place=self.place, units=self.units,
+        c.update(reply=self.reply, grid=self.grid, place=self.place, units=self.units,
                  time=self.fetched, key=self._key(self.place))
         weather.save_cache(c)
-        self._pages()
-        self.cache.clear()
-        self.full = True
-        L.info("weather location selected")
 
-    def _pages(self):
-        if not self.reply:
-            self.pages, self.page = ["none"], 0
+    def _fetched(self, res):
+        if self.closed:
             return
-        lf = weather.local_forecast(self.reply)
-        wet = any(v for row in (self.grid or {}).get("cells") or [] for c in row
-                  for v in (c or []))
-        self.pages = ["current"] + (["local"] if lf else []) + ["extended"] + \
-            (["precip"] if wet else [])
-        self.page = min(self.page, len(self.pages) - 1)
+        self.loading = False
+        self.cached = None
+        if res is None or not self._accept(*res, time.time()):
+            self.fails += 1
+            self.next_try = time.monotonic() + weather.retry_s(self.fails)
+            return
+        self.fails = self.next_try = self.map_retry = 0
+        self._save()
 
-    # ------------------------------------------------------------ interface
+    def _accept(self, place, units, reply, grid, stamp):
+        # Parse the report before replacing a usable forecast or updating the cache.
+        try:
+            forecast = self._parse_forecast(reply, units)
+        except (TypeError, ValueError, AttributeError, OverflowError) as e:
+            L.info("invalid forecast: %s", e)
+            return False
+        if place == self.place and self.reply and units == self.units:
+            for key in ("stations", "stations_at", "phases", "climate", "almanac_at", "radar",
+                        "outlook", "outlook_at"):
+                if self.reply.get(key):
+                    reply.setdefault(key, self.reply[key])
+        self.place, self.units, self.reply, self.grid = place, units, reply, grid
+        self.fetched = stamp
+        self._pages(forecast)
+        return True
+
+    def _supplement(self):
+        """Keep the local forecast available while the station and radar requests run."""
+        self.updating_map = True
+        place, units, reply = self.place, self.units, self.reply
+        zone = self.zone
+        today = datetime.now(zone).date()
+
+        def work():
+            rows, radar, grid = None, None, None
+            if time.time() - reply.get("stations_at", 0) >= weather.FRESH_S:
+                try:
+                    rows = weatherdata.stations(place, units)
+                except Exception as e:
+                    L.info("regional observations unavailable: %s", e)
+            if self.closed:
+                return
+            if rows is not None:
+                def stations():
+                    if not self.closed and self.reply is reply:
+                        reply.update(stations=rows, stations_at=time.time())
+                        self.observations = self._observations()
+                        self.cached = None
+                self.app.post(stations)
+            try:
+                radar = weathermap.radar(place, reply.get("radar"))
+            except Exception as e:
+                L.info("radar unavailable: %s", e)
+            if not radar and not self.closed:
+                try:
+                    grid = weather.fetch_grid(place, units)
+                except Exception as e:
+                    L.info("precipitation unavailable: %s", e)
+
+            extra = {}
+            if not self.closed and time.time() - reply.get("almanac_at", 0) >= 3600:
+                extra["almanac_at"] = time.time()
+                events = reply.get("phases") or []
+                if not events or events[0][1] < str(today):
+                    try:
+                        extra["phases"] = weatherdata.phases(today, zone)
+                    except Exception as e:
+                        L.info("moon phases unavailable: %s", e)
+                if (reply.get("climate") or {}).get("date") != str(today):
+                    try:
+                        extra["climate"] = weatherdata.climate(place, rows or reply.get("stations", []), today)
+                    except Exception as e:
+                        L.info("climate report unavailable: %s", e)
+
+            if (not self.closed and place.get("country") == "US"
+                    and time.time() - reply.get("outlook_at", 0) >= 3600):
+                try:
+                    outlook = weatherdata.outlook(place, units)
+                    if outlook:
+                        extra.update(outlook=outlook, outlook_at=time.time())
+                except Exception as e:
+                    L.info("city forecasts unavailable: %s", e)
+
+            def done():
+                self.updating_map = False
+                if self.closed or self.reply is not reply:
+                    return
+
+                reply.update(extra)
+                if radar:
+                    reply["radar"] = radar
+                if grid:
+                    self.grid = grid
+                self.map_retry = time.monotonic() + weathermap.RADAR_S
+                self._save()
+                self._pages()
+            self.app.post(done)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def _parse_forecast(reply, units):
+        # Validate the readings before replacing the report used by the display.
+        current = reply.get("current") or {}
+        readings = [current.get(key) for key in weather.CURRENT.split(",")]
+        for value in readings:
+            if value is not None and not math.isfinite(value):
+                raise ValueError("Invalid current reading")
+        if not isinstance(reply.get("current_units") or {}, dict):
+            raise ValueError("Invalid measurement units")
+        if not isinstance(reply.get("timezone") or "", str):
+            raise ValueError("Invalid time zone")
+        # The almanac reads these dates later, when its page becomes visible.
+        daily = reply.get("daily") or {}
+        for stamp in daily.get("time") or []:
+            date.fromisoformat(stamp)
+        for key in ("sunrise", "sunset"):
+            for stamp in daily.get(key) or []:
+                if stamp is not None:
+                    datetime.fromisoformat(stamp)
+        periods = weather.forecast_pages(reply, units)
+        if not periods:
+            local = weather.local_forecast(reply)
+            periods = [local[:2], local[2:]]
+        days = weather.extended(reply)
+        if not any(value is not None for value in readings) and not any(periods) and not days:
+            raise ValueError("Empty weather report")
+        return periods, days
+
+    def _pages(self, forecast=None):
+        if self.pages == ["none"]:
+            self.started = None
+        self.cached = None
+        tz = self.reply.get("timezone")
+        self.zone = schedule.zone(tz) if tz else lineup.box_zone()
+        self.periods, self.days = forecast or self._parse_forecast(self.reply, self.units)
+        self.observations = self._observations()
+        # Once a travel forecast starts, keep the selected date and lineup to the end.
+        if self.pages[self.page] not in ("travel", "outlook", "radar", "precip") or self.started is None:
+            self._lineup()
+        self.pages[-1] = "radar" if self._fresh(self.reply.get("radar") or {}) else "precip"
+
+    def _lineup(self):
+        self.pages = ["current", "latest", "regional", "local", "later", "extended", "almanac",
+                      self.pages[-1]]
+        self.outlook = None
+        if time.time()-self.reply.get("outlook_at", 0) >= weather.SHOW_S:
+            return
+        local = datetime.fromtimestamp(time.time(), self.zone)
+        day = local.date() + timedelta(days=int(local.hour >= 12))
+        cities = (self.reply.get("outlook") or {}).get(str(day)) or {}
+        daily = self.reply.get("daily") or {}
+        dates = daily.get("time") or []
+        if (len(cities.get("travel", [])) < 12 or len(cities.get("region", [])) < 3
+                or str(day) not in dates):
+            return
+        i = dates.index(str(day))
+        highs, codes = daily.get("temperature_2m_max") or [], daily.get("weather_code") or []
+        if i >= min(len(highs), len(codes)) or highs[i] is None or codes[i] is None:
+            return
+        self.outlook = cities
+        self.forecast_day = day.strftime("%A")
+        self.local_high = str(round(highs[i])), weather.sky(codes[i])[1]
+        self.pages[-1:-1] = ["travel", "outlook"]
+
+    def _position(self, now):
+        elapsed = max(0, now - self.started)
+        duration = len(self.pages)*PAGE_S + (TRAVEL_S-PAGE_S if self.outlook else 0)
+        if elapsed >= duration:
+            elapsed %= duration
+            self.started = now-elapsed
+            if self.reply:
+                self._lineup()
+                self.cached = None
+        for index, name in enumerate(self.pages):
+            length = TRAVEL_S if name == "travel" else PAGE_S
+            if elapsed < length:
+                return index, elapsed
+            elapsed -= length
+        return 0, 0
+
+    @staticmethod
+    def _fresh(radar):
+        return bool(radar.get("frames") and radar.get("height") == weathermap.SIZE[1] and
+                    time.time() - radar["frames"][-1][0] < weathermap.MAX_AGE)
+
     def set_items(self, items):
         pass
 
     def first_box(self):
         return None
 
-    closed = False
-
     def close(self):
-        """A wake: stop the playlist only when Weather started it and it still plays."""
         self.closed = True
-        mus = getattr(self.app, "music", None)
-        if self.music_sid is not None and mus is not None and mus.session_id == self.music_sid \
-                and mus.active:
-            mus.stop()
 
     def band(self):
         return self.band_r
 
     def update(self, t, now):
-        from .. import tokens
+        if self.closed:
+            return False
+        if self.reply and time.time() - self.fetched >= weather.SHOW_S:
+            self.reply, self.cached, self.observations = None, None, []
+            self.pages, self.page, self.outlook = ["none"], 0, None
+            self.crawl = Crawl(self.footer.size)
         if self._want(time.monotonic()):
             self._start_fetch()
-        slot = int(t / (2 * tokens.FIELD_MS) + 1e-6)
-        if slot == self.slot and not self.full:
-            return self._between(now)
-        self.slot = slot
-        changed_full = self.full
-        self.full = False
-        if self.page_at is None:
-            self.page_at = now
-        if now - self.page_at >= PAGE_S:
-            self.page = (self.page + 1) % len(self.pages)
-            self.page_at = now
-            changed_full = True
-        ox, oy = self.orbit.at(t)
-        off = (2 * ox, 2 * oy)                                # 2 screen px steps, 8 px loop
-        if off != self.off:
-            self.off = off
-            changed_full = True
-        self.crawl_x -= CRAWL_PX
-        self.band_r = None if changed_full else CRAWL_R.move(self.off).inflate(6, 6)
-        if changed_full:
-            self.sec = int(time.time())
-        return True
-
-    def _between(self, now):
-        """The field between two crawl steps: the clock (each second) or the moving icons
-        and map, each in its own small band."""
+            if not self.reply:
+                self.cached = None
+        if self.reply:
+            radar = self.reply.get("radar") or {}
+            if self.pages[-1] == "radar" and not self._fresh(radar):
+                self.pages[-1] = "precip"
+                self.cached = None
+            due = time.time() - radar.get("time", 0) >= weathermap.RADAR_S
+            if (due and time.monotonic() >= self.map_retry and not self.host.inset
+                    and not self.loading and not self.updating_map):
+                self._supplement()
+        if self.started is None:
+            self.started = now
+        page, age = self._position(now)
+        off = tuple(2 * (d - W["orbit"]) for d in self.orbit.at(t))
+        if page != self.page:
+            self.cached = None
+        changed = self.cached is None or off != self.off
+        self.page, self.off = page, off
         sec = int(time.time())
-        page = self.pages[self.page]
-        r = None
-        if sec != self.sec:
-            self.sec = sec
-            r = CLOCK_R
-        elif page == "precip" and int(now * 2) != self.anim_k:
-            self.anim_k = int(now * 2)
-            r = self.MAP
-        elif page in ("current", "extended") and int(now * 5) != getattr(self, "_icon_k", None):
-            self._icon_k = int(now * 5)
-            self.anim_k += 1
-            r = ICON_CUR if page == "current" else ICON_EXT
-        if r is None:
-            return False
-        self.band_r = r.move(self.off).inflate(6, 6)
-        return True
-
-    # ------------------------------------------------------------ draw
-    def draw(self, s):
-        """The cached page (frame, title, text), then what moves: icons or the map frame,
-        the clock and the crawl."""
-        ox, oy = self.off or (0, 0)
-        page = self.pages[self.page]
-        key = (page, ox, oy, id(self.reply), id(self.grid), self.units, self.loading)
-        if self.cache.get("key") != key:
-            surf = pygame.Surface((W, H))
-            surf.fill(TOP)
-            surf.blit(self.frame, (ox - 8, oy - 8))
-            self._title(surf, page, ox, oy)
-            getattr(self, "_p_" + page)(surf, ox, oy)
-            self.cache = {"key": key, "surf": surf}
-        s.blit(self.cache["surf"], (0, 0))
-        live = getattr(self, "_live_" + page, None)
-        if live is not None:
-            live(s, ox, oy)
-        self._clock(s, ox, oy)
-        self._crawl(s, ox, oy)
-
-    def _title(self, s, page, ox, oy):
-        title = {"current": ("Current", "Conditions"), "local": ("Local", "Forecast"),
-                 "extended": ("Extended", "Forecast"), "precip": ("Precipitation", "Forecast"),
-                 "none": ("Local", "Forecast")}[page]
-        lx, ty, _rx, _by = self._safe_bounds()
-        tx = max(132, lx + 72)
-        text(s, title[0], 26, YELLOW, tx + ox, ty + oy)
-        text(s, title[1], 26, YELLOW, tx + ox, ty + 26 + oy)
-
-    def _clock(self, s, ox, oy):
-        from datetime import datetime
-        from .. import lineup
-        _lx, ty, rx, _by = self._safe_bounds()
-        now = datetime.now(lineup.box_zone())
-        clock = now.strftime("%I:%M:%S %p").lstrip("0")
-        date = now.strftime("%a %b ").upper() + str(now.day)
-        text(s, clock, 24, WHITE, rx + ox, ty + 2 + oy, align="right")
-        text(s, date, 24, WHITE, rx + ox, ty + 28 + oy, align="right")
-
-    def _deg(self):
-        return "°F" if self.units == "f" else "°C"
-
-    def _p_none(self, s, ox, oy):
-        name = (self.place or {}).get("name") or ""
-        custom_unset = self.opts.get("place") == "custom" and not self.opts.get("where")
-        if self.loading:
-            msg, sub = "Loading Forecast…", ""
-        elif custom_unset:
-            msg, sub = "Location Not Set", "Set a City or ZIP in Screen Saver settings"
-        elif self.host.inset:
-            msg, sub = "Weather Preview", "Select Preview Full Screen to load forecast"
+        name = self.pages[page]
+        radar_page = name == "radar"
+        if name in ("latest", "travel"):
+            hold = 3 if name == "travel" else HOLD_S
+            phase = round(max(0, age-hold) * SCROLL_FPS)
+            if self.cached is not None:
+                phase = min(phase, self.scroll_end)
+        elif radar_page:
+            phase = radar_index(len(self.reply["radar"]["frames"]), age)
+        elif name == "precip":
+            phase = int(age * 2)
         else:
-            msg, sub = "No Weather Data", "Check network connection"
-        text(s, msg, 34, WHITE, 318 + ox, 200 + oy, align="center")
-        if name:
-            text(s, name, 28, YELLOW, 318 + ox, 150 + oy, align="center")
-        if sub:
-            text(s, sub, 20, YELLOW, 318 + ox, 250 + oy, align="center")
+            phase = int(age * PALETTE_HZ) % 7
+        footer_changed = False
+        if radar_page and self.crawl.visible:
+            self.crawl = Crawl(self.footer.size)
+        elif not radar_page and self.observations:
+            footer_changed = self.crawl.advance(now, self.observations)
+        rects = [rect for rect, dirty in ((self.clock, not radar_page and self.sec != sec),
+                                          (self.footer, not radar_page and footer_changed),
+                                          (self.live, self.phase != phase)) if rect and dirty]
+        self.sec, self.phase = sec, phase
+        self.band_r = None
+        if not changed and rects:
+            self.band_r = rects[0].unionall(rects[1:]).move(off).inflate(8, 8)
+        return changed or bool(rects)
 
-    def _p_current(self, s, ox, oy):
-        cur = self.reply.get("current") or {}
-        name = (self.place or {}).get("name") or ""
-        text(s, name, 30, YELLOW, 318 + ox, 106 + oy, align="center")
-        temp = cur.get("temperature_2m")
-        text(s, "%d%s" % (round(temp), self._deg()) if temp is not None else "--", 72, WHITE,
-             168 + ox, 142 + oy, align="center")
-        sky, ic = weather.sky(cur.get("weather_code"), bool(cur.get("is_day", 1)))
-        text(s, sky, 28, WHITE, 168 + ox, 226 + oy, align="center")
-        x0, x1, y = 316 + ox, 560 + ox, 156 + oy
-        p = cur.get("pressure_msl")
-        if p is not None:
-            p = ("%.2f in" % (p * 0.02953)) if self.units == "f" else ("%d mb" % round(p))
-        wunit = "mph" if self.units == "f" else "km/h"
-        rows = [("Humidity:", "%d%%" % round(cur["relative_humidity_2m"])
-                 if cur.get("relative_humidity_2m") is not None else "--"),
-                ("Dew Point:", "%d°" % round(cur["dew_point_2m"])
-                 if cur.get("dew_point_2m") is not None else "--"),
-                ("Pressure:", p or "--"),
-                ("Feels Like:", "%d°" % round(cur["apparent_temperature"])
-                 if cur.get("apparent_temperature") is not None else "--"),
-                ("Wind:", weather.wind_text(cur.get("wind_direction_10m"),
-                                            cur.get("wind_speed_10m"), self.units)),
-                ("Gusts:", "%d %s" % (round(cur["wind_gusts_10m"]), wunit)
-                 if cur.get("wind_gusts_10m") else "None")]
-        for label, val in rows:
-            text(s, label, 26, WHITE, x0, y)
-            text(s, val, 26, WHITE, x1, y, align="right")
-            y += 36
+    def draw(self, s):
+        page = self.pages[self.page]
+        if self.cached is None:
+            self.live = None
+            self.table = None
+            self.scroll_end = 0
+            self.icons = []
+            self.frames = []
+            self.cached = self.frame.copy()
+            self._heading(self.cached, page)
+            if page in ("radar", "precip"):
+                self._map(self.cached, page)
+            elif page in ("local", "later"):
+                self._forecast(self.cached, int(page == "later"))
+            else:
+                getattr(self, "_" + page)(self.cached)
+        s.blit(self.cached, self.off)
+        if self.table is not None:
+            self._scroll(s)
+        for kind, r in self.icons:
+            s.blit(icon(kind, self.phase, r.size), r.move(self.off), special_flags=pygame.BLEND_PREMULTIPLIED)
+        if self.frames:
+            k = self.phase if page == "radar" else self.phase % (len(self.frames) + 4)
+            image, label = self.frames[min(k, len(self.frames)-1)]
+            m = self.map_rect.move(self.off)
+            if image is None:
+                text(s, "No Report Available", 30, m.centerx, m.centery, m.w, GOLD, "center")
+            else:
+                s.blit(image, m)
+                s.blit(self.labels, m)
+            if page == "radar":
+                r = self.safe.move(self.off)
+                text(s, label, 23, r.right-8, r.bottom-16, 150, WHITE, "right", 1)
+                return
+            r = self.body.move(self.off)
+            text(s, label, 21, r.right, r.bottom-14, 125, GOLD, "right")
+        clock = self.clock.move(self.off)
+        dt = datetime.fromtimestamp(self.sec, self.zone)
+        # The station clock has two wide, shallow lines with the same left and right edges.
+        time_line = dt.strftime("%I:%M:%S %p").lstrip("0")
+        date_line = dt.strftime("%a %b ").upper() + str(dt.day)
+        for line, dy in ((time_line, -10), (date_line, 10)):
+            text(s, line, 16, clock.x, clock.centery+dy, clock.w, WHITE, "left", 2.12)
+        if self.observations:
+            # Only static elements need horizontal burn-in protection.
+            self.crawl.draw(s, self.footer.move(-W["orbit"], self.off[1]))
 
-    def _live_current(self, s, ox, oy):
-        cur = self.reply.get("current") or {}
-        _sky, ic = weather.sky(cur.get("weather_code"), bool(cur.get("is_day", 1)))
-        s.fill(PANEL, (168 + ox - 56, 310 + oy - 50, 112, 100))
-        icon(s, ic, 168 + ox, 310 + oy, 1.0, self.anim_k)
+    def _none(self, s):
+        if self.loading:
+            msg = "Please Stand By"
+        elif self.opts.get("place") == "custom" and not self.opts.get("where"):
+            msg = "Location Not Set"
+        else:
+            msg = "No Report Available"
+        self._message(s, msg)
 
-    def _live_extended(self, s, ox, oy):
-        for i, (_d, _s, ic, _h, _l) in enumerate(weather.extended(self.reply)):
-            cx = 140 + i * 180 + ox
-            s.fill(PANEL, (cx - 52, 186 + oy - 46, 104, 92))
-            icon(s, ic, cx, 186 + oy, 0.9, self.anim_k + i * 3)
+    def _message(self, s, msg="No Report Available"):
+        text(s, msg, 30, self.body.centerx, self.body.centery, self.body.w, GOLD, "center")
 
-    def _p_local(self, s, ox, oy):
-        y = 108 + oy
-        f = fonts.get("cond_bold", 24)
-        for title, line in weather.local_forecast(self.reply):
-            words = ("%s...%s" % (title, line)).upper().split()
-            cur = ""
-            for w in words:
-                nxt = (cur + " " + w).strip()
-                if f.size(nxt)[0] > 480:
-                    text(s, cur, 24, WHITE, 78 + ox, y)
-                    y += 30
-                    cur = w
-                else:
-                    cur = nxt
-            if cur:
-                text(s, cur, 24, WHITE, 78 + ox, y)
-                y += 30
-            y += 12
+    def _measurements(self):
+        c = self.reply.get("current") or {}
 
-    def _p_extended(self, s, ox, oy):
-        days = weather.extended(self.reply)
-        for i, (day, sky, ic, hi, lo) in enumerate(days):
-            cx = 140 + i * 180 + ox
-            text(s, day, 30, YELLOW, cx, 104 + oy, align="center")
-            for k, word in enumerate(_wrap(sky, 2)):
-                text(s, word, 24, WHITE, cx, 244 + oy + k * 26, align="center")
-            text(s, "Lo", 24, YELLOW, cx - 34, 312 + oy, align="center")
-            text(s, "Hi", 24, YELLOW, cx + 34, 312 + oy, align="center")
-            text(s, "%d°" % lo, 34, WHITE, cx - 34, 336 + oy, align="center")
-            text(s, "%d°" % hi, 34, WHITE, cx + 34, 336 + oy, align="center")
+        def fmt(key, suffix):
+            return "--" if c.get(key) is None else "%d%s" % (round(c[key]), suffix)
+        f = self.units == "f"
+        station = next((r for r in self._stations() if r["name"].casefold() == self.name.casefold()
+                        and math.hypot(r["lat"]-self.place["lat"], r["lon"]-self.place["lon"]) < .25), {})
+        p = station.get("pressure") or c.get("pressure_msl")
+        self.trend = station.get("trend") if station.get("pressure") else None
+        pressure = "--" if p is None else ("%.2f in" % (p * .02953) if f else "%d mb" % round(p))
+        visibility = c.get("visibility")
+        if visibility is None:
+            extra = ("Feels Like", fmt("apparent_temperature", "°"))
+        else:
+            unit = (self.reply.get("current_units") or {}).get("visibility", "m")
+            meters = visibility * .3048 if unit == "ft" else visibility
+            distance = meters / (1609.344 if f else 1000)
+            value = "%.1f" % distance if distance < 10 else str(round(distance))
+            extra = ("Visibility", value + (" mi" if f else " km"))
+        rows = [("Humidity", fmt("relative_humidity_2m", "%")), ("Dewpoint", fmt("dew_point_2m", "°"))]
+        ceiling = station.get("ceiling")
+        if ceiling is not None:
+            rows.append(("Ceiling", f"{ceiling} ft" if f else f"{round(ceiling*.3048)} m"))
+        rows.extend((extra, ("Pressure", pressure)))
+        gusts = fmt("wind_gusts_10m", " mph" if f else " km/h")
+        if gusts != "--":
+            rows.append(("Gusts", gusts))
+        return rows
 
-    MAP = pygame.Rect(92, 108, 452, 232)
-    CELL = 8
+    def _observations(self):
+        c = self.reply.get("current") or {}
+        self.name = (self.place or {}).get("name") or "Local Area"
+        self.temp = "--" if c.get("temperature_2m") is None else "%.0f°%s" % (
+            c["temperature_2m"], self.units.upper())
+        self.sky, self.kind = weather.sky(c["weather_code"], c.get("is_day", 1)) \
+            if c.get("weather_code") is not None else ("No Report", None)
+        self.wind = weather.wind_text(c.get("wind_direction_10m"), c.get("wind_speed_10m"), self.units)
+        self.rows = self._measurements()
+        humidity, dewpoint = self.rows[:2]
+        lines = ["Conditions at " + self.name, "Temp: " + self.temp + "    " + self.sky,
+                 f"Humidity: {humidity[1]}    Dewpoint: {dewpoint[1]}"]
+        readings = dict(self.rows)
+        trend = ""
+        if self.trend:
+            trend = " Rising" if self.trend > 0 else " Falling"
+        lines.append("Barometric Pressure: " + readings["Pressure"] + trend)
+        wind = "Wind: " + self.wind
+        if "Gusts" in readings:
+            wind += "   Gusts to " + readings["Gusts"]
+        lines.append(wind)
+        detail = [f"{key}: {readings[key]}" for key in ("Visibility", "Ceiling", "Feels Like")
+                  if readings.get(key, "--") != "--"]
+        if detail:
+            lines.append("   ".join(detail))
+        lines = [line for line in lines if "--" not in line]
+        if self.periods:
+            lines.extend(f"{title}...{forecast}" for title, forecast in self.periods[0])
+        return lines + self._records()
 
-    def _p_precip(self, s, ox, oy):
-        g = self.grid or {}
-        if not g.get("cells") or not g.get("hours"):
-            return self._p_none(s, ox, oy)
-        m = self.MAP.move(ox, oy)
-        s.fill((14, 44, 30), m)
-        for k in range(1, 4):                                  # a faint lat / long grid
-            s.fill((22, 60, 42), (m.x, m.y + k * m.h // 4, m.w, 2))
-            s.fill((22, 60, 42), (m.x + k * m.w // 4, m.y, 2, m.h))
-        lx, ly = m.x + 8, m.bottom + 6
-        text(s, "Light", 20, WHITE, lx, ly - 2)
-        x = lx + 52
-        for col in RADAR:
-            s.fill(col, (x, ly + 4, 34, 14))
-            x += 36
-        text(s, "Heavy", 20, WHITE, x + 6, ly - 2)
+    def _records(self):
+        today = datetime.fromtimestamp(self.sec, self.zone).date()
+        climate = self.reply.get("climate") or {}
+        if climate.get("date") == str(today):
+            def temp(value):
+                return value if self.units == "f" else round((value-32)*5/9)
 
-    def _frames(self):
-        """The map frames from the worker's levels (grid_frames): an 8-bit picture each,
-        scaled to 8 px cells."""
-        g = self.grid
-        if getattr(self, "_fr_for", None) is g:
-            return self._fr
-        nx, ny = self.MAP.w // self.CELL, self.MAP.h // self.CELL
-        levels = g.get("levels") or weather.grid_frames(g, self.units, nx, ny)
-        frames = []
-        for buf in levels:
-            surf = pygame.Surface((nx, ny), depth=8)
-            surf.set_palette([(0, 0, 0)] + list(RADAR) + [(0, 0, 0)] * 250)
-            surf.get_buffer().write(buf)
-            surf.set_colorkey((0, 0, 0))
-            frames.append(pygame.transform.scale(surf, (nx * self.CELL, ny * self.CELL)))
-        self._fr_for, self._fr = g, frames
-        return frames
+            high, low = climate["high"], climate["low"]
+            return [f"Normal High: {temp(high[2])}°    Low: {temp(low[2])}°",
+                    f"Record High: {temp(high[0])}° in {high[1]}",
+                    f"Record Low: {temp(low[0])}° in {low[1]}"]
+        return []
 
-    def _live_precip(self, s, ox, oy):
-        g = self.grid or {}
-        if not g.get("cells") or not g.get("hours"):
+    def _symbol(self, kind, cx, cy, height):
+        if not kind:
             return
-        frames = self._frames()
-        k = self.anim_k % len(frames)
-        m = self.MAP.move(ox, oy)
-        s.blit(self.cache["surf"], m, m)
-        s.blit(frames[k], m.topleft)
-        cx, cy = m.centerx, m.centery
-        pygame.draw.circle(s, WHITE, (cx, cy), 5)
-        text(s, (self.place or {}).get("name", ""), 22, WHITE, cx + 10, cy - 12)
-        text(s, g["hours"][k], 26, YELLOW, m.right - 8, m.y + 6, align="right")
+        r = pygame.Rect(0, 0, round(height * 72 / 52), height)
+        r.center = cx, cy
+        r.y = draw.even(r.y)
+        self.icons.append((kind, r))
+        if kind in ANIMATED:
+            self.live = self.live.union(r) if self.live else r
 
-    def _crawl(self, s, ox, oy):
-        if self.crawl is None or self.crawl[0] != self._crawl_text():
-            f = fonts.get("cond_semi", 28)
-            msg = self._crawl_text()
-            surf = pygame.Surface(f.size(msg + "     "))
-            surf.fill(CRAWL)
-            sh = f.render(msg, True, SHADOW)
-            surf.blit(sh, (2, 2))
-            surf.blit(f.render(msg, True, WHITE), (0, 0))
-            self.crawl = (msg, surf)
-        surf = self.crawl[1]
-        w = surf.get_width()
-        lx, _ty, rx, by = self._safe_bounds()
-        cy = min(424, by - surf.get_height())
-        x = self.crawl_x % w - w
-        clip = s.get_clip()
-        s.set_clip(pygame.Rect(lx, CRAWL_R.y + oy, rx - lx, CRAWL_R.h))
-        while x < rx:
-            s.blit(surf, (x, cy + oy))
-            x += w
-        s.set_clip(clip)
+    def _current(self, s):
+        # The city and the five readings share a fixed baseline grid. Wind sits on
+        # the last baseline, even when the station omits a measurement.
+        r = self.panel
+        pitch = min(W["row_pitch"], draw.even((r.h-44)/5))
+        top = r.y + 20
+        wind_y = top + pitch*5
+        left = r.x + 30
+        city_x = r.centerx - 4
+        width = city_x - W["column_gap"] - left
+        cx = left + width//2
+        temp_x = self.title.x
+        temp = self.temp.removesuffix(self.units.upper())
+        text(s, temp, 44, temp_x, top+6, city_x-temp_x-12, WHITE, "left", .80)
+        sky = "T'Storm" if self.sky == "Thunderstorm" else self.sky
+        text(s, sky, 28, cx-8, top+pitch+4, width, WHITE, "center", 1.15, fit=True)
+        icon_top = top+pitch+22
+        icon_h = min(108, wind_y-24-icon_top)
+        self._symbol(self.kind, cx, icon_top+icon_h//2, icon_h)
+        gap = W["column_gap"]
+        wind_width = min(84, width*2//5)
+        text(s, "Wind:", 28, left, wind_y, wind_width, WHITE, "left", 1.16, fit=True)
+        direction, _, speed = self.wind.removesuffix(" mph").partition(" ")
+        if speed and self.units == "f":
+            speed_width = min(width//4, measure(speed, 28)+4)
+            compass_width = width - wind_width - speed_width - 2*gap
+            text(s, direction, 28, left+wind_width+gap+min(compass_width, 56)//2,
+                 wind_y, compass_width, WHITE, "center", fit=True)
+            text(s, speed, 28, left+width, wind_y, speed_width, WHITE, "right", fit=True)
+        else:
+            text(s, self.wind, 28, left+width, wind_y, width-wind_width-gap, WHITE, "right", fit=True)
 
-    def _crawl_text(self):
-        from datetime import datetime
-        from .. import lineup
-        parts = []
-        if self.place and self.place.get("name"):
-            parts.append("Conditions at %s" % self.place["name"])
-        if getattr(self, "fetched", 0):
-            dt = datetime.fromtimestamp(self.fetched, lineup.box_zone())
-            parts.append("Updated %s" % lineup.fmt_hm_12(dt))
-        parts.append("Weather data by Open-Meteo.com")
-        return " • ".join(parts)
+        right = r.right - 22
+        text(s, self.name, 28, city_x, top, right-city_x, GOLD, "left", 1.10)
+        tx = city_x + 22
+        # Ceiling and gusts share the third row. The observation line carries both.
+        readings = dict(self.rows)
+        labels = ("Humidity", "Dewpoint", "Ceiling" if "Ceiling" in readings else "Gusts",
+                  "Visibility" if "Visibility" in readings else "Feels Like", "Pressure")
+        for i, label in enumerate(labels, 1):
+            if label not in readings:
+                continue
+            value = readings[label]
+            y = top + pitch*i
+            edge = right
+            if label == "Pressure" and self.trend:
+                value = value.split()[0]
+                text(s, "↑" if self.trend > 0 else "↓", 25, right, y, 18, GOLD, "right")
+                edge -= 18
+            if label == "Visibility":
+                value = value.replace(".0 ", " ")
+            room = edge - tx - gap
+            label_width = measure(label, 28, 1.06) + 4
+            value_width = measure(value, 28) + 4
+            if label_width + value_width > room:
+                label_width = round(room * label_width / (label_width + value_width))
+            text(s, label, 28, tx, y, label_width, WHITE, "left", 1.06, fit=True)
+            text(s, value, 28, edge, y, room-label_width, WHITE, "right", fit=True)
 
+    def _heading(self, s, page):
+        titles = TITLES[page]
+        if page == "extended":
+            place = self.place or {}
+            region = place.get("region") or self.name
+            if abs(place.get("lat", 0)-30.27) < .85 and abs(place.get("lon", 0)+97.74) < 1.1:
+                region = "Central Texas"
+            elif abs(place.get("lat", 0)-37.21) < .7 and abs(place.get("lon", 0)+93.29) < 1:
+                region = "The Ozarks"
+            titles = (region, *titles)
+        if page == "travel":
+            titles = (*titles, "For " + self.forecast_day)
+        elif page == "outlook":
+            titles = (*titles, self.forecast_day)
+        if page == "radar":
+            return
+        r = self.title
+        for i, title in enumerate(titles):
+            cy = r.centery - 4 + (0 if len(titles) == 1 else 26*i-13)
+            region = i == 0 and page == "extended"
+            text(s, title, 27, r.x, cy, r.w, WHITE if region else GOLD, "left", 1.25, fit=not region)
 
-def _wrap(t, n):
-    words = t.split()
-    if len(words) <= 1 or len(t) <= 12:
-        return [t]
-    half = (len(words) + 1) // 2
-    return [" ".join(words[:half]), " ".join(words[half:])][:n]
+    def _stations(self):
+        return [r for r in self.reply.get("stations", []) if self.sec-r["time"] < 7200]
 
+    def _latest(self, s):
+        count = W["station_rows"]
+        rows = weatherdata.nearby(self._stations(), self.name, count + W["station_extra"])
+        if not rows:
+            return self._message(s)
+        r = self.panel.inflate(-40, -20)
+        pitch = draw.even((r.h-24)/count)
+        self.view = pygame.Rect(r.x, r.y+24, r.w, pitch*count)
+        edges = [round(r.w*f) for f in (0, .41, .54, .816, 1)]
+        gap = W["column_gap"]
+        for j, label in enumerate(("°"+self.units.upper(), "Weather", "Wind"), 1):
+            x = edges[j+1]-gap if j == 1 else edges[j]
+            text(s, label, 20, r.x+x, r.y+8, edges[j+1]-edges[j]-gap,
+                 WHITE, "right" if j == 1 else "left", 1.38, fit=True)
+        self.table = pygame.Surface((r.w, pitch*len(rows)), pygame.SRCALPHA)
+        size = min(29, pitch-6)
+        unit = " mph" if self.units == "f" else " km/h"
+        for i, (name, temp, sky, wind) in enumerate(rows):
+            y = i*pitch + pitch//2 - 2
+            if measure(name, size) > edges[1]:
+                name = name.split("-", 1)[0]
+            text(self.table, name, size, 0, y, edges[1]-4)
+            text(self.table, str(temp), size, edges[2]-gap, y, edges[2]-edges[1]-gap, WHITE, "right", fit=True)
+            text(self.table, sky, size, edges[2], y, edges[3]-edges[2]-gap, fit=True)
+            direction, _, speed = wind.removesuffix(unit).partition(" ")
+            width = r.w-edges[3]
+            speed_width = min(width//2, measure(speed, size)+4) if speed else 0
+            text(self.table, direction, size, edges[3], y, width-speed_width-4, fit=True)
+            text(self.table, speed, size, r.w, y, speed_width, WHITE, "right", fit=True)
+        self._scroll_time((len(rows)-count)*ROW_S)
 
-RADAR = ((40, 140, 60), (60, 190, 70), (220, 210, 50), (230, 130, 30), (220, 50, 40))
+    def _travel(self, s):
+        rows = self.outlook["travel"]
+        r = self.panel
+        # A dark horizon behind the scroll stays fixed as the gold rows pass over it.
+        sky = W["travel_sky"]
+        top = self.logo.bottom+6
+        half = draw.even((r.bottom-top)/2)
+        s.fill(sky[1], (0, r.y, s.get_width(), r.h))
+        gradient(s, pygame.Rect(0, top, s.get_width(), half), sky)
+        gradient(s, pygame.Rect(0, top+half, s.get_width(), r.bottom-top-half), sky[::-1])
+        station(s, self.logo)
+        pitch = draw.even((r.bottom-top)/W["travel_rows"])
+        self.view = pygame.Rect(r.x, top, r.w, pitch*W["travel_rows"])
+        self.table = pygame.Surface((r.w, pitch*len(rows)), pygame.SRCALPHA)
+        columns = [round(r.w*v) for v in (.81, .93)]
+        for label, x in zip(("LOW", "HIGH"), columns):
+            text(s, label, 16, r.x+x, r.y+12, r.w//9, GOLD, "center", 1.52, fit=True)
+        size = min(44, pitch-14)
+        height = min(W["travel_symbol"], pitch-8)
+        for j, (city, _, _, kind, low, high) in enumerate(rows):
+            y = j*pitch+pitch//2
+            text(self.table, city, size, 24, y-2, round(r.w*.48), GOLD, "left", .88, fit=True)
+            symbol = icon("fog_map" if kind == "fog" else kind, 0, (round(height*1.32), height))
+            box = symbol.get_rect(center=(round(r.w*.60), y))
+            box.y = draw.even(box.y)
+            self.table.blit(symbol, box, special_flags=pygame.BLEND_PREMULTIPLIED)
+            for value, x in zip((low, high), columns):
+                text(self.table, str(value), size, x, y-2, r.w//9, GOLD, "center", .79, fit=True)
+        self._scroll_time(TRAVEL_S-6)
+
+    def _scroll_time(self, seconds):
+        self.scroll_distance = self.table.get_height()-self.view.h
+        if self.scroll_distance > 0:
+            self.live = self.view
+            self.scroll_end = round(seconds*SCROLL_FPS)
+            self.blend = pygame.Surface(self.view.size)
+            self.edges = pygame.Surface((self.view.w, 2))
+
+    def _scroll(self, s):
+        """Blend adjacent even-row positions. Keep the headings and panel fixed."""
+        view = self.view
+        target = view.move(self.off)
+        offset = min(self.phase, self.scroll_end)*self.scroll_distance/max(1, self.scroll_end)
+        y = draw.even(offset)
+        s.blit(self.table, target, (0, y, *view.size))
+        if offset > y:
+            self.blend.blit(self.cached, (0, 0), view)
+            self.blend.blit(self.table, (0, 0), (0, y+2, *view.size))
+            self.blend.set_alpha(round((offset-y)*127.5))
+            s.blit(self.blend, target)
+        if 0 < offset < self.table.get_height()-view.h:
+            # Feather only the entry and exit edges of the moving list.
+            for dy, alpha in ((0, 178), (2, 96), (4, 32)):
+                self.edges.set_alpha(alpha)
+                for top in (view.y+dy, view.bottom-2-dy):
+                    self.edges.blit(self.cached, (0, 0), (view.x, top, view.w, 2))
+                    s.blit(self.edges, (target.x, top+self.off[1]))
+
+    def _region_map(self, s):
+        rect = pygame.Rect(0, self.panel.y, s.get_width(), self.panel.h)
+        area = weathermap.Area(self.place, rect.size, regional=True)
+        base, cities, _ = area.atlas(W["regional"])
+        s.blit(base, rect)
+        station(s, self.logo)
+        return rect, area, cities
+
+    def _outlook(self, s):
+        rect, area, _ = self._region_map(s)
+        candidates = [(self.name, self.place["lat"], self.place["lon"], *self.local_high)]
+        candidates.extend((name, lat, lon, str(high), kind)
+                          for name, lat, lon, kind, _, high in self.outlook["region"])
+        self._plot(s, area, rect, candidates, True)
+
+    def _regional(self, s):
+        rect, area, cities = self._region_map(s)
+        day = self.reply.get("current", {}).get("is_day", 1)
+        reports = self._stations()
+        candidates = [(self.name, self.place["lat"], self.place["lon"], self.temp.split("°")[0], self.kind)]
+
+        def priority(city):
+            pop, _, lat, lon = city
+            x, y = area.pixel(lat, lon)
+            # Favor nearby cities, then major population centers.
+            distance = math.hypot(x-rect.centerx, y-rect.h//2)
+            return distance - 70 * math.log10(max(1, pop))
+
+        # Match named cities to nearby airports so a suburb cannot displace its parent city.
+        for _, name, lat, lon in sorted(cities[:100], key=priority):
+            name = name.replace("Saint ", "St ").replace("St. ", "St ")
+            if name.casefold() == self.name.casefold():
+                continue
+            matches = [r for r in reports if r["name"].casefold().startswith(name.casefold())
+                       and math.hypot(r["lat"]-lat, r["lon"]-lon) < .45]
+            if matches:
+                match = min(matches, key=lambda r: math.hypot(r["lat"]-lat, r["lon"]-lon))
+                candidates.append((name, lat, lon, str(match["temp"]), weatherdata.SYMBOLS.get(match["sky"])))
+        candidates.extend((r["name"], r["lat"], r["lon"], str(r["temp"]), weatherdata.SYMBOLS.get(r["sky"]))
+                          for r in reports)
+        self._plot(s, area, rect, candidates, day)
+
+    def _plot(self, s, area, rect, candidates, day):
+        """Place each temperature and symbol close to the city's map position."""
+        occupied = [self.logo.inflate(10, 10)]
+        used = set()
+        bounds = self.panel.inflate(-8, -8)
+        for name, lat, lon, temp, kind in candidates:
+            if not kind or name in used:
+                continue
+            px, py = area.pixel(lat, lon)
+            py += rect.y
+            if not bounds.collidepoint(px, py):
+                continue
+            if used and math.hypot(px-rect.centerx, py-rect.centery) < 52:
+                continue
+            if not day:
+                kind = {"sunny": "clear", "partly": "partly_night"}.get(kind, kind)
+            width = max(86, min(158, measure(name, 25)+6))
+            box = pygame.Rect(0, 0, width, 62)
+            # Offset by less than one symbol. Skip crowded locations before moving a
+            # reading across a state line or into a different metropolitan area.
+            for dx, dy in ((0, 0), (0, -4), (0, 4), (0, -10), (0, 10),
+                           (-16, 0), (16, 0), (0, -18), (0, 18), (-32, 0), (32, 0),
+                           (-24, -18), (24, -18), (-24, 18), (24, 18)):
+                box.center = px+dx, draw.even(py+dy)
+                box.clamp_ip(bounds)
+                if (abs(box.centerx-px) <= 32 and abs(box.centery-py) <= 22
+                        and box.collidelist(occupied) < 0):
+                    break
+            else:
+                continue
+            used.add(name)
+            occupied.append(box.inflate(8, 2))
+            text(s, name, 25, box.centerx, box.y+10, width, WHITE, "center")
+            text(s, temp, 39, box.centerx-2, box.y+44, 44, GOLD, "right", .79)
+            self._symbol("fog_map" if kind == "fog" else kind, box.centerx+20, box.y+44, 36)
+            if len(used) == 8:
+                break
+
+    def _forecast(self, s, index):
+        if len(self.periods) <= index or not self.periods[index]:
+            return self._message(s)
+        r = self.body.inflate(-12, -16)
+        for size in range(30, 13, -1):
+            paragraphs = []
+            for title, line in self.periods[index]:
+                lines = []
+                words = []
+                for word in (title+"..."+line).upper().split():
+                    # Keep a measurement with its unit across a line break.
+                    if words and word in ("MPH.", "KM/H.", "PERCENT."):
+                        words[-1] += " " + word
+                    else:
+                        words.append(word)
+                for word in words:
+                    if lines and measure(lines[-1]+" "+word, size, .96) <= r.w-6:
+                        lines[-1] += " "+word
+                    else:
+                        lines.append(word)
+                paragraphs.append(lines)
+            pitch = draw.even(size + 9)
+            count = sum(map(len, paragraphs))
+            gap = 12 if len(paragraphs) > 1 else 0
+            if count*pitch+gap <= r.h:
+                break
+        pitch = min(pitch, draw.even((r.h-gap)/count))
+        y = r.top + pitch//2
+        for lines in paragraphs:
+            for line in lines:
+                text(s, line, size, r.x, y, r.w, WHITE, "left", .96)
+                y += pitch
+            y += gap
+
+    def _extended(self, s):
+        if not self.days:
+            return self._message(s)
+        r = self.panel
+        gradient(s, r, W["sides"])
+        n = len(self.days)
+        gap = 16
+        w = min((r.w-gap*(n-1))//n, 168)
+        left = r.centerx-(w*n+gap*(n-1))//2
+        for i, (day, sky, kind, hi, lo) in enumerate(self.days):
+            cell = pygame.Rect(left+(w+gap)*i, r.y+8, w, r.h-12)
+            card(s, cell)
+            cx, h, y = cell.centerx, cell.h, cell.y
+            text(s, day, 28 if h > 236 else 24, cx, y+32, w-16, WHITE, "center")
+            # Leave space between the day and the symbol at the largest screen margins.
+            top = y + 50
+            bottom = y + draw.even(h*.48)
+            self._symbol(kind, cx, (top+bottom)//2, min(92, bottom-top))
+            lines = ("T'Storms" if sky == "Thunderstorm" else sky).split(" ", 1)
+            for j, line in enumerate(lines):
+                text(s, line, 28 if h > 236 else 22, cx, y+h*(.54+.12*j), w-14, WHITE, "center")
+            for label, value, dx in (("Lo", lo, -w//4), ("Hi", hi, w//4)):
+                text(s, label, 25 if h > 236 else 20, cx+dx, y+h*.77, w//2-8, WHITE, "center")
+                text(s, str(value), 46 if h > 236 else 36, cx+dx, y+h*.895,
+                     w//2-9, WHITE, "center", .74)
+        station(s, self.logo)
+
+    def _almanac(self, s):
+        r = self.panel
+        daily = self.reply.get("daily") or {}
+        today = datetime.fromtimestamp(self.sec, self.zone).date()
+        dates = daily.get("time") or []
+        first = dates.index(str(today)) if str(today) in dates else 0
+        # The two sun columns and four moon columns have independent grids.
+        top = draw.even(r.h*.32)
+        split = r.y+top
+        gradient(s, pygame.Rect(0, r.y, s.get_width(), top), W["sunrise"])
+        gradient(s, pygame.Rect(0, split, s.get_width(), r.bottom-split), W["moon_sky"])
+        station(s, self.logo)
+        size = min(27, top//3-4)
+        for row, label in enumerate(("", "Sunrise:", "Sunset:")):
+            y = r.y+(row+.46)*(top-4)/3
+            text(s, label, size, r.x+round(r.w*.27), y, r.w//4, WHITE, "right", 1.16, fit=True)
+            for j in range(2):
+                i = first+j
+                if i >= len(dates):
+                    continue
+                value = date.fromisoformat(dates[i]).strftime("%A")
+                if row:
+                    entries = daily.get(label[:-1].lower()) or []
+                    value = lineup.fmt_hm_12(datetime.fromisoformat(entries[i])).lower() \
+                        if i < len(entries) and entries[i] else "--"
+                text(s, value, size, r.x+r.w*(.50+.33*j), y, r.w//3-10,
+                     WHITE if row else GOLD, "center", 1.15, fit=True)
+
+        events = [(phase, date.fromisoformat(d)) for phase, d in self.reply.get("phases", [])
+                  if d >= str(today)]
+        height = r.bottom-split
+        if not events:
+            text(s, "Moon Data Unavailable", 24, r.centerx, split+height//2, r.w, WHITE, "center")
+            return
+        size = min(28, height//7)
+        text(s, "Moon Data:", size, r.x+16, split+height*.09, r.w-32, GOLD, "left", 1.16)
+        diameter = draw.even(min(W["moon_size"], height*.46))
+        y = draw.even(split+height*.56-diameter/2)
+        for j, (phase, d) in enumerate(events[:4]):
+            cx = r.x+round(r.w*(j+.5)/4)
+            text(s, phase, size, cx, split+height*.25, r.w//4-8, WHITE, "center", 1.14)
+            disc = lunar(phase, self.place["lat"] < 0)
+            s.blit(pygame.transform.smoothscale(disc, (diameter, diameter)),
+                   (cx-diameter//2, y), special_flags=pygame.BLEND_PREMULTIPLIED)
+            text(s, f"{d:%b} {d.day}", size, cx, split+height*.875, r.w//4-8, WHITE, "center", 1.14, fit=True)
+
+    def _map(self, s, page):
+        r = self.body
+        if page == "radar":
+            self._radar_header(s)
+            y = self.logo.bottom+4
+            self.live = self.map_rect = pygame.Rect(0, y, s.get_width(), s.get_height()-y)
+            area = weathermap.Area(self.place, self.map_rect.size)
+            base, cities, roads = area.atlas(W["map"])
+            self.labels = self._labels(area, cities, roads)
+            size = weathermap.SIZE
+            frames = [(weathermap.levels(data), lineup.fmt_hm_12(datetime.fromtimestamp(stamp, self.zone)))
+                      for stamp, data in self.reply["radar"]["frames"]]
+        else:
+            g = self.grid or {}
+            if not g.get("hours") or not any(c for row in g.get("cells", []) for c in row):
+                return self._message(s)
+            size = (56, 28)
+            levels = weather.grid_frames(g, self.units, *size)
+            if all(frame is None for frame in levels):
+                return self._message(s)
+            # Forecast cells have a different projection from radar.
+            self.live = r
+            self.map_rect = pygame.Rect(r.x, r.y+8, r.w, r.h-40)
+            base = pygame.Surface(self.map_rect.size)
+            base.fill(W["map"][1])
+            frames = zip(levels, g["hours"])
+            self.labels = pygame.Surface(self.map_rect.size, pygame.SRCALPHA)
+            x, y = self.labels.get_rect().center
+            pygame.draw.circle(self.labels, WHITE, (x, y), 4)
+            text(self.labels, self.name, 22, x+8, y, x-12)
+            self._legend(s, r.x, r.bottom-16, 300)
+        for raw, label in frames:
+            if raw is None:
+                self.frames.append((None, label))
+                continue
+            pixels = pygame.image.frombytes(raw, size, "P")
+            pixels.set_palette([(0, 0, 0)] + W["radar"] + [W["map"][3]])
+            pixels.set_colorkey(0)
+            image = base.copy()
+            image.blit(pygame.transform.scale(pixels, self.map_rect.size), (0, 0))
+            self.frames.append((image, label))
+
+    def _radar_header(self, s):
+        r = self.header
+        s.fill(W["sky"][0])
+        gradient(s, pygame.Rect(0, r.y-6, s.get_width()-46, self.logo.h+10), W["radar_header"], 74)
+        station(s, self.logo)
+        x = self.title.x
+        width = min(260, r.right-x-126)
+        for j, word in enumerate(("Local", "Radar")):
+            text(s, word, 38, x, r.y+18+36*j, r.right-width-x-12, WHITE, "left", 1.12)
+        cx = r.right-width//2
+        text(s, "PRECIP", 22, cx, r.y+12, width, GOLD, "center")
+        self._legend(s, r.right-width, r.y+38, width)
+        span = "Past Hour" if len(self.reply["radar"]["frames"]) >= 6 else "Incomplete Data"
+        text(s, span, 20, cx, r.y+64, width, GOLD, "center")
+
+    def _legend(self, s, x, y, width):
+        text(s, "Light", 21, x, y, 58, GOLD)
+        step = (width-126)//len(W["radar"])
+        for i, color in enumerate(W["radar"]):
+            s.fill(color, (x+58+i*step, draw.even(y-10), step, 20))
+        text(s, "Heavy", 21, x+width, y, 64, GOLD, "right")
+
+    def _labels(self, area, cities, roads):
+        layer = pygame.Surface(self.map_rect.size, pygame.SRCALPHA)
+        bounds = self.safe.clip(self.map_rect).move(0, -self.map_rect.top).inflate(-10, -8)
+        occupied = [pygame.Rect(bounds.right-150, bounds.bottom-38, 150, 38)]
+        reports = self._stations()
+        names = [(r["code"][1:], r["lat"], r["lon"]) for r in reports
+                 if len(r["code"]) == 4 and r["code"].startswith("K") and r["code"][1:].isalpha()]
+        if not names:
+            names = [(self.name, self.place["lat"], self.place["lon"])]
+            names.extend((name, lat, lon) for _, name, lat, lon in cities)
+        for name, lat, lon in names:
+            px, py = area.pixel(lat, lon)
+            width = min(148, measure(name, 24, 1)+6)
+            box = pygame.Rect(0, 0, width, 30)
+            box.center = px, draw.even(py)
+            if not bounds.collidepoint(px, py):
+                continue
+            box.clamp_ip(bounds)
+            if box.collidelist(occupied) >= 0:
+                continue
+            occupied.append(box.inflate(26, 24))
+            text(layer, name, 24, box.centerx, box.centery, width, WHITE, "center", 1)
+            if len(occupied) >= 10:
+                break
+        marked = set()
+        for route, x, y in sorted(roads, key=lambda p: abs(p[2]-bounds.centery)):
+            box = pygame.Rect(x-16, draw.even(y-14), 32, 28)
+            if route in marked or not bounds.contains(box) or box.collidelist(occupied) >= 0:
+                continue
+            occupied.append(box.inflate(32, 32))
+            marked.add(route)
+            shield(layer, box, route)
+            if len(marked) == 3:
+                break
+        return layer

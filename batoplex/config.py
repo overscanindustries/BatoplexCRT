@@ -198,6 +198,10 @@ def migrate_saver(v, had_music=False):
     for key in list(opts):
         if key in RETIRED_SAVERS or not isinstance(opts[key], dict):
             del opts[key]
+        elif key == "weather":
+            opts[key].pop("playlist", None)
+            if not opts[key]:
+                del opts[key]
     # Migrate legacy per-saver "music" option to global screensaver_music once.
     if not had_music or v.get("screensaver_music") not in ("vis", "album", "keep"):
         cur_kind = v.get("screensaver_type")
