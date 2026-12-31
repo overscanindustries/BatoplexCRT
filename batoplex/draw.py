@@ -880,20 +880,13 @@ def home_scrim(w=tokens.MODE_W, h=tokens.BACKDROP[1]):
 
 def _home_scrim(w, h):
     def fn(x, y):
-        if x <= 200:
-            left = 0.90
-        elif x >= 440:
-            left = 0.0
-        else:
-            left = 0.90 * (440 - x) / 240
-        if y <= 120:
-            bot = 0.0
-        elif y >= 216:
-            bot = 1.0
-        else:
-            bot = (y - 120) / 96
-        # a top shade so the top bar (label, clock, tabs) reads on a bright backdrop
-        top = 0.65 * (1 - y / 96) if y < 96 else 0.0
+        # Keep the title and metadata readable up to the right edge of the text.
+        left = 0.68 * min(1, max(0, (540 - x) / 140))
+        bot = min(1, max(0, (y - 120) / 168))
+        # Shade the clock and the row count without covering the whole picture.
+        right = min(1, max(0, (x - 408) / 88))
+        corners = max(0, min(1, (112 - y) / 40), min(1, (y - 106) / 48))
+        top = 0.76 * right * corners
         return 1 - (1 - left) * (1 - bot) * (1 - top)
     return gradient_alpha(w, h, C["bg"], fn)
 

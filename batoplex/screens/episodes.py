@@ -15,6 +15,7 @@ class EpisodeScreen(Screen):
         self.show_id = show_id
         self.show_title = show_title
         self.show = show
+        self.logo = getattr(show or focus_episode, "logo", None)
         self.sid = getattr(focus_episode, "server_id", None) or getattr(show, "server_id", None)
         self.seasons = []
         self.s = 0
@@ -45,6 +46,7 @@ class EpisodeScreen(Screen):
                 return
             if full.type == "show" and full.extra.get("guid"):
                 self.show = full
+                self.logo = full.logo or self.logo
         self.run_bg(lambda: self.prov.details(base), done, lambda e: None)
 
     def _load_seasons(self):
@@ -151,7 +153,8 @@ class EpisodeScreen(Screen):
         if self.show is not None:
             return self.show
         from ..model import Item
-        return Item(id=self.show_id, type="show", title=self.show_title, server_id=self.sid)
+        return Item(id=self.show_id, type="show", title=self.show_title, server_id=self.sid,
+                    logo=self.logo)
 
     def open_show(self):
         from .detail import DetailScreen
@@ -363,8 +366,11 @@ class EpisodeScreen(Screen):
                                           "" if len(self.seasons) == 1 else "s")
         iw = draw.width(info, "small") + 16 if info else 0
         cx = right - self.topbar(s, "" if self.in_title else self.show_title, reserve=iw,
-                                 page=True)
-        if self.in_title:                         # the show title has the control focus
+                                 page=True, logo=self.logo)
+        if self.in_title and self.logo_layer:
+            rect = self.logo_layer[1]
+            draw.rect(s, C["focus"], (x, top + tokens.EPISODE_LOGO[1], rect.w, tokens.FOCUS_OUTLINE))
+        elif self.in_title:                         # the show title has the control focus
             tw = min(draw.width(self.show_title, "heading") + 2 * tokens.INSET,
                      cx - 16 - iw - x)
             draw.focus_fill(s, (x, top - 2, tw, tokens.CHIP_H))

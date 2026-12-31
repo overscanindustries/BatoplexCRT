@@ -3,6 +3,13 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
 
+@dataclass(frozen=True)
+class Logo:
+    server_id: Optional[str]
+    key: str
+    path: str = ""
+
+
 @dataclass
 class Item:
     id: str
@@ -39,6 +46,7 @@ class Item:
     disc: Optional[int] = None        # music: the disc number of a track
     ratings: list = field(default_factory=list)    # plex.Rating badges
     extra: dict = field(default_factory=dict)
+    logo: Optional[Logo] = None
 
     @property
     def progress(self):

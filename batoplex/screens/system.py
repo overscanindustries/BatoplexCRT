@@ -229,6 +229,7 @@ CHOICES = {
                              (3, "After 3 Hours")],
     "rewind_on_resume_s": [(0, "None"), (5, "5 Seconds"), (10, "10 Seconds"), (15, "15 Seconds"),
                            (30, "30 Seconds")],
+    "title_logos": [(False, "Off"), (True, "On")],
     "theme_music": [(False, "Off"), (True, "On")],
     "button_hints": [(False, "Off"), (True, "On")],
     "night_audio": [(False, "Off"), (True, "On")],
@@ -260,6 +261,7 @@ HELP = {
     "cat:tvsetup": "Fit and tune the picture on this TV",
     "cat:account": "Server, users, startup and sign out",
     "exit": "Close Batoplex",
+    "title_logos": "Show movie and series logos when available",
     "theme_music": "Play a show's theme music while you browse it",
     "theme_volume": "How loud the theme music plays",
     "auto_sign_in": "Skip user selection and PIN entry at startup",
@@ -313,7 +315,7 @@ def page_rows(app, cat, boot_ok=False, boot_on=False):
     elif cat == "appearance":
         from .. import theme
         out += [("action", "theme", "Theme", draw.with_chevron(theme.cur.name)),
-                ch("button_hints", "Button Hints")]
+                ch("button_hints", "Button Hints"), ch("title_logos", "Title Logos")]
         out.append(ch("theme_music", "Theme Music"))
         if st["theme_music"]:
             out.append(ch("theme_volume", "Theme Music Volume"))

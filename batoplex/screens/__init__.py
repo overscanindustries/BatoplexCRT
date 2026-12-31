@@ -3,7 +3,7 @@
 import threading
 import time
 
-from .. import draw, lineup, log
+from .. import draw, lineup, log, tokens
 from ..tokens import C
 
 L = log.get("screen")
@@ -121,7 +121,31 @@ class Screen:
         pass
 
     # helpers
-    def topbar(self, s, label, reserve=0, root=False, title=False, page=False):
+    def title_logo(self, s, ref, x, y, w, h, bottom=False, request=True):
+        """Use one cached image across pages. Keep the pixels under it for page fades."""
+        self.logo_layer = None
+        if not ref or not self.app.settings["title_logos"] or h < tokens.LOGO_MIN_H:
+            return False
+        img = self.app.images.get(ref, *tokens.LOGO, request=request)
+        if img is None and ref.path:
+            # The Home hub can omit the versioned path that the detail page receives.
+            from ..model import Logo
+            img = self.app.images.get(Logo(ref.server_id, ref.key), *tokens.LOGO, request=False)
+        if img is None:
+            return False
+        import pygame
+        scale = min(1, w / img.get_width(), h / img.get_height())
+        size = (round(img.get_width() * scale), draw.even(img.get_height() * scale))
+        if min(size) < tokens.LOGO_MIN_H:
+            return False
+        top = draw.even(y + (h - size[1]) // (1 if bottom else 2))
+        rect = pygame.Rect((x, top), size)
+        patch = s.subsurface(rect.inflate(0, 4)).copy()
+        self.logo_layer = ((ref.server_id, ref.key), rect, img, patch)
+        s.blit(img if scale == 1 else pygame.transform.smoothscale(img, size), rect)
+        return True
+
+    def topbar(self, s, label, reserve=0, root=False, title=False, page=False, logo=None):
         """The screen label left in small text2, Title Case; the clock right in
         small text2, at the safe top. reserve: px left of the clock kept free (a glyph).
         root: a side panel source (no mark).
@@ -134,7 +158,9 @@ class Screen:
         music_w = self.music_mark(s, 640 - sf["right"] - cw - reserve - 16)
         lw = 640 - sf["right"] - cw - reserve - music_w - 24 - x
         if page:
-            draw.text(s, label, "heading", C["text"], x, sf["top"], w=lw)
+            w, h = tokens.EPISODE_LOGO
+            if not self.title_logo(s, logo, x, sf["top"], min(w, lw), h):
+                draw.text(s, label, "heading", C["text"], x, sf["top"], w=lw)
         else:
             draw.text(s, label, "small", C["text"] if title else C["text2"], x, sf["top"], w=lw)
         return draw.text(s, lineup.clock_hm(), "small", C["text2"], 640 - sf["right"],

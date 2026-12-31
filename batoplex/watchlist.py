@@ -481,7 +481,7 @@ def server_sig(sections):
 
 def tile_item(x, sid, m):
     """A library Item for one shown title, from the cached tile (no server call)."""
-    from .model import Item
+    from .model import Item, Logo
     tl = m.get("tile") or {}
     typ = tl.get("type") or x.get("type") or "movie"
     tag = lambda ref: "%s|%s" % (sid, ref) if ref and sid and "|" not in ref else ref
@@ -489,6 +489,7 @@ def tile_item(x, sid, m):
               duration_ms=int(tl.get("dur") or 0), view_offset_ms=int(tl.get("offset") or 0),
               content_rating=tl.get("rating") or "", poster=tag(tl.get("poster")),
               art=tag(tl.get("art")), section_id=m.get("section"), server_id=sid)
+    it.logo = Logo(sid, it.id)
     if typ == "show":
         it.leaf_count, it.viewed_leaf_count = int(tl.get("leaf") or 0), int(tl.get("viewed") or 0)
         it.child_count = int(tl.get("child") or 0)

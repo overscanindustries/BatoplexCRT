@@ -8,9 +8,9 @@ from dataclasses import replace
 
 import pygame
 
-from .. import anim, draw, inputs, tokens
+from .. import anim, draw, fonts, inputs, tokens
 from ..tokens import C, HOME
-from . import Screen, meta_line
+from . import Screen, ep_code, meta_line
 
 PW, PH = HOME["poster"]
 SQUARE = ("artist", "album", "track", "station")   # square cells
@@ -183,6 +183,9 @@ class HomeScreen(Screen):
         else:
             self.r = 0
         self.rows = [row for row in rows if row.items]
+        if not self.rows:
+            self.back_ref = self.back_cur = self.back_old = self.fade_img = None
+            self.back_fade.set(255)
         self.r = min(self.r, max(0, len(self.rows) - 1))
         self._settle()
         self.anim = True
@@ -413,6 +416,7 @@ class HomeScreen(Screen):
     def _settle(self):
         """The focus moved: the backdrop waits BACKDROP_WAIT ms for the new item."""
         self.settle_t = anim.now()
+        self.logo_ready = False
         self._near = False
 
     def _back_rect(self):
@@ -422,8 +426,7 @@ class HomeScreen(Screen):
         return self._band
 
     def image_band(self):
-        """New images show only in the poster row (backdrops are taken in update())."""
-        return self._row_rect()
+        return self._move_rect() if self.item and self.item.logo else self._row_rect()
 
     def update(self):
         if self.root and self.loader is not None and (
@@ -470,6 +473,11 @@ class HomeScreen(Screen):
             # Music: the item's own art as the backdrop, else none.
             ref = it.art if it.type in SQUARE else (it.art or it.poster)
             waited = anim.now() - self.settle_t
+            if (it.logo and it.type != "season" and not self.logo_ready and waited >= BACKDROP_WAIT
+                    and self.app.settings["title_logos"]):
+                self.logo_ready = True
+                dirty = True
+                add(self._move_rect())
             if ref is None and self.back_ref is not None and waited >= BACKDROP_WAIT:
                 # A music item with no art: no backdrop, not the last item's.
                 self.back_old, self.back_cur, self.back_ref = None, None, None
@@ -506,6 +514,7 @@ class HomeScreen(Screen):
         return dirty
 
     def draw(self, s):
+        self.logo_layer = None
         g = self._geo()
         if self.backdrop:
             if self.back_cur is not None and self.back_fade.active and self.back_old is not None:
@@ -545,14 +554,30 @@ class HomeScreen(Screen):
         show_meta = g["title_bottom"] - g["title_min_top"] >= 40
         if not show_meta:
             g = dict(g, title_bottom=g["meta_y"] + 28)
-        self._draw_title(s, it, g)
-        meta = meta_line(it) if show_meta else ""
-        src = self.app.sources
-        if show_meta and src is not None and it.server_id and it.server_id != src.home_id \
-                and it.type != "channel":
-            name = src.server_name(it.server_id)       # items from another server
-            meta = meta + " • " + name if name and meta else (meta or name)
-        draw.text(s, meta, "label", C["text2"], g["x"], g["meta_y"], w=360)
+        episode = self.backdrop and it.type == "episode" and it.title
+        if episode and not show_meta:
+            # With large margins only a single line fits below the top bar.
+            line = " • ".join(p for p in (ep_code(it, sep=" "), it.title, it.show_title) if p)
+            draw.text(s, line, "label", C["text"], g["x"], g["title_min_top"], w=min(sw, HOME["title_w"]))
+        else:
+            self._draw_title(s, it, g)
+        if show_meta:
+            mw = min(HOME["title_w"], sw)
+            meta = meta_line(it)
+            if episode:
+                # Reserve the number and duration before fitting the episode name.
+                rest = meta[len(ep_code(it)):].lstrip(" •")
+                code = ep_code(it, sep=" ")
+                fixed = (code + " • " if code else "") + (" • " + rest if rest else "")
+                name = draw.ellipsize(fonts.style("label")[0], it.title, mw - draw.width(fixed, "label"))
+                meta = " • ".join(p for p in (code, name, rest) if p)
+            src = self.app.sources
+            if src is not None and it.server_id and it.server_id != src.home_id and it.type != "channel":
+                name = src.server_name(it.server_id)
+                line = " • ".join(p for p in (meta, name) if p)
+                if not episode or draw.width(line, "label") <= mw:
+                    meta = line
+            draw.text(s, meta, "label", C["text2"], g["x"], g["meta_y"], w=mw)
         self._draw_label(s, g)
         self._draw_row(s, g)
         if self.fade_img is not None and self.row_fade.active:
@@ -585,6 +610,10 @@ class HomeScreen(Screen):
         title = it.hero_title
         w = tokens.HOME["title_w"]
         room = g["title_bottom"] - g["title_min_top"]
+        if self.backdrop and it.type != "season" and self.title_logo(
+                s, it.logo, g["x"], g["title_min_top"], min(w, tokens.LOGO[0]), room,
+                bottom=True, request=self.logo_ready):
+            return
         if draw.width(title, "display") <= w and room >= 52:
             draw.text(s, title, "display", C["text"], g["x"], g["title_bottom"] - 52)
             return

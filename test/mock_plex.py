@@ -141,6 +141,7 @@ EXTRAS = {"101": [{"ratingKey": "5101", "key": "/library/metadata/5101", "type":
                    "Media": [{"Part": [{"id": 1503, "duration": 60000,
                                         "key": "/library/parts/1503/1/file.mkv"}]}]}]}
 SHOW = {"ratingKey": "2000", "key": "/library/metadata/2000/children", "type": "show",
+        "Image": [{"type": "clearLogo", "url": "/library/metadata/2000/clearLogo/1"}],
         "title": "Four Three Show", "year": 1994, "childCount": 1, "leafCount": 3, "viewedLeafCount": 0,
         "contentRating": "TV-PG", "duration": 60000, "Genre": [{"tag": "Comedy"}],
         "thumb": "/library/metadata/2000/thumb/1", "art": "/library/metadata/2000/art/1",
@@ -365,6 +366,11 @@ def container(items, start=0, size=None, total=None):
 
 
 def photo(path, w, h):
+    if "/clearLogo/" in path:
+        logo = pygame.font.Font(None, 42).render("Four Three Show", True, (255, 218, 112))
+        buf = io.BytesIO()
+        pygame.image.save(logo, buf, "logo.png")
+        return buf.getvalue()
     s = pygame.Surface((w, h))
     hue = sum(map(ord, path)) % 360
     c = pygame.Color(0)

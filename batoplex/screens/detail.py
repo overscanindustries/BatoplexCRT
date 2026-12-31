@@ -358,6 +358,7 @@ class DetailScreen(Screen):
 
     def draw(self, s):
         self._iv = self.app.images.version
+        self.logo_layer = None
         raised, track = self._draw_back(s)
         if self.zone == "rows" and self.home is not None:
             self.topbar(s, self.full.hero_title)
@@ -418,9 +419,13 @@ class DetailScreen(Screen):
         badges = it.ratings
         lines = draw.wrap(title, "title", cw, 2 if room >= 40 * 2 + 28 + 4 + 24 + 52 + (
             BADGE_H + 4 if badges else 0) else 1)
-        for ln in lines:
-            draw.text(s, ln, "title", C["text"], cx, y, w=cw)
-            y += 40
+        lw, lh = tokens.DETAIL_LOGO
+        if self.title_logo(s, it.logo, cx, y, min(cw, lw), lh):
+            y += lh
+        else:
+            for ln in lines:
+                draw.text(s, ln, "title", C["text"], cx, y, w=cw)
+                y += 40
         if it.type == "episode":
             draw.text(s, it.title, "heading", C["text"], cx, y, w=cw)
             y += 28

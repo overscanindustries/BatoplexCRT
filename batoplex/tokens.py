@@ -55,6 +55,10 @@ HOME = {
     "gap_title_meta": 4, "gap_hero_row": 20, "gap_label_row": 12, "row_bottom_inset": 8,
     "hero_top_min": 16,
 }
+LOGO = (300, 80)
+DETAIL_LOGO = (240, 40)
+EPISODE_LOGO = (200, 28)
+LOGO_MIN_H = 18
 SEEK_PREVIEW = (160, 96)
 PREVIEW_GAP = 8
 BACKDROP = (640, 360)

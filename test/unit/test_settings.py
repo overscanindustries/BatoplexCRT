@@ -20,7 +20,7 @@ from test_bands import Bench, fake_app  # noqa: E402
 # The keys of the old single Settings list (Exit stays on the list).
 OLD_KEYS = {"skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
             "passout_protection_h", "rewind_on_resume_s", "night_audio", "theme_music",
-            "theme_volume", "quality_home", "quality_remote", "theme", "button_hints",
+            "theme_volume", "quality_home", "quality_remote", "theme", "button_hints", "title_logos",
             "sub_scale", "margins", "patterns", "flicker_filter", "aspect", "saver", "boot",
             "server", "user", "auto_sign_in", "signout"}
 
@@ -129,7 +129,8 @@ class TestPages(unittest.TestCase):
 
         self.assertEqual(keys("playback"), ["skip_intro", "skip_credits", "auto_play",
                                             "passout_protection_h", "rewind_on_resume_s"])
-        self.assertEqual(keys("appearance"), ["theme", "button_hints", "theme_music"])
+        self.assertEqual(keys("appearance"),
+                         ["theme", "button_hints", "title_logos", "theme_music"])
         self.assertEqual(keys("account"), ["server", "signout"])
 
     def test_page_choice_and_back(self):

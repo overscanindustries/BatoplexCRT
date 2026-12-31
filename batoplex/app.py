@@ -866,7 +866,11 @@ class App:
             a.start(0, 1)
         dim = anim.Anim(a.ms, anim.LINEAR)       # the panel dim; a fade ends with its anim
         dim.start(0, 1)
-        self.trans = {"kind": kind, "old": self.pre.copy(), "anim": a, "dim": dim, "w": width}
+        logo = None
+        if kind == "fade" and self.trans is None and self.saver is None and self.stack:
+            logo = getattr(self.top, "logo_layer", None)
+        self.trans = {"kind": kind, "old": self.pre.copy(), "anim": a, "dim": dim,
+                      "w": width, "logo": logo}
 
     def overlay(self, scr, kind="menu"):
         """Open a menu, a dialog ("menu") or the side panel ("panel") over the
@@ -942,7 +946,8 @@ class App:
         elif it.type == "show":
             self.push(EpisodeScreen(self, it.id, it.title, show=it))
         elif it.type == "season":
-            tgt = Item(id="", type="season", title="", season_id=it.id, server_id=it.server_id)
+            tgt = Item(id="", type="season", title="", season_id=it.id, server_id=it.server_id,
+                       logo=it.logo)
             self.push(EpisodeScreen(self, it.show_id, it.show_title, focus_episode=tgt))
         elif it.type == "episode" and it.show_id:
             self.push(EpisodeScreen(self, it.show_id, it.show_title, focus_episode=it))
@@ -2043,9 +2048,26 @@ class App:
         a = tr["anim"]
         if tr["kind"] in ("fade", "menu"):
             comp.blit(new, (0, 0))
+            src = tr.get("logo")
+            dst = getattr(self.top, "logo_layer", None) if src and self.saver is None else None
+            moving = dst and src[0] == dst[0] and src[1] != dst[1] and a.value < 1
+            if moving:
+                # Crossfade the two backgrounds, then draw the shared logo just once.
+                old = old.copy()
+                for target, layer in ((old, src), (comp, dst)):
+                    rect, patch = layer[1], layer[3]
+                    clean = draw.FlickerFilter(patch.get_size()).apply(patch, self._mode)
+                    target.blit(clean, (rect.x, rect.y - 1), (0, 1, rect.w, rect.h + 2))
             old.set_alpha(int(round(255 * (1 - a.value))))
             comp.blit(old, (0, 0))
             old.set_alpha(None)
+            if moving:
+                t = anim.EASE_OUT(a.value)
+                x, y, w, h = (round(v + (u - v) * t) for v, u in zip(src[1], dst[1]))
+                y, h = draw.even(y), draw.even(h)
+                tile = comp.subsurface((x, y - 2, w, h + 4)).copy()
+                tile.blit(self.pg.transform.smoothscale(dst[2], (w, h)), (0, 2))
+                comp.blit(draw.FlickerFilter(tile.get_size()).apply(tile, self._mode), (x, y - 2))
             return
         w, x = tr["w"], int(a.value)
         p = tr["dim"].value

@@ -438,9 +438,11 @@ class LibraryScreen(_LibraryBase):
 
     def draw(self, s):
         v = self.view
+        self.logo_layer = None
         if isinstance(v, HomeScreen):
             v.hide_hints = getattr(self, "hide_hints", False)   # a menu or panel is over us
             v.draw(s)                                 # backdrop and rows, under the tabs
+            self.logo_layer = v.logo_layer
         else:
             s.fill(C["bg"])
             if isinstance(v, GridView):

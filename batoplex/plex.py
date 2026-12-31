@@ -19,7 +19,7 @@ from dataclasses import replace
 
 from . import log, loudness, tracks
 from .config import VERSION
-from .model import Item, PlayInfo, Row
+from .model import Item, Logo, PlayInfo, Row
 
 L = log.get("plex")
 PLEX_TV = "https://plex.tv"
@@ -646,6 +646,11 @@ def extra_label(subtype):
 
 # ---------------------------------------------------------------- provider
 
+def _logo_path(md):
+    return next((im["url"] for im in md.get("Image") or []
+                 if im.get("type") == "clearLogo" and im.get("url")), md.get("clearLogo") or "")
+
+
 class PlexProvider:
     name = "plex"
 
@@ -687,6 +692,18 @@ class PlexProvider:
         q = urllib.parse.urlencode({"width": w, "height": h, "minSize": 1, "upscale": 1,
                                     "format": "jpg", "url": ref})
         return _request(self.base + "/photo/:/transcode?" + q, self.h(), timeout=10, raw=True)
+
+    def logo(self, ref, w, h):
+        path = ref.path
+        if not path:
+            # A hub may omit Image. Ask for the show once, after focus settles.
+            mc = self.get("/library/metadata/" + urllib.parse.quote(ref.key, safe=""), timeout=4)
+            path = _logo_path((mc.get("Metadata") or [{}])[0])
+        if not path:
+            return None
+        q = urllib.parse.urlencode({"width": w, "height": h, "minSize": 0, "upscale": 0,
+                                    "format": "png", "url": path})
+        return _request(self.base + "/photo/:/transcode?" + q, self.h(), timeout=5, raw=True)
 
     # -- parsing
     def _item(self, m, sid=None):
@@ -757,6 +774,12 @@ class PlexProvider:
             it.watched = bool(it.leaf_count) and it.viewed_leaf_count >= it.leaf_count
         else:
             it.watched = bool(m.get("viewCount"))
+        if t in ("movie", "show", "season", "episode"):
+            key = it.show_id if t in ("season", "episode") else it.id
+            if key:
+                path = _logo_path(m) if t in ("movie", "show") else m.get(
+                    "grandparentClearLogo" if t == "episode" else "parentClearLogo") or ""
+                it.logo = Logo(it.server_id, key, path)
         self._tag(it, sid)
         if m.get("lastViewedAt"):
             it.extra["last_viewed"] = int(m["lastViewedAt"])

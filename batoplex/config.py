@@ -135,6 +135,7 @@ DEFAULTS = {
     "autoplay_countdown_s": 15,       # 0 = Immediate; 5, 10, 15, 30, 60
     "passout_protection_h": 2,        # 0 = Never Prompt
     "rewind_on_resume_s": 0,          # 0 = None; seconds back when playback resumes from pause
+    "title_logos": True,
     "theme_music": True,
     "theme_volume": 50,               # 25 low | 50 medium | 75 high
     "auto_sign_in": False,            # Plex Home: skip "Who's watching?" at launch
@@ -176,7 +177,7 @@ OLD_PIN_KEYS = ("library_order", "hidden_libraries")
 # Playback and Appearance belong to the Plex Home user. Screen settings stay per device.
 PROFILE_KEYS = ("skip_intro", "skip_credits", "auto_play", "up_next", "autoplay_countdown_s",
                 "passout_protection_h", "rewind_on_resume_s", "theme_music", "theme_volume", "theme",
-                "button_hints", "auto_sign_in")
+                "button_hints", "title_logos", "auto_sign_in")
 
 
 RETIRED_SAVERS = ("polygons", "tunnel", "flying", "fire", "city", "maze", "art")
