@@ -178,6 +178,7 @@ bad=$(grep -lE "frame failed|fatal error" test/out/app*.log 2>/dev/null | tr '\n
 [ -z "$bad" ] && echo "ok    no frame failed or fatal error in the app logs" || { echo "FAIL  frame failed or fatal error  (in $bad)"; fail=1; }
 
 I=test/out/install/result.txt
+expect $I "ARM install refused"
 expect $I "run1 mpv while playing: 1"
 expect $I "run1 mpv after alt+F4: 0"
 expect $I "run1 app after 2nd alt+F4: exited"
