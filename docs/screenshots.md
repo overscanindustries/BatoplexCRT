@@ -55,6 +55,7 @@ Review each image before publication. Copy only the four public images to `docs/
 
 ## Photograph the TV
 
+The [Trinitron photograph](images/trinitron.jpg) shows the Home capture on a Sony monitor at 480i.
 Run this command from the same shell. The tool centers the image without scaling or changing the video mode.
 
 ```sh

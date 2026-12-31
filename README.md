@@ -16,8 +16,9 @@
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-| ![Jurassic Park on Home with the next row in view](docs/images/home.png) | ![Akira with playback controls and cast](docs/images/detail.png) |
-|---|---|
+<p align="center">
+  <img src="docs/images/trinitron.jpg" width="500" alt="Jurassic Park on the BatoplexCRT Home screen, photographed on a Sony Trinitron at 480i">
+</p>
 
 **BatoplexCRT** displays your Plex library at 640×480 on an interlaced 4:3 television. It plays video with `mpv` and can turn your library into live TV channels. It also includes calibration patterns and retro screen savers.
 
@@ -36,8 +37,10 @@
 
 ### Plex browsing and playback
 
-| Video library | Cowboy Bebop |
+| Home | Title details |
 |:---:|:---:|
+| ![Jurassic Park on Home with the next row in view](docs/images/home.png) | ![Akira with playback controls and cast](docs/images/detail.png) |
+| **Video library** | **Cowboy Bebop** |
 | ![Four posters per row with Akira selected](docs/images/library.png) | ![Season 1 with Asteroid Blues selected](docs/images/episodes.png) |
 
 *The [browsing screenshots](docs/screenshots.md) use selected titles and artwork from Plex. The artwork belongs to its respective owners.*
