@@ -5,7 +5,7 @@ from .. import anim, draw, inputs, tokens
 from ..model import Row
 from ..tokens import C, DETAIL
 from ..overlay import icon
-from . import Overlay, Screen, ep_code, fmt_clock, meta_line, shelves
+from . import Overlay, Screen, ep_code, fmt_clock, meta_line, poster_gain, shelves
 
 ROW_ORDER = ("cast", "extras", "related")          # stock Plex order; an empty row is left out
 ROW_TITLES = {"cast": "Cast & Crew", "extras": "Extras", "related": "More Like This"}
@@ -442,7 +442,7 @@ class DetailScreen(Screen):
             w = h = min(w, tokens.DETAIL["portrait"])
         for item in row.items[row.focus:row.focus + 6]:
             r = pygame.Rect(x, y, w, h)
-            gain = tokens.GAIN["unfocused"]
+            gain = poster_gain(item)
             img = self.app.images.get(item.poster, w, h, gain)
             if spec and spec["round"]:
                 self.home._round_art(s, item, r, img, gain)

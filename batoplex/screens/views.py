@@ -1,6 +1,6 @@
 """GridView: the poster grid of a library.
 
-A row has five posters or four square cells for music. The tabs slide off the screen
+A library row has four posters or four square cells for music. The tabs slide off the screen
 when the selection reaches the second row. The compact video toolbar keeps the title
 and controls visible. Other grids show the focused title in the top bar. With
 the title sort, an A-Z rail on the right edge (stock Plex's jump bar) and LT/RT jump letters.
@@ -14,10 +14,9 @@ import pygame
 from .. import anim, draw, inputs, log, tokens
 from ..plex import letter_offset
 from ..tokens import C
+from . import poster_gain
 
-# The wall of art you scroll through. Video: 5 posters a row;
-# music keeps 4 square cells with two text lines (names matter there).
-VIDEO = dict(cols=5, pw=96, ph=144, gap=12, pitch=156)
+VIDEO = tokens.VIDEO_GRID
 MUSIC = dict(cols=4, pw=112, ph=168, gap=16, pitch=180)
 PAGE = 48
 MAX_PAGES = 8
@@ -35,7 +34,7 @@ MOVES = (inputs.UP, inputs.DOWN, inputs.LEFT, inputs.RIGHT, inputs.LT, inputs.RT
 class GridView:
     def __init__(self, scr, fetch, top, chips=("sort", "filter"), letters=None, meta=None,
                  head=None, sort=None, empty="Nothing here yet", actions=None, music=False,
-                 error="Can't load this library", empty_line=None, compact=False):
+                 error="Can't load this library", empty_line=None, compact=False, video_layout=VIDEO):
         """fetch(sort, filters, start, size) -> (items, total), on a worker.
         top: y of the chip line. chips: which chips show (() for none).
         letters(filters) -> [(letter, count)] or None, on a worker (title sort only).
@@ -45,7 +44,7 @@ class GridView:
         the Artists/Albums kind, Shuffle, Play)."""
         self.compact = compact    # Video library tabs share one toolbar with the focused title.
         self.actions = dict(actions or {})
-        self.L = MUSIC if music else VIDEO
+        self.L = MUSIC if music else video_layout
         self.scroll, self.overlay = 0, 0
         # A one-row scroll moves 117 ms (ease-out, 4 px steps, 8 px at least);
         # a new press starts again from the place shown. Longer jumps are cuts.
@@ -467,8 +466,7 @@ class GridView:
                 p = self.item(i)
                 if p is not None:
                     h = g["pw"] if p.type in SQUARE_TYPES else g["ph"]
-                    self.app.images.prefetch(p.poster, g["pw"], h,
-                                             tokens.GAIN["art" if i == self.focus else "unfocused"])
+                    self.app.images.prefetch(p.poster, g["pw"], h, poster_gain(p, i == self.focus))
             if self.zone == "grid" and it.logo and self.app.settings["title_logos"]:
                 self.app.images.prefetch(it.logo, *tokens.LOGO)
         return d
@@ -674,7 +672,7 @@ class GridView:
                     s.fill(C["track"], rect)
                     continue
                 foc = i == self.focus and self.focused_grid()
-                gain = tokens.GAIN["art" if foc else "unfocused"]
+                gain = poster_gain(it, foc)
                 if it.type in SQUARE_TYPES:
                     img = self.app.images.get(it.poster, pw, pw, gain)
                     if rect.bottom > y1:                 # a peek row: the art only (2.5)

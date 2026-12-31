@@ -7,7 +7,7 @@ import pygame
 
 from .. import anim, draw, fonts, inputs, tokens
 from ..tokens import C, HOME
-from . import Screen, ep_code, meta_line, shelves
+from . import Screen, ep_code, meta_line, poster_gain, shelves
 from .shelves import SQUARE
 
 PW, PH = HOME["poster"]
@@ -488,7 +488,7 @@ class HomeScreen(Screen):
                         cache.prefetch(p.poster, spec["fw"], spec["fh"], tokens.GAIN["art"])
                     continue
                 sq = p.type in SQUARE
-                cache.prefetch(p.poster, PW, PW if sq else PH, tokens.GAIN["unfocused"])
+                cache.prefetch(p.poster, PW, PW if sq else PH, poster_gain(p))
                 if near or (self.browse and k == row.focus - 1):
                     w, h = HOME["poster_f"] if self.browse else (FW, FH)
                     cache.prefetch(p.poster, w, w if sq else h, tokens.GAIN["art"])
@@ -751,7 +751,7 @@ class HomeScreen(Screen):
                     x = x0 + (FW - PW) // 2 + k * tokens.HOME["pitch"] - 8
                 # Square art ends on the focused art's bottom line, so the text lines align.
                 r = pygame.Rect(x + off, g["ftop"] + FW - PW if sq else small_y, PW, PW if sq else PH)
-                img = cache.get(it.poster, r.w, r.h, tokens.GAIN["unfocused"])
+                img = cache.get(it.poster, r.w, r.h, poster_gain(it))
             if r.right < 0 or r.left > 641:
                 continue
             self._poster(s, it, r, img)

@@ -4,7 +4,7 @@ import pygame
 from .. import anim, draw, inputs, tokens
 from ..search import SearchSession
 from ..tokens import C
-from . import Screen, ep_code
+from . import Screen, ep_code, poster_gain
 from .keys import ROWS, SIDE, SYM_ROWS, draw_field, keys_top
 
 PW, PH = tokens.SEARCH["poster"]
@@ -426,7 +426,7 @@ class SearchScreen(Screen):
             w = self.win.get(row.key, 0)
             for it in row.items[w:w + 5]:
                 h = PW if it.type in ("artist", "album", "track") else PH
-                cache.prefetch(it.poster, PW, h, gain["unfocused"])
+                cache.prefetch(it.poster, PW, h, poster_gain(it))
                 if gi == 0:
                     cache.prefetch(it.poster, PW, h, gain["art"])
         if self.zone == "results" and self.item and self.item.logo and self.app.settings["title_logos"]:
@@ -529,8 +529,7 @@ class SearchScreen(Screen):
             for j, it in enumerate(row.items[start:start + tokens.SEARCH["cols"]]):
                 foc = not i and self.zone == "results" and start + j == row.focus
                 square = it.type in MUSIC_TYPES
-                img = cache.get(it.poster, PW, PW if square else PH,
-                                tokens.GAIN["art" if foc else "unfocused"]) if cache else None
+                img = cache.get(it.poster, PW, PW if square else PH, poster_gain(it, foc)) if cache else None
                 rect = pygame.Rect(x0 + j * PITCH, y, PW, PH)
                 if square:
                     music_cell(s, it, rect, img, foc)

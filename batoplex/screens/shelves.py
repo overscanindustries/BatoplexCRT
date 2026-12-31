@@ -5,7 +5,7 @@ import pygame
 
 from .. import draw, fonts, tokens
 from ..tokens import HOME, C
-from . import ep_code, meta_line
+from . import ep_code, meta_line, poster_gain
 
 PW, PH = HOME["poster"]
 FW, FH = HOME["poster_f"]
@@ -154,11 +154,11 @@ def posters(s, cache, row, g, top, active, offset, show_frame):
             r = pygame.Rect(x, top + (2 if active else 0), PW, PW if square else PH)
         if r.right <= clip.left or r.x >= clip.right or r.y >= clip.bottom:
             continue
-        gain = tokens.GAIN["art" if focused else "unfocused"]
+        gain = poster_gain(item, focused)
         img = cache.get(item.poster, r.w, r.h, gain)
         if focused and img is None:
             # The preview can already have the standard size when a row comes into focus.
-            small = cache.get(item.poster, PW, PW if square else PH, tokens.GAIN["unfocused"])
+            small = cache.get(item.poster, PW, PW if square else PH, poster_gain(item))
             if small is not None:
                 img = pygame.transform.scale(small, r.size)
         if item.type == "channel":

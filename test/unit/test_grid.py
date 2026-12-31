@@ -120,14 +120,24 @@ class TestGrid(unittest.TestCase):
 
     def test_rail_from_row_end_and_back_keeps_focus(self):
         scr, g = make()
-        for _ in range(4):
-            g.handle(inputs.RIGHT)                   # Bunt, index 4, the last column
+        for _ in range(3):
+            g.handle(inputs.RIGHT)                   # Brine, index 3, the last column
         self.assertEqual(g.zone, "grid")
         g.handle(inputs.RIGHT)
         self.assertEqual(g.zone, "rail")
         self.assertEqual(g._offsets()[g.letter_i][0], "B")
         g.handle(inputs.LEFT)
-        self.assertEqual((g.zone, g.focus), ("grid", 4))
+        self.assertEqual((g.zone, g.focus), ("grid", 3))
+
+    def test_four_columns_across_pages_and_short_last_row(self):
+        scr, g = make(["Title %02d" % i for i in range(54)])
+        g.focus = 47
+        g.handle(inputs.DOWN)
+        self.assertEqual((g.focus, g.item().title), (51, "Title 51"))
+        g.handle(inputs.DOWN)
+        self.assertEqual(g.focus, 53)
+        g.handle(inputs.UP)
+        self.assertEqual(g.focus, 49)
 
     def test_rail_letter_settles_then_jumps(self):
         scr, g = make()
@@ -140,7 +150,7 @@ class TestGrid(unittest.TestCase):
         self.assertEqual(g.item().title, "Bravo")
 
     def test_scroll_lifts_chrome_then_follows_rows(self):
-        scr, g = make(TITLES * 3)                    # 27 items, 6 rows
+        scr, g = make(TITLES * 3)                    # 27 items, 7 rows
         geo = g.geo()
         t = [0.0]
 

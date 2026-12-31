@@ -7,7 +7,7 @@ import test_bands
 
 from batoplex import anim, draw, images, inputs, tokens
 from batoplex.model import Item, Logo
-from batoplex.screens import Screen, shelves
+from batoplex.screens import Screen, poster_gain, shelves
 from batoplex.screens.library import LibraryScreen
 from batoplex.screens.home import HomeScreen
 
@@ -113,6 +113,15 @@ class HomeLayoutTests(unittest.TestCase):
         self.page.item.view_offset_ms = 3000000
         draw.home_poster(s, self.page.item, r, img)
         self.assertEqual(s.get_at((r.left + 16, r.bottom - 10))[:3], tokens.C["accent"])
+
+    def test_only_video_posters_get_the_lighter_dimming(self):
+        for kind in ("movie", "show", "episode", "season", "collection"):
+            item = Item("1", kind, "Title")
+            self.assertGreater(poster_gain(item), tokens.GAIN["unfocused"])
+            self.assertLess(poster_gain(item), poster_gain(item, True))
+            self.assertEqual(poster_gain(item, True), tokens.GAIN["art"])
+        for kind in ("artist", "album", "person", "clip"):
+            self.assertEqual(poster_gain(Item("2", kind, "Title")), tokens.GAIN["unfocused"])
 
     def test_white_backdrop_fades_from_title_to_unshaded_art(self):
         art = pygame.Surface((tokens.MODE_W, tokens.BACKDROP[1]))
@@ -234,6 +243,19 @@ class VideoLibraryTests(unittest.TestCase):
             self.assertIn("Series", shown)
             self.assertIn("S1 E2 • Pilot • 20m", shown)
 
+    def test_library_and_collections_show_four_large_posters(self):
+        self.app.sources.collections = lambda lib, start, size: (test_bands.ITEMS[:8], 8)
+        for tab in (1, 2):
+            page = self.library(tab)
+            with patch.object(draw, "home_poster", wraps=draw.home_poster) as posters:
+                page.draw(self.app.canvas)
+            cells = [c.args[2] for c in posters.call_args_list]
+            self.assertEqual([r.size for r in cells[:4]], [(116, 174)] * 4)
+            self.assertEqual(len([r for r in cells if r.top == cells[0].top]), 4)
+            self.assertLessEqual(cells[3].right, 640 - page.safe["right"])
+            page.handle(inputs.DOWN)
+            self.assertEqual(page.view.focus, 4)
+
     def test_video_grid_keeps_the_focused_row_visible(self):
         view = self.library(1).view
         for margin in (36, 56, 72):
@@ -242,9 +264,9 @@ class VideoLibraryTests(unittest.TestCase):
                 self.app.settings["safe"] = dict(tokens.SAFE, top=margin, bottom=margin)
                 g = view.geo()
                 self.assertEqual(g["top_a"], margin + 80)
-                if margin == 36:
-                    self.assertEqual(g["top_a"], 116)
-                    self.assertLessEqual(g["top_a"] + g["pitch"] + g["ph"], g["y1"])
+                if margin == 36 and not hints:
+                    self.assertLess(g["top_a"] + g["pitch"], g["y1"])
+                    self.assertLessEqual(g["clip_top"] + g["pitch"] + g["ph"], g["y1"])
                 for row in range(4):
                     view.focus = row * view.L["cols"]
                     y = g["top_a"] + row * g["pitch"] - view._target()

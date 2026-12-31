@@ -698,6 +698,7 @@ class PersonScreen(_LibraryBase):
         self._round = None
         top = self.safe["top"] + 32 + PERSON_HEAD
         self.grid = GridView(self, self._fetch, top, chips=("sort",),
+                             video_layout=tokens.SMALL_POSTER_GRID,
                              meta=lambda: {"sorts": [dict(x) for x in PERSON_SORTS],
                                            "filters": []},
                              sort=dict(PERSON_SORTS[0]), error="Can't load titles")

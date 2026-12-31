@@ -10,6 +10,14 @@ L = log.get("screen")
 LOADING_AFTER_S = 0.5
 
 
+def poster_gain(item, focused=False):
+    if focused:
+        return tokens.GAIN["art"]
+    if item.type in ("movie", "show", "season", "episode", "collection"):
+        return tokens.GAIN["unfocused_poster"]
+    return tokens.GAIN["unfocused"]
+
+
 class Screen:
     name = "SCREEN"
     has_help_line = False

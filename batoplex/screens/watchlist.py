@@ -7,7 +7,7 @@ screen and B goes back. Sort chip: Date Added, Title, Release Date; filter chip:
 TV Shows; both kept for each profile. Every tile comes from the watchlist cache (no wait).
 """
 from .. import draw, inputs, log
-from ..tokens import C
+from ..tokens import C, SMALL_POSTER_GRID
 from . import Screen
 from .library import release_key, title_key
 from .views import PAGE, GridView
@@ -141,7 +141,7 @@ class WatchlistScreen(Screen):
         self._compute(sort, view["filter"])
         self.grid = WatchGrid(self, None, self.safe["top"] + 32, chips=("sort", "filter"),
                               sort=sort, empty="No titles", error="Can't load your Watchlist",
-                              empty_line=self._empty_line,
+                              empty_line=self._empty_line, video_layout=SMALL_POSTER_GRID,
                               letters=lambda _f: watch_letters(self.items))
         self.grid.meta = {"sorts": [dict(x) for x in SORTS], "filters": []}
         self.grid.filters = {"type": view["filter"]}

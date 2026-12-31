@@ -20,7 +20,8 @@ SUB_FONT_SIZE, SUB_SAMPLE_SIZE = 50, 24
 # it with Stock so a module that never calls apply() still draws.
 C = {}
 
-GAIN_BASE = {"art": 0.92, "unfocused": 0.72, "backdrop": 1.0, "backdrop_detail": 1.0}
+GAIN_BASE = {"art": 0.92, "unfocused_poster": 0.84, "unfocused": 0.72,
+             "backdrop": 1.0, "backdrop_detail": 1.0}
 GAIN = dict(GAIN_BASE)
 
 # (font file key, size, line box, uppercase).
@@ -71,6 +72,9 @@ BACKDROP = (640, 360)
 FOCUS_OUTLINE, FOCUS_KEYLINE = 4, 2
 PROGRESS_H, PROGRESS_INSET = 4, 8
 
+# Two complete poster rows fit below the toolbar once the tabs slide away.
+VIDEO_GRID = dict(cols=4, pw=116, ph=174, gap=32, pitch=188)
+SMALL_POSTER_GRID = dict(cols=5, pw=96, ph=144, gap=12, pitch=156)
 VIDEO_TABS = {"height": 28, "gap": 8, "padding": 8, "toolbar": 44,
               "chip_text": 100, "heading_gap": 16}
 DETAIL = {"portrait": 88, "summary_w": 428, "action": 124, "btn": (48, 40), "btn_gap": 8}
