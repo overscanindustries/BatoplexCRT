@@ -79,6 +79,12 @@ Open **Settings > Screen Saver**. New installs default to **Aquarium** after 5 m
 - When music plays, the automatic screen saver shows the **Visualizer**. If the visualizer is unavailable, Batoplex shows the selected screen saver.
 - **Preview Full Screen** shows the selected screen saver while music plays.
 
+| Screen Saver | Screen Saver Type |
+|:---:|:---:|
+| ![Aquarium with the default five-minute timer](images/screen-saver-settings.png) | ![All six screen savers and Shuffle](images/screen-saver-types.png) |
+
+[See all six full-screen previews](../README.md#screen-savers).
+
 ### Changes after an update
 
 Batoplex replaces **3D Maze**, **Fireplace**, **Flying Objects**, **Library Art**, and **Night City** with **Aquarium**.
@@ -103,12 +109,24 @@ The planted tank includes two red shrimp, two blue shrimp, and a mystery snail. 
 
 *(Upgrading from Mixed, Reef, or Freshwater switches to **Classic**; older custom populations display **Custom** until you pick a Tank Style.)*
 
+### Bounce and Shuffle
+
+| Bounce | Shuffle |
+|:---:|:---:|
+| ![Bounce shows DVD Video Logo with Classic style by default](images/bounce-settings.png) | ![Shuffle includes all screen savers except Weather by default](images/shuffle-settings.png) |
+
+**Bounce** starts with one **DVD Video Logo** in the **Classic** style.
+**Change Color** changes the logo color when it hits an edge.
+Select **Customize > Show > Posters** to use posters from pinned libraries.
+If you previously selected posters, select **Customize > Show > DVD Video Logo** to switch back.
+
+**Shuffle** changes the screen saver every 5, 10, or 30 minutes.
+Keep at least one screen saver on. Weather is off by default because it uses the network.
+
 ### Other screen savers
 
-- **Bounce** shows the DVD Video logo by default. Select **Customize > Show > Posters** to use posters from pinned libraries. **Change Color** changes the logo color when it hits an edge.
 - **Digital Rain** — Controls for **Color**, **Speed**, **Density**, **Text Size**, and **Characters**.
 - **Weather** — Local forecast using **Automatic** location or a manual **ZIP or City**, with regional conditions, a 36-hour forecast, an extended forecast and local radar.
-- **Shuffle** changes the screen saver every 5, 10, or 30 minutes. Keep at least one screen saver on. **Weather** is off by default.
 - **Pong** and **Starfield** have no extra options.
 
 ### Weather
